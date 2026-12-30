@@ -1,0 +1,533 @@
+module LawEmit
+
+import FormatTokens (
+    cat,
+    join,
+    decimal
+)
+import TypeData (
+    Names,
+    contains
+)
+import LawUnit (
+    Scope,
+    binary,
+    firstType,
+    secondType,
+    Signature,
+    Cursor,
+    TypeDef,
+    Fields,
+    Field,
+    ok,
+    fail,
+    kind,
+    native,
+    comma,
+    builtin,
+    prefix,
+    inner,
+    listOf,
+    maybeOf,
+    member,
+    integral
+)
+
+export
+    appendName,
+    appendSupport,
+    concatSupport,
+    joinSupport,
+    atSupport,
+    argsText,
+    values,
+    dataShape,
+    shapes,
+    support,
+    useFloat,
+    equality,
+    compareCode,
+    mapSupport,
+    matches,
+    call,
+    local,
+    group,
+    eqName,
+    numeric,
+    literalType,
+    generated
+
+fn support(c: Cursor, key: Text, code: Text) -> Cursor
+{
+    if contains(Cursor_helpers(c), key, 0)
+    {
+        c
+    }
+    else
+    {
+        with_Cursor_code(
+            with_Cursor_helpers(c, Names_push(Cursor_helpers(c), key)),
+            join(Cursor_code(c), code, "\n")
+        )
+    }
+}
+
+fn useFloat(c: Cursor) -> Cursor
+{
+    support(c, "Float64", "")
+}
+
+fn group(s: Text) -> Text
+{
+    join("(", s, ")")
+}
+
+fn local(s: Text) -> Text
+{
+    cat("v_", s)
+}
+
+fn call(f: Text, args: Text) -> Text
+{
+    cat(f, group(args))
+}
+
+fn literalType(t: Text) -> Text
+{
+    if t == "integer"
+    {
+        "Int32"
+    }
+    else
+    {
+        t
+    }
+}
+
+fn numeric(t: Text) -> Bool
+{
+    integral(t) || t == "integer" || t == "Float64"
+}
+
+fn matches(t: Text, expected: Text) -> Bool
+{
+    t == expected || (t == "integer" && integral(expected))
+        || (expected == "integer" && integral(t))
+}
+
+fn eqName(t: Text) -> Text
+{
+    cat("lawEqual_", t)
+}
+
+fn compareCode(t: Text, x: Text, y: Text) -> Text
+{
+    if t == "Float64"
+    {
+        join("lawSameReal(", join(x, ",", y), ")")
+    }
+    else
+    {
+        if builtin(t) || t == "integer"
+        {
+            group(join(x, " == ", y))
+        }
+        else
+        {
+            call(eqName(t), join(x, ",", y))
+        }
+    }
+}
+
+fn generated(n: Text, args: Text, result: Text, body: Text) -> Text
+{
+    join(join("fn ", n, group(args)), join(" -> ", result, " { "), cat(body, " }\n"))
+}
+
+fn equality(c: Cursor, u: Scope, t: Text) -> Cursor
+{
+    let key = eqName(t);
+    if !ok(c) || contains(Cursor_helpers(c), key, 0)
+    {
+        c
+    }
+    else
+    {
+        if t == "Float64"
+        {
+            useFloat(c)
+        }
+        else
+        {
+            if builtin(t) || t == "integer"
+            {
+                c
+            }
+            else
+            {
+                if binary(t)
+                {
+                    binaryEqual(c, u, t, key)
+                }
+                else
+                {
+                    complex(c, u, t, key, kind(u, t))
+                }
+            }
+        }
+    }
+}
+
+fn complex(c: Cursor, u: Scope, t: Text, key: Text, d: TypeDef) -> Cursor
+{
+    let fs = TypeDef_fields(d);
+    let base = inner(t);
+    let args = join("x:", native(t), cat(",y:", native(t)));
+    if TypeDef_shape(d) == "record"
+    {
+        support(fieldChecks(c, u, fs, 0), key, generated(key, args, "Bool", recordEqual(t, fs, 0)))
+    }
+    else
+    {
+        if TypeDef_shape(d) == "enum"
+        {
+            support(c, key, generated(key, args, "Bool", join("cases(x", casesEqual(fs, 0), ")")))
+        }
+        else
+        {
+            if prefix(t, "Maybe_")
+            {
+                support(
+                    equality(support(c, t, ""), u, base),
+                    key,
+                    generated(key, args, "Bool", optionEqual(base))
+                )
+            }
+            else
+            {
+                if prefix(t, "List_")
+                {
+                    support(
+                        equality(support(c, t, ""), u, base),
+                        key,
+                        listEqual(t, base, args, key)
+                    )
+                }
+                else
+                {
+                    fail(c, cat("cannot compare opaque type ", t))
+                }
+            }
+        }
+    }
+}
+
+fn fieldChecks(c: Cursor, u: Scope, fs: Fields, i: Int) -> Cursor
+{
+    if i >= Fields_len(fs) || !ok(c)
+    {
+        c
+    }
+    else
+    {
+        fieldChecks(equality(c, u, Field_ty(Fields_get(fs, i))), u, fs, i + 1)
+    }
+}
+
+fn recordEqual(t: Text, fs: Fields, i: Int) -> Text
+{
+    let field = Fields_get(fs, i);
+    let get = join(native(t), "_", Field_name(field));
+    let term = compareCode(Field_ty(field), call(get, "x"), call(get, "y"));
+    if i + 1 == Fields_len(fs)
+    {
+        term
+    }
+    else
+    {
+        join(term, " && ", recordEqual(t, fs, i + 1))
+    }
+}
+
+fn casesEqual(fs: Fields, i: Int) -> Text
+{
+    if i == Fields_len(fs)
+    {
+        ""
+    }
+    else
+    {
+        caseEqual(join("Tag_", Field_name(Fields_get(fs, i)), "()"), casesEqual(fs, i + 1))
+    }
+}
+
+fn caseEqual(choice: Text, rest: Text) -> Text
+{
+    join(join(",", choice, ",cases(y,"), choice, cat(",true,_,false)", rest))
+}
+
+fn optionEqual(t: Text) -> Text
+{
+    let missing = join("Absent_", t, "()");
+    let some = cat("Present_", t);
+    let no = join(join("cases(x,", missing, ",cases(y,"), missing, ",true,_,false),");
+    let yes = join(some, "(a),cases(y,", cat(some, "(b),"));
+    join(no, yes, cat(compareCode(t, "a", "b"), ",_,false))"))
+}
+
+fn listEqual(t: Text, base: Text, args: Text, key: Text) -> Text
+{
+    let helper = cat(key, "_at");
+    let pair = compareCode(base, cat(t, "_get(x,i)"), cat(t, "_get(y,i)"));
+    let loop = join(join("i == ", t, "_len(x) || ("), pair, join(" && ", helper, "(x,y,i+1))"));
+    let main = join(join(t, "_len(x) == ", t), "_len(y) && ", call(helper, "x,y,0"));
+    cat(generated(key, args, "Bool", main), generated(helper, cat(args, ",i:Int"), "Bool", loop))
+}
+
+fn captures(fs: Fields, i: Int, typed: Bool) -> Text
+{
+    if i + 1 >= Fields_len(fs)
+    {
+        ""
+    }
+    else
+    {
+        capture(fs, i, typed)
+    }
+}
+
+fn capture(fs: Fields, i: Int, typed: Bool) -> Text
+{
+    let name = cat("arg", decimal(i));
+    let argName = if typed
+    {
+        join(name, ":", native(Field_ty(Fields_get(fs, i))))
+    }
+    else
+    {
+        name
+    };
+    join(argName, ",", captures(fs, i + 1, typed))
+}
+
+fn mapSupport(c: Cursor, s: Signature, a: Text, key: Text) -> Cursor
+{
+    let xs = listOf(a);
+    let ys = listOf(Signature_result(s));
+    let fs = Signature_args(s);
+    let args = join(captures(fs, 0, true), cat("xs:", xs), cat(",i:Int,ys:", ys));
+    let params = captures(fs, 0, false);
+    let item = call(Signature_target(s), cat(params, cat(xs, "_get(xs,i)")));
+    let push = join(ys, "_push(ys,", cat(item, ")"));
+    let body = join(
+        join("if i == ", xs, "_len(xs) { ys } else { "),
+        call(key, join(params, "xs,i+1,", push)),
+        " }"
+    );
+    support(support(support(c, xs, ""), ys, ""), key, generated(key, args, ys, body))
+}
+
+fn binaryEqual(c: Cursor, u: Scope, t: Text, key: Text) -> Cursor
+{
+    let a = firstType(t);
+    let b = secondType(t);
+    let both = equality(equality(support(c, t, ""), u, a), u, b);
+    let args = join("x:", t, cat(",y:", t));
+    let fields = Fields_push(Fields_push(Fields_empty(), Field("first", a)), Field("second", b));
+    let body = if prefix(t, "Pair_")
+    {
+        recordEqual(t, fields, 0)
+    }
+    else
+    {
+        join("cases(x,", arm(cat("Left_", t), a), cat(",", cat(arm(cat("Right_", t), b), ")")))
+    };
+    support(both, key, generated(key, args, "Bool", body))
+}
+
+fn arm(name: Text, t: Text) -> Text
+{
+    let pattern = join(name, "(a),cases(y,", cat(name, "(b),"));
+    join(pattern, compareCode(t, "a", "b"), ",_,false)")
+}
+
+fn dataShape(t: TypeDef) -> Text
+{
+    let n = native(TypeDef_name(t));
+    let record = TypeDef_shape(t) == "record";
+    let kind = if record
+    {
+        "struct "
+    }
+    else
+    {
+        "enum "
+    };
+    if TypeDef_shape(t) == "handle"
+    {
+        ""
+    }
+    else
+    {
+        join(join(kind, n, " { "), members(TypeDef_fields(t), 0, record), " }\n")
+    }
+}
+
+fn members(fs: Fields, i: Int, record: Bool) -> Text
+{
+    let f = Fields_get(fs, i);
+    let key = Field_name(f);
+    let item = if record
+    {
+        join(key, ":", native(Field_ty(f)))
+    }
+    else
+    {
+        cat("Tag_", key)
+    };
+    if i + 1 == Fields_len(fs)
+    {
+        item
+    }
+    else
+    {
+        join(item, ",", members(fs, i + 1, record))
+    }
+}
+
+fn shapes(xs: Names, i: Int) -> Text
+{
+    if i == Names_len(xs)
+    {
+        ""
+    }
+    else
+    {
+        cat(shape(Names_get(xs, i)), shapes(xs, i + 1))
+    }
+}
+
+fn shape(t: Text) -> Text
+{
+    let nested = inner(t);
+    if prefix(t, "List_")
+    {
+        join("type ", t, join(" = Vec<", native(nested), ">\n"))
+    }
+    else
+    {
+        if prefix(t, "Maybe_")
+        {
+            join(
+                join("enum ", t, " { Absent_"),
+                nested,
+                join(",Present_", nested, cat(group(cat("value:", native(nested))), " }\n"))
+            )
+        }
+        else
+        {
+            if binary(t)
+            {
+                pairShape(t, native(firstType(t)), native(secondType(t)))
+            }
+            else
+            {
+                ""
+            }
+        }
+    }
+}
+
+fn pairShape(t: Text, a: Text, b: Text) -> Text
+{
+    if prefix(t, "Pair_")
+    {
+        join(join("struct ", t, " { first:"), a, join(",second:", b, " }\n"))
+    }
+    else
+    {
+        join(
+            join("enum ", t, " { Left_"),
+            join(t, group(cat("value:", a)), ",Right_"),
+            join(t, group(cat("value:", b)), " }\n")
+        )
+    }
+}
+
+fn argsText(fs: Fields, i: Int, out: Text) -> Text
+{
+    if i == Fields_len(fs)
+    {
+        out
+    }
+    else
+    {
+        argText(fs, i, out, Fields_get(fs, i))
+    }
+}
+
+fn argText(fs: Fields, i: Int, out: Text, f: Field) -> Text
+{
+    argsText(fs, i + 1, comma(out, join(local(Field_name(f)), ":", native(Field_ty(f)))))
+}
+
+fn values(fs: Fields, i: Int, out: Text) -> Text
+{
+    if i == Fields_len(fs)
+    {
+        out
+    }
+    else
+    {
+        values(fs, i + 1, comma(out, local(Field_name(Fields_get(fs, i)))))
+    }
+}
+
+fn appendName(list: Text) -> Text
+{
+    cat("lawAppend_", list)
+}
+
+fn appendSupport(c: Cursor, list: Text) -> Cursor
+{
+    let key = appendName(list);
+    let params = join("xs:", list, join(",ys:", list, ",i:Int"));
+    let push = join(list, "_push(xs,", cat(list, "_get(ys,i))"));
+    let loop = call(key, cat(push, ",ys,i+1"));
+    let body = join(join("if i==", list, "_len(ys) { xs } else { "), loop, " }");
+    support(c, key, generated(key, params, list, body))
+}
+
+fn concatSupport(c: Cursor, list: Text) -> Cursor
+{
+    let key = cat("lawConcat_", list);
+    let arrays = listOf(list);
+    let params = join("xs:", arrays, cat(",i:Int,out:", list));
+    let push = call(appendName(list), join("out,", arrays, "_get(xs,i),0"));
+    let loop = call(key, cat("xs,i+1,", push));
+    let body = join(join("if i==", arrays, "_len(xs) { out } else { "), loop, " }");
+    support(appendSupport(c, list), key, generated(key, params, list, body))
+}
+
+fn joinSupport(c: Cursor) -> Cursor
+{
+    let params = "sep:Text,xs:List_Text,i:Int,out:Text";
+    let step = "let acc=if i==0 { out } else { text_concat(out,sep) };";
+    let body =
+        "if i==List_Text_len(xs) { out } else { lawJoin(sep,xs,i+1,text_concat(acc,List_Text_get(xs,i))) }";
+    support(c, "lawJoin", generated("lawJoin", params, "Text", cat(step, body)))
+}
+
+fn atSupport(c: Cursor, t: Text) -> Cursor
+{
+    let xs = listOf(t);
+    let name = cat("lawAt_", t);
+    let none = join("Absent_", t, "()");
+    let some = join("Present_", t, cat("(", cat(xs, "_get(xs,i))")));
+    let body = join(join("if i<0 || i>=", xs, "_len(xs) { "), none, join(" } else { ", some, " }"));
+    support(
+        support(c, maybeOf(t), ""),
+        name,
+        generated(name, cat("i:Int,xs:", xs), maybeOf(t), body)
+    )
+}

@@ -417,7 +417,11 @@ fn bootstrap() -> Names
     let list75 = Names_push(list74, "compiler/views/prefix.rs.wvl");
     let list76 = Names_push(list75, "compiler/views/stream.rs.wvl");
     let list77 = Names_push(list76, "compiler/views/unit.rs.wvl");
-    Names_push(list77, "compiler/driver/flat.rs.wvl")
+    let list78 = Names_push(list77, "compiler/driver/flat.rs.wvl");
+    let list79 = Names_push(list78, "compiler/driver/law_emit.rs.wvl");
+    let list80 = Names_push(list79, "compiler/driver/law_program.rs.wvl");
+    let list81 = Names_push(list80, "compiler/driver/law_terms.rs.wvl");
+    Names_push(list81, "compiler/driver/law_unit.rs.wvl")
 }
 
 fn modelFiles() -> Names
@@ -459,7 +463,14 @@ fn targetCommand(o: Options, path: Text) -> TargetInvocation
             "run"
         }
     };
-    let head = Names_push(Names_empty(), verb);
+    let head = if local && !buildFile
+    {
+        Names_push(Names_push(Names_empty(), "run"), "--entry")
+    }
+    else
+    {
+        Names_push(Names_empty(), verb)
+    };
     let request = if local
     {
         Names_push(head, "Properties.main")
@@ -468,7 +479,7 @@ fn targetCommand(o: Options, path: Text) -> TargetInvocation
     {
         Names_push(Names_push(head, "--target"), target)
     };
-    let command = Names_push(request, path);
+    let command = bindSources(Names_push(request, path), Options_bindings(o), 0);
     let full = if buildFile
     {
         Names_push(Names_push(command, "-o"), Options_output(o))
@@ -488,4 +499,16 @@ fn targetCommand(o: Options, path: Text) -> TargetInvocation
         },
         full
     )
+}
+
+fn bindSources(paths: Names, inputs: Names, i: Int) -> Names
+{
+    if i == Names_len(inputs)
+    {
+        paths
+    }
+    else
+    {
+        bindSources(Names_push(paths, Names_get(inputs, i)), inputs, i + 1)
+    }
 }

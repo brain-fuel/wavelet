@@ -1,0 +1,27 @@
+module Bindings
+
+export
+    Data_Counter,
+    bind_start,
+    bind_step,
+    bind_read
+
+struct Data_Counter
+{
+    value: Int
+}
+
+fn bind_start() -> Data_Counter
+{
+    Data_Counter(0)
+}
+
+fn bind_step(amount: Int, c: Data_Counter) -> Data_Counter
+{
+    Data_Counter(Data_Counter_value(c) + amount)
+}
+
+fn bind_read(c: Data_Counter) -> Int
+{
+    Data_Counter_value(c)
+}

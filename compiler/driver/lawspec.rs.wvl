@@ -1,7 +1,14 @@
 module LawCommand
 
+import LawProgram (
+    Program,
+    compileUnit,
+    extended,
+    namesText
+)
 import TypeData (
-    Names
+    Names,
+    contains
 )
 import InterfaceIndex (
     decimal,
@@ -76,7 +83,8 @@ struct Options
     seed: Int,
     count: Int,
     error: Text,
-    view: Text
+    view: Text,
+    bindings: Names
 }
 
 type Tasks = Vec<Query>
@@ -92,7 +100,7 @@ struct Job
 
 fn usage() -> Text
 {
-    "wvl spec check|test|prove|emit|build FILE [--entry Module.main] [--target TARGET] [--view rs|py|ml|logo|ex|lisp] [--seed 42] [--count 100] [-o FILE]\nwvl spec suite FILE... [--prove] [--seed N] [--count N] [-o REPORT]\nwvl spec fmt [--check] FILE...\nA .rs.wvl model exports main() -> Text. Use --entry to override it or supply a LawSpec unit.\n"
+    "wvl spec check|test|prove|emit|build FILE [--entry Module.main] [--target TARGET] [--bindings FILE.rs.wvl]... [--view bindings|rs|py|ml|logo|ex|lisp] [--seed 42] [--count 100] [-o FILE]\nwvl spec suite FILE... [--prove] [--seed N] [--count N] [-o REPORT]\nwvl spec fmt [--check] FILE...\nA .rs.wvl model exports main() -> Text. Use --entry to override it or supply a LawSpec unit.\n"
 }
 
 fn natural(s: Text, i: Int, n: Int) -> Int
@@ -120,6 +128,39 @@ fn digit(s: Text, i: Int, n: Int, d: Int) -> Int
 }
 
 fn flag(o: Options, key: Text, v: Text) -> Options
+{
+    if key == "--bindings"
+    {
+        binding(o, v)
+    }
+    else
+    {
+        otherFlag(o, key, v)
+    }
+}
+
+fn binding(o: Options, v: Text) -> Options
+{
+    let n = text_len(v);
+    if Options_verb(o) != "test" && Options_verb(o) != "build"
+    {
+        with_Options_error(o, "--bindings requires test or build")
+    }
+    else
+    {
+        if n <= 7 || text_slice(v, 0, 1) == "-" || text_slice(v, n - 7, n) != ".rs.wvl"
+            || contains(Options_bindings(o), v, 0)
+        {
+            with_Options_error(o, "expected a distinct .rs.wvl source path after --bindings")
+        }
+        else
+        {
+            with_Options_bindings(o, Names_push(Options_bindings(o), v))
+        }
+    }
+}
+
+fn otherFlag(o: Options, key: Text, v: Text) -> Options
 {
     if key == "--view"
     {
@@ -194,9 +235,13 @@ fn validate(o: Options) -> Options
     }
     else
     {
-        if Options_view(o) != "" && (k != "emit" || !supported(Options_view(o)))
+        if Options_view(o) != ""
+            && (k != "emit" || (!supported(Options_view(o)) && Options_view(o) != "bindings"))
         {
-            with_Options_error(o, "--view requires emit and one of rs, py, ml, logo, ex or lisp")
+            with_Options_error(
+                o,
+                "--view requires emit and one of bindings, rs, py, ml, logo, ex or lisp"
+            )
         }
         else
         {
@@ -274,7 +319,7 @@ fn plan(args: Names) -> Options
     {
         ""
     };
-    validate(options(Options(verb, path, "", "", "", 42, 100, "", ""), args, 2))
+    validate(options(Options(verb, path, "", "", "", 42, 100, "", "", Names_empty()), args, 2))
 }
 
 fn failure(j: Job, why: Text) -> Job
@@ -358,6 +403,102 @@ fn compile(o: Options, s: Spec, j: Job) -> Job
 
 fn prepare(o: Options, source: Text) -> Job
 {
+    if extended(source)
+    {
+        structured(o, compileUnit(source, Options_seed(o), Options_count(o)))
+    }
+    else
+    {
+        if Names_len(Options_bindings(o)) > 0
+        {
+            Job("", "--bindings requires a structured unit", Tasks_empty(), "", Names_empty())
+        }
+        else
+        {
+            scalar(o, source)
+        }
+    }
+}
+
+fn structured(o: Options, p: Program) -> Job
+{
+    let j = Job(Program_report(p), Program_problem(p), Tasks_empty(), "", Program_names(p));
+    let verb = Options_verb(o);
+    let emitted = cat("module Properties\nexport main\n", Program_code(p));
+    if Job_error(j) != "" || verb == "check"
+    {
+        j
+    }
+    else
+    {
+        if verb == "prove"
+        {
+            failure(j, "solver proofs are unsupported for structured units")
+        }
+        else
+        {
+            if verb == "emit"
+            {
+                if Options_view(o) == "bindings"
+                {
+                    if Program_adapter(p) == ""
+                    {
+                        failure(j, "no external functions")
+                    }
+                    else
+                    {
+                        projected(j, "rs", Program_adapter(p))
+                    }
+                }
+                else
+                {
+                    if Options_view(o) != "" && Options_view(o) != "rs"
+                    {
+                        failure(j, "structured units emit the rs or bindings view only")
+                    }
+                    else
+                    {
+                        projected(j, "rs", emitted)
+                    }
+                }
+            }
+            else
+            {
+                if Names_len(Program_external(p)) > 0 && Names_len(Options_bindings(o)) == 0
+                {
+                    failure(
+                        j,
+                        cat("missing Wavelet bindings for ", namesText(Program_external(p), 0, ""))
+                    )
+                }
+                else
+                {
+                    if Program_browser(p)
+                    {
+                        failure(
+                            j,
+                            "Float64 laws require spec emit followed by wvl page Properties and wvl test-page"
+                        )
+                    }
+                    else
+                    {
+                        if Options_target(o) != "js"
+                        {
+                            failure(j, "structured units require the js target")
+                        }
+                        else
+                        {
+                            lower(j, Program_code(p))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn scalar(o: Options, source: Text) -> Job
+{
     let s = readSpec(source);
     let j = Job("", "", Tasks_empty(), "", Names_empty());
     let loc = join(decimal(Spec_line(s)), ":", decimal(Spec_column(s)));
@@ -392,7 +533,19 @@ fn outcome(status: Int, out: Text, err: Text) -> Text
 
 fn result(j: Job, value: Text) -> Text
 {
-    let index = natural(value, 0, 0);
+    let discarded = text_len(value) > 1 && text_slice(value, 0, 1) == "-";
+    let index = natural(
+        value,
+        if discarded
+        {
+            1
+        }
+        else
+        {
+            0
+        },
+        0
+    );
     if value == "0"
     {
         ""
@@ -405,7 +558,17 @@ fn result(j: Job, value: Text) -> Text
         }
         else
         {
-            cat("failed law ", Names_get(Job_names(j), index - 1))
+            cat(
+                if discarded
+                {
+                    "no eligible inputs for "
+                }
+                else
+                {
+                    "failed law "
+                },
+                Names_get(Job_names(j), index - 1)
+            )
         }
     }
 }

@@ -1,0 +1,63 @@
+module StructuredChecks
+
+import LawProgram (
+    Program,
+    compileUnit
+)
+import TypeData (
+    Names
+)
+
+export
+    main
+
+fn accepts(source: Text) -> Bool
+{
+    let p = compileUnit(source, 42, 10);
+    Program_problem(p) == "" && Program_code(p) != "" && Names_len(Program_names(p)) > 0
+}
+
+fn rejects(source: Text) -> Bool
+{
+    let p = compileUnit(source, 42, 10);
+    Program_problem(p) != "" && Program_code(p) == ""
+}
+
+fn unit(test: Text) -> Text
+{
+    text_concat(
+        "unit demo law \"|demo| is definition: ",
+        text_concat(test, " end definition end law end unit")
+    )
+}
+
+fn exact() -> Bool
+{
+    let law =
+        "unit split handle Layout initial of type () -> Layout fraction of type Layout -> Float64 law \"|half| is definition: fraction (initial ()) = 0.5 end definition end law end unit";
+    let p = compileUnit(law, 42, 100);
+    accepts(law) && Program_browser(p) && Names_len(Program_external(p)) == 2
+        && Program_adapter(p) != ""
+}
+
+fn main() -> Int
+{
+    let malformed = rejects(unit("1 = true")) && rejects(unit("42")) && rejects(unit("bad () = 42"))
+        && rejects(unit("1 = 1 end"));
+    let invalid = rejects("unit a import missing (x) end unit")
+        && rejects("unit a handle T handle T end unit")
+        && rejects(unit("for all (x of type UInt8) => x = 256 end for all"));
+    let p =
+        "unit a function go (v of type Bool) -> Bool is not v end function end unit unit b import a (go) law \"|ok| is definition: go false end definition end law end unit";
+    let closed = accepts(p) && rejects("unit a handle T end unit unit b import a (Y) end unit")
+        && rejects(text_concat(unit("true"), " junk"));
+    let samples = accepts(unit("for all (x of type UInt8) => x > 2 implies x >= 1 end for all"));
+    if exact() && malformed && invalid && closed && samples
+    {
+        42
+    }
+    else
+    {
+        1
+    }
+}
