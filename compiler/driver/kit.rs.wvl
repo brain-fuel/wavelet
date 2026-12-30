@@ -421,7 +421,8 @@ fn bootstrap() -> Names
     let list79 = Names_push(list78, "compiler/driver/law_emit.rs.wvl");
     let list80 = Names_push(list79, "compiler/driver/law_program.rs.wvl");
     let list81 = Names_push(list80, "compiler/driver/law_terms.rs.wvl");
-    Names_push(list81, "compiler/driver/law_unit.rs.wvl")
+    let list82 = Names_push(list81, "compiler/driver/law_unit.rs.wvl");
+    Names_push(list82, "compiler/lawspec/rules.rs.wvl")
 }
 
 fn modelFiles() -> Names

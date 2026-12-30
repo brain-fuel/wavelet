@@ -1,0 +1,26 @@
+module UseVolume
+
+import Volume (
+    LawInt32,
+    LawBool,
+    spec_clampLevel,
+    spec_toggle
+)
+
+export
+    main
+
+fn main() -> Int
+{
+    let inRange = cases(spec_clampLevel(80), LawInteger(x), x == 8, LawIntError(), false);
+    let outside = cases(spec_clampLevel(2147483648), LawIntError(), true, _, false);
+    let switched = cases(spec_toggle(false), LawBoolean(b), b, LawBoolError(), false);
+    if inRange && outside && switched
+    {
+        42
+    }
+    else
+    {
+        1
+    }
+}

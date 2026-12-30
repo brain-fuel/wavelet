@@ -1,0 +1,29 @@
+module UseData
+
+import DataExample (
+    spec_rows,
+    spec_result,
+    lawCase1,
+    LawVerdict,
+    List_Pair_4_Text_Maybe_Entry,
+    Either_4_Bool_Text
+)
+
+export
+    main
+
+fn main() -> Int
+{
+    let text = "book";
+    let items = spec_rows(text);
+    let same = cases(spec_result(text), Right_Either_4_Bool_Text(actual), actual == text, _, false);
+    let holds = cases(lawCase1(text), LawHolds(), true, _, false);
+    if same && holds && List_Pair_4_Text_Maybe_Entry_len(items) == 1
+    {
+        42
+    }
+    else
+    {
+        1
+    }
+}

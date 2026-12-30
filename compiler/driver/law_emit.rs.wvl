@@ -1,5 +1,10 @@
 module LawEmit
 
+import LawRules (
+    spec_builtin,
+    spec_listOf,
+    spec_maybeOf
+)
 import FormatTokens (
     cat,
     join,
@@ -24,13 +29,9 @@ import LawUnit (
     kind,
     native,
     comma,
-    builtin,
     prefix,
     inner,
-    listOf,
-    maybeOf,
-    member,
-    integral
+    member
 )
 
 export
@@ -48,13 +49,10 @@ export
     equality,
     compareCode,
     mapSupport,
-    matches,
     call,
     local,
     group,
     eqName,
-    numeric,
-    literalType,
     generated
 
 fn support(c: Cursor, key: Text, code: Text) -> Cursor
@@ -92,29 +90,6 @@ fn call(f: Text, args: Text) -> Text
     cat(f, group(args))
 }
 
-fn literalType(t: Text) -> Text
-{
-    if t == "integer"
-    {
-        "Int32"
-    }
-    else
-    {
-        t
-    }
-}
-
-fn numeric(t: Text) -> Bool
-{
-    integral(t) || t == "integer" || t == "Float64"
-}
-
-fn matches(t: Text, expected: Text) -> Bool
-{
-    t == expected || (t == "integer" && integral(expected))
-        || (expected == "integer" && integral(t))
-}
-
 fn eqName(t: Text) -> Text
 {
     cat("lawEqual_", t)
@@ -128,7 +103,7 @@ fn compareCode(t: Text, x: Text, y: Text) -> Text
     }
     else
     {
-        if builtin(t) || t == "integer"
+        if spec_builtin(t) || t == "integer"
         {
             group(join(x, " == ", y))
         }
@@ -159,7 +134,7 @@ fn equality(c: Cursor, u: Scope, t: Text) -> Cursor
         }
         else
         {
-            if builtin(t) || t == "integer"
+            if spec_builtin(t) || t == "integer"
             {
                 c
             }
@@ -312,8 +287,8 @@ fn capture(fs: Fields, i: Int, typed: Bool) -> Text
 
 fn mapSupport(c: Cursor, s: Signature, a: Text, key: Text) -> Cursor
 {
-    let xs = listOf(a);
-    let ys = listOf(Signature_result(s));
+    let xs = spec_listOf(a);
+    let ys = spec_listOf(Signature_result(s));
     let fs = Signature_args(s);
     let args = join(captures(fs, 0, true), cat("xs:", xs), cat(",i:Int,ys:", ys));
     let params = captures(fs, 0, false);
@@ -501,7 +476,7 @@ fn appendSupport(c: Cursor, list: Text) -> Cursor
 fn concatSupport(c: Cursor, list: Text) -> Cursor
 {
     let key = cat("lawConcat_", list);
-    let arrays = listOf(list);
+    let arrays = spec_listOf(list);
     let params = join("xs:", arrays, cat(",i:Int,out:", list));
     let push = call(appendName(list), join("out,", arrays, "_get(xs,i),0"));
     let loop = call(key, cat("xs,i+1,", push));
@@ -520,14 +495,14 @@ fn joinSupport(c: Cursor) -> Cursor
 
 fn atSupport(c: Cursor, t: Text) -> Cursor
 {
-    let xs = listOf(t);
+    let xs = spec_listOf(t);
     let name = cat("lawAt_", t);
     let none = join("Absent_", t, "()");
     let some = join("Present_", t, cat("(", cat(xs, "_get(xs,i))")));
     let body = join(join("if i<0 || i>=", xs, "_len(xs) { "), none, join(" } else { ", some, " }"));
     support(
-        support(c, maybeOf(t), ""),
+        support(c, spec_maybeOf(t), ""),
         name,
-        generated(name, cat("i:Int,xs:", xs), maybeOf(t), body)
+        generated(name, cat("i:Int,xs:", xs), spec_maybeOf(t), body)
     )
 }

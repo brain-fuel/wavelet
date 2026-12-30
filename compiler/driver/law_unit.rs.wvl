@@ -1,5 +1,9 @@
 module LawUnit
 
+import LawRules (
+    spec_integral,
+    spec_builtin
+)
 import FormatTokens (
     Tokens,
     Token,
@@ -50,7 +54,6 @@ export
     addFunction,
     readData,
     comma,
-    builtin,
     native,
     inner,
     compoundName,
@@ -58,7 +61,6 @@ export
     firstType,
     secondType,
     integer,
-    integral,
     lookup,
     member,
     checkedName,
@@ -66,9 +68,8 @@ export
     signature,
     emptyUnit,
     typeKnown,
-    listOf,
-    maybeOf,
     quoted,
+    triple,
     hasName
 
 struct Cursor
@@ -216,6 +217,19 @@ fn quoted(c: Cursor) -> Bool
         && !Token_invalid(pieceAt(Cursor_stream(c), Cursor_index(c)))
 }
 
+fn adjacent(c: Cursor) -> Bool
+{
+    let ts = Cursor_stream(c);
+    let i = Cursor_index(c);
+    row(ts, i) == row(ts, i + 1) && col(ts, i) + text_len(next(c)) == col(ts, i + 1)
+}
+
+fn triple(c: Cursor) -> Bool
+{
+    next(c) == "\"\"" && at(c, 2) == "\"\"" && quoted(take(c, 1)) && adjacent(c)
+        && adjacent(take(c, 1))
+}
+
 fn name(s: Text) -> Bool
 {
     text_len(s) > 0 && alpha(char_code(text_at(s, 0))) && s != "_"
@@ -280,26 +294,15 @@ fn comma(a: Text, b: Text) -> Text
     }
 }
 
-fn integral(s: Text) -> Bool
-{
-    s == "Int32" || s == "Int16" || s == "UInt16" || s == "UInt8" || s == "Int8" || s == "UInt32"
-        || s == "Int64"
-}
-
-fn builtin(s: Text) -> Bool
-{
-    integral(s) || s == "Bool" || s == "Float64" || s == "Text" || s == "Unit"
-}
-
 fn native(s: Text) -> Text
 {
-    if integral(s) || s == "integer" || s == "Unit"
+    if spec_integral(s) || s == "integer" || s == "Unit"
     {
         "Int"
     }
     else
     {
-        if builtin(s) || inner(s) != "" || binary(s)
+        if spec_builtin(s) || inner(s) != "" || binary(s)
         {
             s
         }
@@ -308,16 +311,6 @@ fn native(s: Text) -> Text
             cat("Data_", s)
         }
     }
-}
-
-fn maybeOf(s: Text) -> Text
-{
-    cat("Maybe_", s)
-}
-
-fn listOf(s: Text) -> Text
-{
-    cat("List_", s)
 }
 
 fn inner(s: Text) -> Text
@@ -341,7 +334,7 @@ fn inner(s: Text) -> Text
 
 fn typeKnown(u: Scope, s: Text) -> Bool
 {
-    builtin(s) || TypeDef_name(kind(u, s)) != "" || (inner(s) != "" && typeKnown(u, inner(s)))
+    spec_builtin(s) || TypeDef_name(kind(u, s)) != "" || (inner(s) != "" && typeKnown(u, inner(s)))
 }
 
 fn lookup(xs: Fields, n: Text, i: Int) -> Text

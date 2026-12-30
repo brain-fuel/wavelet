@@ -1,5 +1,15 @@
 module LawTerms
 
+import LawRules (
+    spec_integral,
+    spec_numeric,
+    spec_listOf,
+    spec_maybeOf,
+    spec_literalType,
+    spec_matches,
+    spec_precedence,
+    spec_realOp
+)
 import FormatTokens (
     cat,
     join,
@@ -30,12 +40,10 @@ import LawUnit (
     firstType,
     secondType,
     integer,
-    integral,
     member,
     checkedName,
     signature,
-    listOf,
-    maybeOf,
+    triple,
     quoted
 )
 import LawEmit (
@@ -52,12 +60,9 @@ import LawEmit (
     equality,
     compareCode,
     mapSupport,
-    matches,
     call,
     local,
-    group,
-    numeric,
-    literalType
+    group
 )
 
 export
@@ -108,7 +113,7 @@ fn localContext(env: Context, n: Text, t: Text) -> Context
 
 fn requireType(x: Term, t: Text) -> Term
 {
-    if t == "" || matches(Term_ty(x), t)
+    if t == "" || spec_matches(Term_ty(x), t)
     {
         x
     }
@@ -165,54 +170,6 @@ fn expression(env: Context, c: Cursor, min: Int, hint: Text) -> Term
     chain(env, atom(env, c, hint), min)
 }
 
-fn precedence(op: Text) -> Int
-{
-    if op == "implies"
-    {
-        1
-    }
-    else
-    {
-        if op == "or" || op == "||"
-        {
-            2
-        }
-        else
-        {
-            if op == "and" || op == "&&"
-            {
-                3
-            }
-            else
-            {
-                if op == "=" || op == "must" || op == "!=" || op == "<" || op == ">" || op == "<="
-                    || op == ">="
-                {
-                    4
-                }
-                else
-                {
-                    if op == "++" || op == "+" || op == "-"
-                    {
-                        5
-                    }
-                    else
-                    {
-                        if op == "*" || op == "/" || op == "%"
-                        {
-                            6
-                        }
-                        else
-                        {
-                            0
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
 fn chain(env: Context, x: Term, min: Int) -> Term
 {
     let c = Term_rest(x);
@@ -224,7 +181,7 @@ fn chain(env: Context, x: Term, min: Int) -> Term
     {
         next(c)
     };
-    let k = precedence(op);
+    let k = spec_precedence(op);
     if !ok(c)
     {
         x
@@ -290,7 +247,7 @@ fn infix(env: Context, x: Term, op: Text, y: Term) -> Term
     let t = Term_ty(x);
     let a = Term_code(x);
     let b = Term_code(y);
-    if !matches(t, Term_ty(y))
+    if !spec_matches(t, Term_ty(y))
     {
         bad(c, join("incompatible operands ", t, cat(" and ", Term_ty(y))))
     }
@@ -322,13 +279,13 @@ fn infix(env: Context, x: Term, op: Text, y: Term) -> Term
             }
             else
             {
-                if precedence(op) <= 3
+                if spec_precedence(op) <= 3
                 {
                     logic(c, t, op, a, b)
                 }
                 else
                 {
-                    if !numeric(t)
+                    if !spec_numeric(t)
                     {
                         bad(c, cat("expected numeric operands for ", op))
                     }
@@ -362,7 +319,7 @@ fn logic(c: Cursor, t: Text, op: Text, a: Text, b: Text) -> Term
                 group(
                     join(
                         a,
-                        if precedence(op) == 3
+                        if spec_precedence(op) == 3
                         {
                             " && "
                         }
@@ -380,7 +337,7 @@ fn logic(c: Cursor, t: Text, op: Text, a: Text, b: Text) -> Term
 
 fn arithmetic(c: Cursor, t: Text, op: Text, a: Text, b: Text) -> Term
 {
-    let result = if precedence(op) == 4
+    let result = if spec_precedence(op) == 4
     {
         "Bool"
     }
@@ -400,7 +357,7 @@ fn arithmetic(c: Cursor, t: Text, op: Text, a: Text, b: Text) -> Term
                 c,
                 result,
                 call(
-                    realOp(op),
+                    spec_realOp(op),
                     if op == ">" || op == ">="
                     {
                         comma(b, a)
@@ -416,46 +373,6 @@ fn arithmetic(c: Cursor, t: Text, op: Text, a: Text, b: Text) -> Term
     else
     {
         Term(c, result, group(join(a, join(" ", op, " "), b)))
-    }
-}
-
-fn realOp(op: Text) -> Text
-{
-    if op == "+"
-    {
-        "add"
-    }
-    else
-    {
-        if op == "-"
-        {
-            "sub"
-        }
-        else
-        {
-            if op == "*"
-            {
-                "mul"
-            }
-            else
-            {
-                if op == "/"
-                {
-                    "div"
-                }
-                else
-                {
-                    if op == "<" || op == ">"
-                    {
-                        "lt"
-                    }
-                    else
-                    {
-                        "le"
-                    }
-                }
-            }
-        }
     }
 }
 
@@ -594,7 +511,7 @@ fn negate(x: Term) -> Term
 fn inferPair(env: Context, a: Term) -> Term
 {
     let b = atom(env, Term_rest(a), "");
-    let t = compoundName("Pair", literalType(Term_ty(a)), literalType(Term_ty(b)));
+    let t = compoundName("Pair", spec_literalType(Term_ty(a)), spec_literalType(Term_ty(b)));
     Term(support(Term_rest(b), t, ""), t, call(t, comma(Term_code(a), Term_code(b))))
 }
 
@@ -625,7 +542,14 @@ fn primitive(env: Context, c: Cursor, hint: Text, n: Text) -> Term
         {
             if quoted(c)
             {
-                Term(take(c, 1), "Text", n)
+                if triple(c)
+                {
+                    tripleText(c, at(c, 1), 1)
+                }
+                else
+                {
+                    Term(take(c, 1), "Text", n)
+                }
             }
             else
             {
@@ -665,8 +589,12 @@ fn primitive(env: Context, c: Cursor, hint: Text, n: Text) -> Term
 
 fn present(x: Term) -> Term
 {
-    let t = literalType(Term_ty(x));
-    Term(support(Term_rest(x), maybeOf(t), ""), maybeOf(t), call(cat("Present_", t), Term_code(x)))
+    let t = spec_literalType(Term_ty(x));
+    Term(
+        support(Term_rest(x), spec_maybeOf(t), ""),
+        spec_maybeOf(t),
+        call(cat("Present_", t), Term_code(x))
+    )
 }
 
 fn literal(c: Cursor, negative: Bool, hint: Text) -> Term
@@ -716,7 +644,7 @@ fn integerLiteral(c: Cursor, sign: Text, first: Text, hint: Text) -> Term
     {
         n
     };
-    let t = if integral(hint)
+    let t = if spec_integral(hint)
     {
         hint
     }
@@ -724,7 +652,7 @@ fn integerLiteral(c: Cursor, sign: Text, first: Text, hint: Text) -> Term
     {
         "integer"
     };
-    if t == "Int64" || inRange(literalType(t), value)
+    if t == "Int64" || inRange(spec_literalType(t), value)
     {
         Term(c, t, cat(sign, decimal(n)))
     }
@@ -1049,7 +977,7 @@ fn listItems(env: Context, c: Cursor, t: Text, prior: Text) -> Term
             }
             else
             {
-                Term(take(c, 1), listOf(t), cat(listOf(t), "_empty()"))
+                Term(take(c, 1), spec_listOf(t), cat(spec_listOf(t), "_empty()"))
             }
         }
         else
@@ -1063,14 +991,14 @@ fn listItem(env: Context, t: Text, prior: Text, x: Term) -> Term
 {
     let current = if t == ""
     {
-        literalType(Term_ty(x))
+        spec_literalType(Term_ty(x))
     }
     else
     {
         t
     };
     let c = Term_rest(requireType(x, current));
-    let list = listOf(current);
+    let list = spec_listOf(current);
     let before = if prior == ""
     {
         cat(list, "_empty()")
@@ -1126,14 +1054,14 @@ fn convert(c: Cursor, n: Text, x: Term) -> Term
     }
     else
     {
-        if n == "Float64" && (integral(input) || input == "integer")
+        if n == "Float64" && (spec_integral(input) || input == "integer")
         {
             Term(useFloat(Term_rest(x)), "Float64", call("f", Term_code(x)))
         }
         else
         {
             if (n == "UInt16" && input == "UInt8")
-                || (n == "Int64" && (integral(input) || input == "integer"))
+                || (n == "Int64" && (spec_integral(input) || input == "integer"))
             {
                 with_Term_ty(x, n)
             }
@@ -1195,10 +1123,10 @@ fn mapping(env: Context, f: Partial) -> Term
     let a = Partial_input(f);
     let s = Partial_target(f);
     let b = Signature_result(s);
-    let xs = argument(env, Partial_rest(f), listOf(a));
+    let xs = argument(env, Partial_rest(f), spec_listOf(a));
     let name = cat("lawMap_", Signature_target(s));
-    let params = comma(Partial_code(f), cat(Term_code(xs), join(",0,", listOf(b), "_empty()")));
-    Term(mapSupport(Term_rest(xs), s, a, name), listOf(b), call(name, params))
+    let params = comma(Partial_code(f), cat(Term_code(xs), join(",0,", spec_listOf(b), "_empty()")));
+    Term(mapSupport(Term_rest(xs), s, a, name), spec_listOf(b), call(name, params))
 }
 
 fn joining(env: Context, sep: Term) -> Term
@@ -1212,11 +1140,11 @@ fn indexed(env: Context, i: Term) -> Term
 {
     let xs = atom(env, Term_rest(i), "");
     let t = inner(Term_ty(xs));
-    if (integral(Term_ty(i)) || Term_ty(i) == "integer") && prefix(Term_ty(xs), "List_")
+    if (spec_integral(Term_ty(i)) || Term_ty(i) == "integer") && prefix(Term_ty(xs), "List_")
     {
         Term(
             atSupport(Term_rest(xs), t),
-            maybeOf(t),
+            spec_maybeOf(t),
             call(cat("lawAt_", t), comma(Term_code(i), Term_code(xs)))
         )
     }
@@ -1264,6 +1192,25 @@ fn unary(c: Cursor, n: Text, x: Term) -> Term
         else
         {
             convert(c, n, x)
+        }
+    }
+}
+
+fn tripleText(c: Cursor, raw: Text, i: Int) -> Term
+{
+    if i >= text_len(raw) - 1
+    {
+        Term(take(c, 3), "Text", raw)
+    }
+    else
+    {
+        if text_slice(raw, i, i + 1) == "\\"
+        {
+            bad(c, "unsupported escape in triple-quoted text")
+        }
+        else
+        {
+            tripleText(c, raw, i + 1)
         }
     }
 }

@@ -1,0 +1,31 @@
+module UseCounter
+
+import LawModel (
+    LawVerdict,
+    spec_start,
+    spec_step,
+    spec_read,
+    lawCase1,
+    lawCase2
+)
+
+export
+    main
+
+fn holds(v: LawVerdict) -> Bool
+{
+    cases(v, LawHolds(), true, _, false)
+}
+
+fn main() -> Int
+{
+    let direct = spec_read(spec_step(42, spec_start()));
+    if holds(lawCase1()) && holds(lawCase2(-1)) && direct == 42
+    {
+        42
+    }
+    else
+    {
+        1
+    }
+}
