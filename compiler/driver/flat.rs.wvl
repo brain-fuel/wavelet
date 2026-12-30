@@ -1,0 +1,528 @@
+module FlatRun
+
+import Symbols (
+    empty_table
+)
+import Lexer (
+    StateRow,
+    Levels,
+    Lexed,
+    start_line,
+    close_layout
+)
+import TokenTree (
+    Tree,
+    Tokens,
+    blank_tree,
+    build_tree,
+    join_tree
+)
+import Syntax (
+    Node,
+    Children,
+    empty,
+    one,
+    two
+)
+import ViewUnit (
+    UnitFile,
+    Output,
+    begin,
+    prepare,
+    finish,
+    signatures
+)
+import Stream (
+    Pos,
+    Arities
+)
+import TypeData (
+    Names
+)
+import RunSources (
+    ReadSource,
+    ListSources,
+    moduleName
+)
+import BuildFiles (
+    cat,
+    join
+)
+import BuildLinks (
+    here
+)
+import Formatter (
+    dialect
+)
+
+export
+    Program,
+    program
+
+// Flat programs share a namespace. Collect signatures before resolving Logo
+// calls, whose argument boundaries depend on functions in the other views.
+type Units = Vec<UnitFile>
+
+struct Parsed
+{
+    units: Units,
+    arities: Arities,
+    paths: Names,
+    problem: Text
+}
+
+struct Program
+{
+    root: Children,
+    problem: Text,
+    unsupported: Bool
+}
+
+type Definitions = Map<Text,
+    Node>
+
+struct Library
+{
+    required: Children,
+    optional: Definitions,
+    problem: Text
+}
+
+fn style(path: Text) -> Int
+{
+    let d = dialect(path);
+    if d == "rs"
+    {
+        1
+    }
+    else
+    {
+        if d == "py"
+        {
+            2
+        }
+        else
+        {
+            if d == "ml"
+            {
+                3
+            }
+            else
+            {
+                if d == "logo"
+                {
+                    4
+                }
+                else
+                {
+                    if d == "ex"
+                    {
+                        5
+                    }
+                    else
+                    {
+                        6
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn eol(src: Bytes, i: Int) -> Int
+{
+    if i >= byte_len(src) || byte_at(src, i) == 10
+    {
+        i
+    }
+    else
+    {
+        eol(src, i + 1)
+    }
+}
+
+fn tokens(items: Tokens) -> Tree
+{
+    build_tree(items, 0, Tokens_len(items))
+}
+
+fn scan(src: Bytes, view: Int, row: StateRow, acc: Tree) -> Tree needs { State }
+{
+    let i = StateRow_offset(row);
+    if i >= byte_len(src)
+    {
+        join_tree(acc, tokens(close_layout(row, src)))
+    }
+    else
+    {
+        line(src, view, row, acc, eol(src, i))
+    }
+}
+
+fn line(src: Bytes, view: Int, row: StateRow, acc: Tree, end: Int) -> Tree needs { State }
+{
+    let items = start_line(view, src, row, end);
+    let next = StateRow(end + 1, StateRow_row(row) + 1, Lexed_levels(items), Lexed_table(items));
+    let tree = join_tree(acc, tokens(Lexed_tokens(items)));
+    if Lexed_fault(items) != 0
+    {
+        Nothing()
+    }
+    else
+    {
+        scan(src, view, next, tree)
+    }
+}
+
+fn collect(xs: Names, i: Int, loadSource: ReadSource, p: Parsed, required: Bool) -> Parsed needs { State }
+{
+    if i == Names_len(xs) || Parsed_problem(p) != ""
+    {
+        p
+    }
+    else
+    {
+        collectOne(xs, i, loadSource, p, required)
+    }
+}
+
+fn collectOne(xs: Names, i: Int, loadSource: ReadSource, p: Parsed, required: Bool) -> Parsed needs { State }
+{
+    let path = Names_get(xs, i);
+    let src = loadSource(path);
+    let view = style(path);
+    let initial = StateRow(0, 1, Levels_push(Levels_empty(), 0), empty_table());
+    let tree = if !required && view == 1 && moduleName(src) != ""
+    {
+        Nothing()
+    }
+    else
+    {
+        scan(src, view, initial, Nothing())
+    };
+    let next = if blank_tree(tree)
+    {
+        if required
+        {
+            with_Parsed_problem(p, cat(path, ": invalid token"))
+        }
+        else
+        {
+            p
+        }
+    }
+    else
+    {
+        remember(p, path, prepare(tree, view, false, Parsed_arities(p)))
+    };
+    collect(xs, i + 1, loadSource, next, required)
+}
+
+fn remember(p: Parsed, path: Text, file: UnitFile) -> Parsed
+{
+    let names = if Pos_error(UnitFile_pending(file)) == ""
+    {
+        signatures(file)
+    }
+    else
+    {
+        Parsed_arities(p)
+    };
+    Parsed(Units_push(Parsed_units(p), file), names, Names_push(Parsed_paths(p), path), "")
+}
+
+// Front ends retain source ranges. The type checker expects just semantic
+// children, with ML's result type following its parameters.
+fn normalize(n: Node) -> Node
+{
+    let s = Node_value(n);
+    let value = if Node_tag(n) == "literal" && s == "True"
+    {
+        "true"
+    }
+    else
+    {
+        if Node_tag(n) == "literal" && s == "False"
+        {
+            "false"
+        }
+        else
+        {
+            s
+        }
+    };
+    let xs = Node_children(n);
+    let ml = Node_tag(n) == "fn" && Children_len(xs) > 1
+        && Node_tag(Children_get(xs, 0)) == "result";
+    let children = parts(
+        xs,
+        if ml
+        {
+            1
+        }
+        else
+        {
+            0
+        },
+        empty(),
+        ml
+    );
+    Node(
+        if Node_tag(n) == "type"
+        {
+            "name"
+        }
+        else
+        {
+            Node_tag(n)
+        },
+        value,
+        Node_line(n),
+        Node_column(n),
+        children
+    )
+}
+
+fn parts(xs: Children, i: Int, out: Children, ml: Bool) -> Children
+{
+    if i == Children_len(xs)
+    {
+        out
+    }
+    else
+    {
+        partsOne(xs, i, out, ml)
+    }
+}
+
+fn partsOne(xs: Children, i: Int, out: Children, ml: Bool) -> Children
+{
+    let n = Children_get(xs, i);
+    let t = Node_tag(n);
+    if ml && t != "field"
+    {
+        parts(xs, i, Children_push(out, Children_get(xs, 0)), false)
+    }
+    else
+    {
+        parts(
+            xs,
+            i + 1,
+            if t == "span"
+            {
+                out
+            }
+            else
+            {
+                Children_push(out, normalize(n))
+            },
+            ml
+        )
+    }
+}
+
+fn add(lib: Library, xs: Children, i: Int, required: Bool) -> Library
+{
+    if i == Children_len(xs) || Library_problem(lib) != ""
+    {
+        lib
+    }
+    else
+    {
+        addOne(lib, xs, i, required)
+    }
+}
+
+fn addOne(lib: Library, xs: Children, i: Int, required: Bool) -> Library
+{
+    let n = Children_get(xs, i);
+    let name = Node_value(n);
+    let defs = Library_optional(lib);
+    let next = if Node_tag(n) != "fn"
+    {
+        if required
+        {
+            with_Library_problem(lib, "expected function definitions")
+        }
+        else
+        {
+            lib
+        }
+    }
+    else
+    {
+        if required
+        {
+            if declared(Library_required(lib), name, 2)
+            {
+                with_Library_problem(
+                    lib,
+                    join("duplicate function '", name, "'. Pass the desired files explicitly")
+                )
+            }
+            else
+            {
+                with_Library_required(lib, Children_push(Library_required(lib), normalize(n)))
+            }
+        }
+        else
+        {
+            with_Library_optional(
+                lib,
+                Definitions_put(
+                    defs,
+                    name,
+                    if Definitions_has(defs, name)
+                    {
+                        with_Node_tag(n, "ambiguous")
+                    }
+                    else
+                    {
+                        n
+                    }
+                )
+            )
+        }
+    };
+    add(next, xs, i + 1, required)
+}
+
+fn catalog(p: Parsed, count: Int, i: Int, lib: Library) -> Library
+{
+    if i == Units_len(Parsed_units(p)) || Library_problem(lib) != ""
+    {
+        lib
+    }
+    else
+    {
+        catalogOne(p, count, i, lib)
+    }
+}
+
+fn catalogOne(p: Parsed, count: Int, i: Int, lib: Library) -> Library
+{
+    let out = finish(Units_get(Parsed_units(p), i), Parsed_arities(p));
+    let required = i < count;
+    let next = if Output_message(out) != ""
+    {
+        if required
+        {
+            with_Library_problem(
+                lib,
+                here(
+                    Names_get(Parsed_paths(p), i),
+                    Output_line(out),
+                    Output_column(out),
+                    Output_message(out)
+                )
+            )
+        }
+        else
+        {
+            lib
+        }
+    }
+    else
+    {
+        add(lib, Output_root(out), 0, required)
+    };
+    catalog(p, count, i + 1, next)
+}
+
+fn declared(xs: Children, name: Text, i: Int) -> Bool
+{
+    i < Children_len(xs) && (Node_value(Children_get(xs, i)) == name || declared(xs, name, i + 1))
+}
+
+// Append a dependency before visiting its body so mutual recursion terminates.
+fn visit(p: Program, defs: Definitions, xs: Children, i: Int) -> Program
+{
+    if i == Children_len(xs) || Program_problem(p) != ""
+    {
+        p
+    }
+    else
+    {
+        visitOne(p, defs, xs, i)
+    }
+}
+
+fn visitOne(p: Program, defs: Definitions, xs: Children, i: Int) -> Program
+{
+    let n = Children_get(xs, i);
+    let name = Node_value(n);
+    let next = if Node_tag(n) == "call" && Definitions_has(defs, name)
+        && !declared(Program_root(p), name, 0)
+    {
+        if Node_tag(Definitions_get(defs, name)) == "ambiguous"
+        {
+            with_Program_problem(
+                p,
+                join("ambiguous sibling function '", name, "'. Pass the desired files explicitly")
+            )
+        }
+        else
+        {
+            with_Program_root(
+                p,
+                Children_push(Program_root(p), normalize(Definitions_get(defs, name)))
+            )
+        }
+    }
+    else
+    {
+        p
+    };
+    visit(visit(next, defs, Node_children(n), 0), defs, xs, i + 1)
+}
+
+fn link(p: Program, defs: Definitions, i: Int) -> Program
+{
+    let xs = Program_root(p);
+    if i == Children_len(xs) || Program_problem(p) != ""
+    {
+        p
+    }
+    else
+    {
+        link(visit(p, defs, Node_children(Children_get(xs, i)), 0), defs, i + 1)
+    }
+}
+
+fn program(paths: Names, loadSource: ReadSource, list: ListSources) -> Program needs { State }
+{
+    let start = Parsed(Units_empty(), begin(false), Names_empty(), "");
+    let roots = collect(paths, 0, loadSource, start, true);
+    let siblings = if Names_len(paths) == 1 && Parsed_problem(roots) == ""
+    {
+        list(paths, false)
+    }
+    else
+    {
+        Names_empty()
+    };
+    let parsed = if Names_len(siblings) > 255
+    {
+        with_Parsed_problem(roots, "too many sibling sources. Pass the desired files explicitly")
+    }
+    else
+    {
+        collect(siblings, 0, loadSource, roots, false)
+    };
+    let header = Node("module", "Flat", 1, 1, empty());
+    let exports = Node("export", "", 1, 1, one(Node("name", "main", 1, 1, empty())));
+    let base = Library(two(header, exports), Definitions_empty(), Parsed_problem(parsed));
+    let lib = catalog(parsed, Names_len(paths), 0, base);
+    if Library_problem(lib) == "" && !declared(Library_required(lib), "main", 2)
+    {
+        Program(empty(), "expected main in the selected file or directory", true)
+    }
+    else
+    {
+        link(
+            Program(Library_required(lib), Library_problem(lib), Library_problem(lib) != ""),
+            Library_optional(lib),
+            2
+        )
+    }
+}

@@ -1,0 +1,170 @@
+module StudioHoles
+
+export
+    action,
+    nextHole,
+    holeEnd,
+    hint,
+    main
+
+// The exercise must remain reachable after a session has started. Never
+// replace an active goal or overwrite a learner's unsent code.
+fn action(open: Bool, draft: Text, from: Int) -> Text
+{
+    if open
+    {
+        "goals"
+    }
+    else
+    {
+        if nextHole(draft, from) >= 0
+        {
+            "select"
+        }
+        else
+        {
+            "lesson"
+        }
+    }
+}
+
+fn letter(c: Int) -> Bool
+{
+    (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
+}
+
+fn identifier(c: Int) -> Bool
+{
+    letter(c) || c == 95 || (c >= 48 && c <= 57)
+}
+
+// The editor passes scalar offsets. Search in halves to keep long drafts
+// off the call stack, then wrap to the first label after the last one.
+fn search(s: Text, lo: Int, hi: Int) -> Int
+{
+    let mid = lo + (hi - lo) / 2;
+    if lo >= hi
+    {
+        -1
+    }
+    else
+    {
+        if hi - lo == 1
+        {
+            if char_code(text_at(s, lo)) == 63 && letter(char_code(text_at(s, lo + 1)))
+            {
+                lo
+            }
+            else
+            {
+                -1
+            }
+        }
+        else
+        {
+            remaining(s, mid, hi, search(s, lo, mid))
+        }
+    }
+}
+
+fn remaining(s: Text, mid: Int, hi: Int, found: Int) -> Int
+{
+    if found >= 0
+    {
+        found
+    }
+    else
+    {
+        search(s, mid, hi)
+    }
+}
+
+fn nextHole(s: Text, from: Int) -> Int
+{
+    let end = text_len(s) - 1;
+    let start = if from > 0 && from <= end
+    {
+        from
+    }
+    else
+    {
+        0
+    };
+    remaining(s, 0, start, search(s, start, end))
+}
+
+fn stop(s: Text, lo: Int, hi: Int) -> Int
+{
+    let mid = lo + (hi - lo) / 2;
+    if hi - lo < 2
+    {
+        if lo < hi && identifier(char_code(text_at(s, lo)))
+        {
+            hi
+        }
+        else
+        {
+            lo
+        }
+    }
+    else
+    {
+        suffix(s, mid, hi, stop(s, lo, mid))
+    }
+}
+
+fn suffix(s: Text, mid: Int, hi: Int, found: Int) -> Int
+{
+    if found < mid
+    {
+        found
+    }
+    else
+    {
+        stop(s, mid, hi)
+    }
+}
+
+fn holeEnd(s: Text, start: Int) -> Int
+{
+    if start < 0 || start >= text_len(s)
+    {
+        -1
+    }
+    else
+    {
+        stop(s, start + 1, text_len(s))
+    }
+}
+
+fn hint(name: Text, ty: Text) -> Text
+{
+    if name == "step" && ty == "Int"
+    {
+        "What should you add to 41 to make 42?"
+    }
+    else
+    {
+        text_concat(text_concat("Choose a value of type ", ty), " or write your own expression.")
+    }
+}
+
+fn main() -> Int
+{
+    let text = "🌱 ?step + ?part_2";
+    let first = nextHole(text, 0);
+    let end = holeEnd(text, first);
+    let other = nextHole(text, end);
+    let done = holeEnd(text, other);
+    let ok = first == 2 && end == 7 && other == 10 && done == text_len(text)
+        && nextHole(text, done) == first && nextHole("?1 ??", 0) == -1;
+    if ok && action(true, text, 0) == "goals" && action(false, text, 0) == "select"
+        && action(false, "inc(41)", 0) == "lesson" && action(false, "", 0) == "lesson"
+    {
+        42
+    }
+    else
+    {
+        0
+    }
+}

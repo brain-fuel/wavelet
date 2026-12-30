@@ -13,6 +13,7 @@ import BuildFiles (
 )
 import BuildGraph (
     Graph,
+    flatGraph,
     graph
 )
 import TypeData (
@@ -25,12 +26,22 @@ import Interfaces (
 import WebCompiler (
     build
 )
+import RunSources (
+    ReadSource,
+    ListSources,
+    flatPaths
+)
+import FlatRun (
+    Program,
+    program
+)
 import LawCommand (
     Options
 )
 
 export
     version,
+    flat,
     Request,
     plan,
     execute,
@@ -248,6 +259,56 @@ fn classic(rt: Runtime, p: Inputs, mode: Text, g: Graph) -> Result
     }
 }
 
+// Status 2 lets the host forward unsupported profiles to the optional runner.
+fn flat(rt: Runtime, args: Names, loadSource: ReadSource, list: ListSources) -> Result needs { State }
+{
+    let paths = flatPaths(args);
+    if Names_len(paths) == 0
+    {
+        Result(2, "", "")
+    }
+    else
+    {
+        if Names_len(paths) > 256
+        {
+            Result(1, "expected at most 256 sources", "")
+        }
+        else
+        {
+            flatResult(rt, paths, program(paths, loadSource, list))
+        }
+    }
+}
+
+fn flatResult(rt: Runtime, paths: Names, parsed: Program) -> Result
+{
+    let p = Inputs("exec", "Flat.main", paths, Blobs_empty(), "", "");
+    if Program_problem(parsed) != ""
+    {
+        Result(
+            if Program_unsupported(parsed)
+            {
+                2
+            }
+            else
+            {
+                1
+            },
+            Program_problem(parsed),
+            ""
+        )
+    }
+    else
+    {
+        classic(
+            rt,
+            p,
+            "exec",
+            flatGraph(Names_get(paths, 0), Program_root(parsed), Runtime_plain(rt))
+        )
+    }
+}
+
 fn execute(rt: Runtime, request: Request, sources: Blobs) -> Result
 {
     let mode = Request_mode(request);
@@ -344,7 +405,19 @@ fn bootstrap() -> Names
     let list63 = Names_push(list62, "compiler/browser/packed_target.rs.wvl");
     let list64 = Names_push(list63, "compiler/browser/sourcemap.rs.wvl");
     let list65 = Names_push(list64, "compiler/driver/run.rs.wvl");
-    Names_push(list65, "compiler/driver/release.rs.wvl")
+    let list66 = Names_push(list65, "compiler/driver/release.rs.wvl");
+    let list67 = Names_push(list66, "compiler/symbols/table.rs.wvl");
+    let list68 = Names_push(list67, "compiler/scanner/lex.rs.wvl");
+    let list69 = Names_push(list68, "compiler/scanner/tree.rs.wvl");
+    let list70 = Names_push(list69, "compiler/views/decl.rs.wvl");
+    let list71 = Names_push(list70, "compiler/views/extra.rs.wvl");
+    let list72 = Names_push(list71, "compiler/views/infix.rs.wvl");
+    let list73 = Names_push(list72, "compiler/views/lisp.rs.wvl");
+    let list74 = Names_push(list73, "compiler/views/logo.rs.wvl");
+    let list75 = Names_push(list74, "compiler/views/prefix.rs.wvl");
+    let list76 = Names_push(list75, "compiler/views/stream.rs.wvl");
+    let list77 = Names_push(list76, "compiler/views/unit.rs.wvl");
+    Names_push(list77, "compiler/driver/flat.rs.wvl")
 }
 
 fn modelFiles() -> Names

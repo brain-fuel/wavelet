@@ -69,13 +69,16 @@ fn checks(v: Text, full: Bool) -> Steps
     let c = add(b, "run tests/grammar/source.rs.wvl", "42");
     let d = add(c, "project . runner", "42");
     let e = add(d, "spec test examples/lawspec/model.rs.wvl --seed 42", "");
+    let f = add(e, "run examples/armboot/six.rs.wvl", "42");
+    let g = add(f, "run examples/armboot", "42");
+    let h = add(g, "run tools/studio/holes.rs.wvl", "42");
     if full
     {
-        qualify(e)
+        qualify(h)
     }
     else
     {
-        e
+        h
     }
 }
 

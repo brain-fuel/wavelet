@@ -41,6 +41,7 @@ import Resolver (
 
 export
     Graph,
+    flatGraph,
     graph
 
 struct Graph
@@ -54,6 +55,25 @@ struct Profile
 {
     plain: Table,
     grants: Table
+}
+
+// A flat program already carries parsed nodes from the six syntax views.
+// Resolve the shared namespace once, with the regular unprivileged profile.
+fn flatGraph(path: Text, nodes: Children, plain: Table) -> Graph
+{
+    let src = Source(path, "", nodes, plain);
+    let files = Files_push(Files_empty(), src);
+    let resolution = resolve(files, src, utf8(""));
+    let fault = Resolution_issue(resolution);
+    let g = issue(Graph(files, false, ""), resolution);
+    if Fault_code(fault) == "unknown value"
+    {
+        with_Graph_error(g, join(Graph_error(g), " ", Site_name(Fault_use_site(fault))))
+    }
+    else
+    {
+        g
+    }
 }
 
 fn graph(inputs: Inputs, plain: Table, grants: Table) -> Graph

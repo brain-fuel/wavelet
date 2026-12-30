@@ -40,6 +40,8 @@ export
     ReadSource,
     ListSources,
     Invocation,
+    flatPaths,
+    moduleName,
     command
 
 // Keep filesystem access in the seed. The command and the compiler read
@@ -78,14 +80,32 @@ struct Catalog
     standard: Index
 }
 
+fn flatPaths(args: Names) -> Names
+{
+    let o = options(args, 1, Options(Names_empty(), "", false));
+    if Options_legacy(o) || (Options_entry(o) != "" && Options_entry(o) != "main")
+    {
+        Names_empty()
+    }
+    else
+    {
+        Options_paths(o)
+    }
+}
+
+fn structured(xs: Names, i: Int) -> Bool
+{
+    i == Names_len(xs) || (sourcePath(Names_get(xs, i)) && structured(xs, i + 1))
+}
+
 fn sourcePath(s: Text) -> Bool
 {
     let n = text_len(s);
     n > 7 && text_slice(s, 0, 1) != "-" && text_slice(s, n - 7, n) == ".rs.wvl"
 }
 
-// Leave other dialects, target profiles, CLI arguments and codebase
-// references with the reference runner.
+// Both source profiles accept the default target or explicit JavaScript.
+// Additional targets and runtime arguments use the reference runner.
 fn options(args: Names, i: Int, o: Options) -> Options
 {
     if i >= Names_len(args)
@@ -120,7 +140,8 @@ fn option(args: Names, i: Int, o: Options, s: Text) -> Options
         }
         else
         {
-            if sourcePath(s)
+            if text_len(s) > 4 && text_slice(s, 0, 1) != "-"
+                && text_slice(s, text_len(s) - 4, text_len(s)) == ".wvl"
             {
                 options(args, i + 1, with_Options_paths(o, Names_push(Options_paths(o), s)))
             }
@@ -417,7 +438,7 @@ fn command(args: Names, loadSource: ReadSource, list: ListSources) -> Invocation
         }
         else
         {
-            if moduleName(loadSource(Names_get(paths, 0))) == ""
+            if !structured(paths, 0) || moduleName(loadSource(Names_get(paths, 0))) == ""
             {
                 Invocation(args, "")
             }

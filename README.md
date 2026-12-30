@@ -46,7 +46,16 @@ wvl run --entry GrammarChecks.main tests/grammar/*.rs.wvl
 wvl project . runner
 ```
 
-The runner uses the same compiler as `wvl exec`. Other dialects, flat programs, arguments after `--` and additional target profiles continue to use the optional reference toolchain.
+The development runner can follow a call across all six syntax views. Try the six-file example from the repository root. Both commands print `42`.
+
+```sh
+wvl run examples/armboot/six.rs.wvl
+wvl run examples/armboot
+```
+
+For a single flat file, `wvl run` follows calls from the selected file to sibling functions. Pass several files explicitly to restrict the search. Passing a directory selects all its immediate Wavelet source files in sorted order. Use `wvl project . runner` for a named target in a project manifest. Arguments after `--` and additional target profiles use the optional reference toolchain.
+
+The compiler shipped with the [beta.2 release](https://github.com/brain-fuel/wavelet/releases/tag/v0.25.0-beta.2) predates this change. It needs the reference toolchain and the explicit file list `wvl run examples/armboot/*.wvl` for this example.
 
 Run `wvl format` on a directory tree or pass one file. Run `wvl format --install-hook` in a Git checkout to format staged Wavelet sources before every commit. Use `wvl format --check` in automation.
 
@@ -83,7 +92,7 @@ The portable kit handles structured Wavelet compilation to Node, browser modules
 
 ## Beta scope and releases
 
-The formatter handles all six views. The portable runner accepts structured modules and targets Node. Browser builds emit JavaScript. The earlier reference toolchain for Studio, the REPL and other execution profiles is separate and is excluded from this beta.
+The formatter handles all six views. The portable runner accepts structured modules and targets Node. Browser builds emit JavaScript. The earlier reference toolchain for [Studio and its hole exercise](docs/studio.md), the REPL and other execution profiles is separate and is excluded from this beta.
 
 Read the [release guide](docs/release.md) to build, verify and publish a version. The [release graph](docs/roadmap/README.md) distinguishes historical evidence from current capabilities. Full Unison parity, a clean independent bootstrap, complete LawSpec compatibility and 1.0 qualification remain open.
 
