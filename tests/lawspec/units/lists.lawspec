@@ -1,0 +1,17 @@
+unit sample.lists
+law "|Collections preserve order| is
+  description:
+    "Check aggregation and safe indexing."
+  end description
+  definition:
+    let left = ["a", "b"] in
+      let all = left ++ ["c"] in
+        prelude.join "-" all = "a-b-c" and prelude.length all = 3
+          and prelude.at 0 all = Present "a"
+          and prelude.at 3 all = Absent
+          and prelude.concat [left, ["c"]] = all
+      end let
+    end let and (let value = "x" in value ++ "y" = "xy" end let)
+  end definition
+end law
+end unit

@@ -1,0 +1,12 @@
+unit atlas.divider
+
+handle Layout
+initial of type () -> Layout
+fraction of type Layout -> Float64
+
+law "|A split starts at one half| is
+  definition:
+    fraction (initial ()) = 0.5
+  end definition
+end law
+end unit

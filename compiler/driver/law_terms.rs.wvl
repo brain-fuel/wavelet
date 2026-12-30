@@ -1,0 +1,1269 @@
+module LawTerms
+
+import FormatTokens (
+    cat,
+    join,
+    decimal
+)
+import LawUnit (
+    Cursor,
+    Fields,
+    Field,
+    TypeDef,
+    Signature,
+    Scope,
+    next,
+    at,
+    take,
+    want,
+    fail,
+    ok,
+    name,
+    number,
+    prefix,
+    kind,
+    fieldAt,
+    comma,
+    native,
+    inner,
+    compoundName,
+    firstType,
+    secondType,
+    integer,
+    integral,
+    member,
+    checkedName,
+    signature,
+    listOf,
+    maybeOf,
+    quoted
+)
+import LawEmit (
+    appendName,
+    appendSupport,
+    concatSupport,
+    joinSupport,
+    atSupport,
+    generated,
+    argsText,
+    values,
+    support,
+    useFloat,
+    equality,
+    compareCode,
+    mapSupport,
+    matches,
+    call,
+    local,
+    group,
+    numeric,
+    literalType
+)
+
+export
+    Context,
+    Term,
+    expression,
+    requireType,
+    bodyHint,
+    body,
+    localContext
+
+struct Context
+{
+    unit: Scope,
+    locals: Fields
+}
+
+struct Term
+{
+    rest: Cursor,
+    ty: Text,
+    code: Text
+}
+
+struct Arguments
+{
+    rest: Cursor,
+    args: Text
+}
+
+struct Partial
+{
+    rest: Cursor,
+    input: Text,
+    target: Signature,
+    code: Text
+}
+
+fn bad(c: Cursor, why: Text) -> Term
+{
+    Term(fail(c, why), "", "")
+}
+
+fn localContext(env: Context, n: Text, t: Text) -> Context
+{
+    with_Context_locals(env, Fields_push(Context_locals(env), Field(n, t)))
+}
+
+fn requireType(x: Term, t: Text) -> Term
+{
+    if t == "" || matches(Term_ty(x), t)
+    {
+        x
+    }
+    else
+    {
+        bad(Term_rest(x), join("expected ", t, cat(", found ", Term_ty(x))))
+    }
+}
+
+fn endTerm(x: Term, token: Text) -> Term
+{
+    with_Term_rest(x, want(Term_rest(x), token))
+}
+
+fn body(env: Context, c: Cursor) -> Term
+{
+    bodyHint(env, c, "")
+}
+
+fn bodyHint(env: Context, c: Cursor, hint: Text) -> Term
+{
+    expression(env, c, 0, hint)
+}
+
+fn binding(env: Context, hint: Text, n: Text, x: Term) -> Term
+{
+    let rest = want(Term_rest(x), "in");
+    if member(Context_locals(env), n) != ""
+    {
+        bad(rest, cat("duplicate local ", n))
+    }
+    else
+    {
+        letBody(Context_locals(env), n, x, bodyHint(localContext(env, n, Term_ty(x)), rest, hint))
+    }
+}
+
+fn letBody(fs: Fields, n: Text, x: Term, result: Term) -> Term
+{
+    let before = join(join("let ", local(n), " = "), Term_code(x), ";\n");
+    let end = want(want(Term_rest(result), "end"), "let");
+    let key = cat("lawLet", decimal(Cursor_index(end)));
+    let helper = generated(
+        key,
+        argsText(fs, 0, ""),
+        native(Term_ty(result)),
+        cat(before, Term_code(result))
+    );
+    Term(support(end, key, helper), Term_ty(result), call(key, values(fs, 0, "")))
+}
+
+fn expression(env: Context, c: Cursor, min: Int, hint: Text) -> Term
+{
+    chain(env, atom(env, c, hint), min)
+}
+
+fn precedence(op: Text) -> Int
+{
+    if op == "implies"
+    {
+        1
+    }
+    else
+    {
+        if op == "or" || op == "||"
+        {
+            2
+        }
+        else
+        {
+            if op == "and" || op == "&&"
+            {
+                3
+            }
+            else
+            {
+                if op == "=" || op == "must" || op == "!=" || op == "<" || op == ">" || op == "<="
+                    || op == ">="
+                {
+                    4
+                }
+                else
+                {
+                    if op == "++" || op == "+" || op == "-"
+                    {
+                        5
+                    }
+                    else
+                    {
+                        if op == "*" || op == "/" || op == "%"
+                        {
+                            6
+                        }
+                        else
+                        {
+                            0
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn chain(env: Context, x: Term, min: Int) -> Term
+{
+    let c = Term_rest(x);
+    let op = if next(c) == "+" && at(c, 1) == "+"
+    {
+        "++"
+    }
+    else
+    {
+        next(c)
+    };
+    let k = precedence(op);
+    if !ok(c)
+    {
+        x
+    }
+    else
+    {
+        if op == "with" && min == 0
+        {
+            updates(env, take(c, 1), x, Fields_empty())
+        }
+        else
+        {
+            if k <= min
+            {
+                x
+            }
+            else
+            {
+                chain(env, infix(env, x, op, rightSide(env, x, op, k)), min)
+            }
+        }
+    }
+}
+
+fn rightSide(env: Context, x: Term, op: Text, k: Int) -> Term
+{
+    let c = take(
+        Term_rest(x),
+        if op == "++"
+        {
+            2
+        }
+        else
+        {
+            1
+        }
+    );
+    if op == "implies"
+    {
+        body(env, c)
+    }
+    else
+    {
+        expression(
+            env,
+            if op == "must"
+            {
+                want(c, "be")
+            }
+            else
+            {
+                c
+            },
+            k,
+            Term_ty(x)
+        )
+    }
+}
+
+fn infix(env: Context, x: Term, op: Text, y: Term) -> Term
+{
+    let c = Term_rest(y);
+    let t = Term_ty(x);
+    let a = Term_code(x);
+    let b = Term_code(y);
+    if !matches(t, Term_ty(y))
+    {
+        bad(c, join("incompatible operands ", t, cat(" and ", Term_ty(y))))
+    }
+    else
+    {
+        if op == "=" || op == "must" || op == "!="
+        {
+            Term(
+                equality(c, Context_unit(env), t),
+                "Bool",
+                cat(
+                    if op == "!="
+                    {
+                        "!"
+                    }
+                    else
+                    {
+                        ""
+                    },
+                    compareCode(t, a, b)
+                )
+            )
+        }
+        else
+        {
+            if op == "++"
+            {
+                concatenate(c, t, a, b)
+            }
+            else
+            {
+                if precedence(op) <= 3
+                {
+                    logic(c, t, op, a, b)
+                }
+                else
+                {
+                    if !numeric(t)
+                    {
+                        bad(c, cat("expected numeric operands for ", op))
+                    }
+                    else
+                    {
+                        arithmetic(c, t, op, a, b)
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn logic(c: Cursor, t: Text, op: Text, a: Text, b: Text) -> Term
+{
+    if t != "Bool"
+    {
+        bad(c, "expected a boolean condition")
+    }
+    else
+    {
+        if op == "implies"
+        {
+            Term(c, "Bool", join("if ", a, join(" { ", b, " } else { true }")))
+        }
+        else
+        {
+            Term(
+                c,
+                "Bool",
+                group(
+                    join(
+                        a,
+                        if precedence(op) == 3
+                        {
+                            " && "
+                        }
+                        else
+                        {
+                            " || "
+                        },
+                        b
+                    )
+                )
+            )
+        }
+    }
+}
+
+fn arithmetic(c: Cursor, t: Text, op: Text, a: Text, b: Text) -> Term
+{
+    let result = if precedence(op) == 4
+    {
+        "Bool"
+    }
+    else
+    {
+        t
+    };
+    if t == "Float64"
+    {
+        if op == "%"
+        {
+            bad(c, "unsupported Float64 remainder")
+        }
+        else
+        {
+            Term(
+                c,
+                result,
+                call(
+                    realOp(op),
+                    if op == ">" || op == ">="
+                    {
+                        comma(b, a)
+                    }
+                    else
+                    {
+                        comma(a, b)
+                    }
+                )
+            )
+        }
+    }
+    else
+    {
+        Term(c, result, group(join(a, join(" ", op, " "), b)))
+    }
+}
+
+fn realOp(op: Text) -> Text
+{
+    if op == "+"
+    {
+        "add"
+    }
+    else
+    {
+        if op == "-"
+        {
+            "sub"
+        }
+        else
+        {
+            if op == "*"
+            {
+                "mul"
+            }
+            else
+            {
+                if op == "/"
+                {
+                    "div"
+                }
+                else
+                {
+                    if op == "<" || op == ">"
+                    {
+                        "lt"
+                    }
+                    else
+                    {
+                        "le"
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn atom(env: Context, c: Cursor, hint: Text) -> Term
+{
+    let n = next(c);
+    if !ok(c)
+    {
+        bad(c, "invalid term")
+    }
+    else
+    {
+        if n == "("
+        {
+            if at(c, 1) == ")"
+            {
+                Term(take(c, 2), "Unit", "0")
+            }
+            else
+            {
+                endTerm(expression(env, take(c, 1), 0, hint), ")")
+            }
+        }
+        else
+        {
+            if n == "if"
+            {
+                condition(env, requireType(expression(env, take(c, 1), 0, "Bool"), "Bool"), hint)
+            }
+            else
+            {
+                if n == "first" && at(c, 1) == "matching"
+                {
+                    inspectMaybe(env, c, hint)
+                }
+                else
+                {
+                    if n == "["
+                    {
+                        listItems(env, take(c, 1), inner(hint), "")
+                    }
+                    else
+                    {
+                        if n == "let"
+                        {
+                            binding(
+                                env,
+                                hint,
+                                at(c, 1),
+                                expression(env, want(checkedName(take(c, 1)), "="), 0, "")
+                            )
+                        }
+                        else
+                        {
+                            simple(env, c, hint, n)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn concatenate(c: Cursor, t: Text, a: Text, b: Text) -> Term
+{
+    if t == "Text"
+    {
+        Term(c, t, call("text_concat", comma(a, b)))
+    }
+    else
+    {
+        if prefix(t, "List_")
+        {
+            Term(appendSupport(c, t), t, call(appendName(t), cat(comma(a, b), ",0")))
+        }
+        else
+        {
+            bad(c, "expected Text or lists for ++")
+        }
+    }
+}
+
+fn simple(env: Context, c: Cursor, hint: Text, n: Text) -> Term
+{
+    if n == "not"
+    {
+        negate(requireType(atom(env, take(c, 1), "Bool"), "Bool"))
+    }
+    else
+    {
+        if n == "Pair"
+        {
+            if prefix(hint, "Pair_")
+            {
+                tuple(env, hint, argument(env, take(c, 1), firstType(hint)))
+            }
+            else
+            {
+                inferPair(env, atom(env, take(c, 1), ""))
+            }
+        }
+        else
+        {
+            if (n == "Left" || n == "Right") && prefix(hint, "Either_")
+            {
+                side(
+                    n,
+                    hint,
+                    argument(
+                        env,
+                        take(c, 1),
+                        if n == "Left"
+                        {
+                            firstType(hint)
+                        }
+                        else
+                        {
+                            secondType(hint)
+                        }
+                    )
+                )
+            }
+            else
+            {
+                primitive(env, c, hint, n)
+            }
+        }
+    }
+}
+
+fn negate(x: Term) -> Term
+{
+    with_Term_code(x, cat("!", group(Term_code(x))))
+}
+
+fn inferPair(env: Context, a: Term) -> Term
+{
+    let b = atom(env, Term_rest(a), "");
+    let t = compoundName("Pair", literalType(Term_ty(a)), literalType(Term_ty(b)));
+    Term(support(Term_rest(b), t, ""), t, call(t, comma(Term_code(a), Term_code(b))))
+}
+
+fn tuple(env: Context, hint: Text, a: Term) -> Term
+{
+    let b = argument(env, Term_rest(a), secondType(hint));
+    Term(Term_rest(b), hint, call(hint, comma(Term_code(a), Term_code(b))))
+}
+
+fn side(n: Text, hint: Text, x: Term) -> Term
+{
+    Term(Term_rest(x), hint, call(join(n, "_", hint), Term_code(x)))
+}
+
+fn primitive(env: Context, c: Cursor, hint: Text, n: Text) -> Term
+{
+    if n == "true" || n == "false"
+    {
+        Term(take(c, 1), "Bool", n)
+    }
+    else
+    {
+        if n == "-" || number(n)
+        {
+            literal(c, n == "-", hint)
+        }
+        else
+        {
+            if quoted(c)
+            {
+                Term(take(c, 1), "Text", n)
+            }
+            else
+            {
+                if n == "prelude"
+                {
+                    preludeCall(env, want(take(c, 1), "."))
+                }
+                else
+                {
+                    if n == "Present"
+                    {
+                        present(atom(env, take(c, 1), inner(hint)))
+                    }
+                    else
+                    {
+                        if n == "Absent"
+                        {
+                            if prefix(hint, "Maybe_")
+                            {
+                                Term(take(c, 1), hint, join("Absent_", inner(hint), "()"))
+                            }
+                            else
+                            {
+                                bad(c, "Absent requires a Maybe type")
+                            }
+                        }
+                        else
+                        {
+                            identifier(env, c, n, member(Context_locals(env), n))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn present(x: Term) -> Term
+{
+    let t = literalType(Term_ty(x));
+    Term(support(Term_rest(x), maybeOf(t), ""), maybeOf(t), call(cat("Present_", t), Term_code(x)))
+}
+
+fn literal(c: Cursor, negative: Bool, hint: Text) -> Term
+{
+    let atNumber = if negative
+    {
+        take(c, 1)
+    }
+    else
+    {
+        c
+    };
+    let first = next(atNumber);
+    let sign = if negative
+    {
+        "-"
+    }
+    else
+    {
+        ""
+    };
+    if !number(first)
+    {
+        bad(c, "expected a numeric literal")
+    }
+    else
+    {
+        if at(atNumber, 1) == "."
+        {
+            realLiteral(take(atNumber, 3), sign, first, at(atNumber, 2))
+        }
+        else
+        {
+            integerLiteral(take(atNumber, 1), sign, first, hint)
+        }
+    }
+}
+
+fn integerLiteral(c: Cursor, sign: Text, first: Text, hint: Text) -> Term
+{
+    let n = integer(first, 0, 0);
+    let value = if sign == "-"
+    {
+        -n
+    }
+    else
+    {
+        n
+    };
+    let t = if integral(hint)
+    {
+        hint
+    }
+    else
+    {
+        "integer"
+    };
+    if t == "Int64" || inRange(literalType(t), value)
+    {
+        Term(c, t, cat(sign, decimal(n)))
+    }
+    else
+    {
+        bad(c, cat("literal outside ", t))
+    }
+}
+
+fn inRange(t: Text, x: Int) -> Bool
+{
+    if t == "UInt8"
+    {
+        x >= 0 && x <= 255
+    }
+    else
+    {
+        if t == "Int8"
+        {
+            x >= -128 && x <= 127
+        }
+        else
+        {
+            if t == "UInt16"
+            {
+                x >= 0 && x <= 65535
+            }
+            else
+            {
+                if t == "Int16"
+                {
+                    x >= -32768 && x <= 32767
+                }
+                else
+                {
+                    if t == "UInt32"
+                    {
+                        x >= 0 && x <= 4294967295
+                    }
+                    else
+                    {
+                        x >= -2147483648 && x <= 2147483647
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn power10(n: Int) -> Int
+{
+    if n <= 0
+    {
+        1
+    }
+    else
+    {
+        10 * power10(n - 1)
+    }
+}
+
+fn realLiteral(c: Cursor, sign: Text, first: Text, tail: Text) -> Term
+{
+    let digits = cat(first, tail);
+    if !number(tail) || text_len(digits) > 15
+    {
+        bad(c, "expected a decimal of at most 15 digits")
+    }
+    else
+    {
+        Term(
+            useFloat(c),
+            "Float64",
+            call(
+                "div",
+                comma(
+                    call("f", cat(sign, decimal(integer(digits, 0, 0)))),
+                    call("f", decimal(power10(text_len(tail))))
+                )
+            )
+        )
+    }
+}
+
+fn identifier(env: Context, c: Cursor, n: Text, t: Text) -> Term
+{
+    let u = Context_unit(env);
+    let s = signature(u, n);
+    if t != ""
+    {
+        project(env, Term(take(c, 1), t, local(n)))
+    }
+    else
+    {
+        if Signature_name(s) == ""
+        {
+            bad(c, cat("unknown name or unsupported expression ", n))
+        }
+        else
+        {
+            if at(c, 1) == "record" && TypeDef_shape(kind(u, n)) == "record"
+            {
+                namedFields(env, want(take(c, 2), "{"), s, 0, "")
+            }
+            else
+            {
+                applyNamed(env, take(c, 1), s)
+            }
+        }
+    }
+}
+
+fn project(env: Context, x: Term) -> Term
+{
+    let c = Term_rest(x);
+    let n = at(c, 1);
+    let ty = fieldAt(Context_unit(env), Term_ty(x), n);
+    if !ok(c) || next(c) != "."
+    {
+        x
+    }
+    else
+    {
+        if ty == ""
+        {
+            bad(c, cat("unknown field ", n))
+        }
+        else
+        {
+            project(env, Term(take(c, 2), ty, call(join(native(Term_ty(x)), "_", n), Term_code(x))))
+        }
+    }
+}
+
+fn applyNamed(env: Context, c: Cursor, s: Signature) -> Term
+{
+    let args = Signature_args(s);
+    if Fields_len(args) == 0
+    {
+        Term(
+            if prefix(Signature_target(s), "bind_") || prefix(Signature_target(s), "model_")
+            {
+                want(want(c, "("), ")")
+            }
+            else
+            {
+                c
+            },
+            Signature_result(s),
+            call(Signature_target(s), "")
+        )
+    }
+    else
+    {
+        applied(s, arguments(env, c, args, 0, Fields_len(args), ""))
+    }
+}
+
+fn applied(s: Signature, a: Arguments) -> Term
+{
+    Term(Arguments_rest(a), Signature_result(s), call(Signature_target(s), Arguments_args(a)))
+}
+
+fn arguments(env: Context, c: Cursor, fs: Fields, i: Int, limit: Int, args: Text) -> Arguments
+{
+    if i >= limit || !ok(c)
+    {
+        Arguments(c, args)
+    }
+    else
+    {
+        moreArguments(env, fs, i, limit, args, argument(env, c, Field_ty(Fields_get(fs, i))))
+    }
+}
+
+fn argument(env: Context, c: Cursor, t: Text) -> Term
+{
+    requireType(atom(env, c, t), t)
+}
+
+fn moreArguments(env: Context, fs: Fields, i: Int, limit: Int, args: Text, x: Term) -> Arguments
+{
+    arguments(env, Term_rest(x), fs, i + 1, limit, comma(args, Term_code(x)))
+}
+
+fn namedFields(env: Context, c: Cursor, s: Signature, i: Int, args: Text) -> Term
+{
+    let fs = Signature_args(s);
+    if !ok(c) || i == Fields_len(fs)
+    {
+        applied(s, Arguments(want(c, "}"), args))
+    }
+    else
+    {
+        namedField(
+            env,
+            if i == 0
+            {
+                c
+            }
+            else
+            {
+                want(c, ",")
+            },
+            s,
+            i,
+            args,
+            Fields_get(fs, i)
+        )
+    }
+}
+
+fn namedField(env: Context, c: Cursor, s: Signature, i: Int, args: Text, f: Field) -> Term
+{
+    let begin = want(want(c, Field_name(f)), "=");
+    moreFields(env, s, i, args, requireType(expression(env, begin, 0, Field_ty(f)), Field_ty(f)))
+}
+
+fn moreFields(env: Context, s: Signature, i: Int, args: Text, x: Term) -> Term
+{
+    namedFields(env, Term_rest(x), s, i + 1, comma(args, Term_code(x)))
+}
+
+fn updates(env: Context, c: Cursor, x: Term, seen: Fields) -> Term
+{
+    let n = next(c);
+    let ty = fieldAt(Context_unit(env), Term_ty(x), n);
+    if !ok(c) || ty == "" || member(seen, n) != ""
+    {
+        bad(c, cat("unknown or repeated update field ", n))
+    }
+    else
+    {
+        updated(env, x, seen, n, requireType(expression(env, want(take(c, 1), "="), 0, ty), ty))
+    }
+}
+
+fn updated(env: Context, x: Term, seen: Fields, n: Text, y: Term) -> Term
+{
+    let c = Term_rest(y);
+    let setter = join("with_", native(Term_ty(x)), cat("_", n));
+    let value = Term(c, Term_ty(x), call(setter, comma(Term_code(x), Term_code(y))));
+    if ok(c) && next(c) == ","
+    {
+        updates(env, take(c, 1), value, Fields_push(seen, Field(n, Term_ty(y))))
+    }
+    else
+    {
+        value
+    }
+}
+
+fn condition(env: Context, test: Term, hint: Text) -> Term
+{
+    branch(env, test, expression(env, want(Term_rest(test), "then"), 0, hint))
+}
+
+fn branch(env: Context, test: Term, yes: Term) -> Term
+{
+    let no = requireType(
+        expression(env, want(Term_rest(yes), "else"), 0, Term_ty(yes)),
+        Term_ty(yes)
+    );
+    let code = join(
+        join("if ", Term_code(test), " { "),
+        Term_code(yes),
+        join(" } else { ", Term_code(no), " }")
+    );
+    Term(want(want(Term_rest(no), "end"), "if"), Term_ty(yes), code)
+}
+
+fn inspectMaybe(env: Context, c: Cursor, hint: Text) -> Term
+{
+    let start = want(want(want(take(c, 1), "matching"), "case"), "of");
+    maybeArms(env, expression(env, start, 0, ""), hint)
+}
+
+fn maybeArms(env: Context, x: Term, hint: Text) -> Term
+{
+    let start = want(want(want(want(Term_rest(x), ":"), "when"), "Absent"), "then");
+    if !prefix(Term_ty(x), "Maybe_")
+    {
+        bad(Term_rest(x), "expected Maybe scrutinee")
+    }
+    else
+    {
+        someArm(env, x, expression(env, start, 0, hint))
+    }
+}
+
+fn someArm(env: Context, x: Term, empty: Term) -> Term
+{
+    let start = want(want(Term_rest(empty), "when"), "Present");
+    let n = next(start);
+    let base = inner(Term_ty(x));
+    let full = requireType(
+        expression(localContext(env, n, base), want(checkedName(start), "then"), 0, Term_ty(empty)),
+        Term_ty(empty)
+    );
+    let first = join(Term_code(x), join(",Absent_", base, "(),"), Term_code(empty));
+    let last = join(join("Present_", base, group(local(n))), ",", Term_code(full));
+    Term(
+        want(want(Term_rest(full), "end"), "case"),
+        Term_ty(empty),
+        call("cases", comma(first, last))
+    )
+}
+
+fn listItems(env: Context, c: Cursor, t: Text, prior: Text) -> Term
+{
+    if !ok(c)
+    {
+        bad(c, "invalid list")
+    }
+    else
+    {
+        if next(c) == "]" && prior == ""
+        {
+            if t == ""
+            {
+                bad(c, "empty list requires an element type")
+            }
+            else
+            {
+                Term(take(c, 1), listOf(t), cat(listOf(t), "_empty()"))
+            }
+        }
+        else
+        {
+            listItem(env, t, prior, expression(env, c, 0, t))
+        }
+    }
+}
+
+fn listItem(env: Context, t: Text, prior: Text, x: Term) -> Term
+{
+    let current = if t == ""
+    {
+        literalType(Term_ty(x))
+    }
+    else
+    {
+        t
+    };
+    let c = Term_rest(requireType(x, current));
+    let list = listOf(current);
+    let before = if prior == ""
+    {
+        cat(list, "_empty()")
+    }
+    else
+    {
+        prior
+    };
+    let code = call(cat(list, "_push"), comma(before, Term_code(x)));
+    if ok(c) && next(c) == ","
+    {
+        listItems(env, take(c, 1), current, code)
+    }
+    else
+    {
+        Term(support(want(c, "]"), list, ""), list, code)
+    }
+}
+
+fn preludeCall(env: Context, c: Cursor) -> Term
+{
+    let n = next(c);
+    if n == "map"
+    {
+        mapping(env, partial(env, take(c, 1), at(c, 1) == "("))
+    }
+    else
+    {
+        if n == "join"
+        {
+            joining(env, argument(env, take(c, 1), "Text"))
+        }
+        else
+        {
+            if n == "at"
+            {
+                indexed(env, atom(env, take(c, 1), ""))
+            }
+            else
+            {
+                unary(c, n, atom(env, take(c, 1), ""))
+            }
+        }
+    }
+}
+
+fn convert(c: Cursor, n: Text, x: Term) -> Term
+{
+    let input = Term_ty(x);
+    if n == "isFinite" && input == "Float64"
+    {
+        Term(Term_rest(x), "Bool", call("lawFinite", Term_code(x)))
+    }
+    else
+    {
+        if n == "Float64" && (integral(input) || input == "integer")
+        {
+            Term(useFloat(Term_rest(x)), "Float64", call("f", Term_code(x)))
+        }
+        else
+        {
+            if (n == "UInt16" && input == "UInt8")
+                || (n == "Int64" && (integral(input) || input == "integer"))
+            {
+                with_Term_ty(x, n)
+            }
+            else
+            {
+                bad(c, cat("unknown or invalid prelude operation ", n))
+            }
+        }
+    }
+}
+
+fn partial(env: Context, c: Cursor, paren: Bool) -> Partial
+{
+    let pos = if paren
+    {
+        take(c, 1)
+    }
+    else
+    {
+        c
+    };
+    let s = signature(Context_unit(env), next(pos));
+    let args = Signature_args(s);
+    let last = Fields_len(args) - 1;
+    if last < 0
+    {
+        Partial(fail(pos, "expected a function to map"), "", s, "")
+    }
+    else
+    {
+        callback(
+            s,
+            Field_ty(Fields_get(args, last)),
+            paren,
+            arguments(env, take(pos, 1), args, 0, last, "")
+        )
+    }
+}
+
+fn callback(s: Signature, input: Text, paren: Bool, a: Arguments) -> Partial
+{
+    Partial(
+        if paren
+        {
+            want(Arguments_rest(a), ")")
+        }
+        else
+        {
+            Arguments_rest(a)
+        },
+        input,
+        s,
+        Arguments_args(a)
+    )
+}
+
+fn mapping(env: Context, f: Partial) -> Term
+{
+    let a = Partial_input(f);
+    let s = Partial_target(f);
+    let b = Signature_result(s);
+    let xs = argument(env, Partial_rest(f), listOf(a));
+    let name = cat("lawMap_", Signature_target(s));
+    let params = comma(Partial_code(f), cat(Term_code(xs), join(",0,", listOf(b), "_empty()")));
+    Term(mapSupport(Term_rest(xs), s, a, name), listOf(b), call(name, params))
+}
+
+fn joining(env: Context, sep: Term) -> Term
+{
+    let xs = argument(env, Term_rest(sep), "List_Text");
+    let params = cat(comma(Term_code(sep), Term_code(xs)), ",0,\"\"");
+    Term(joinSupport(Term_rest(xs)), "Text", call("lawJoin", params))
+}
+
+fn indexed(env: Context, i: Term) -> Term
+{
+    let xs = atom(env, Term_rest(i), "");
+    let t = inner(Term_ty(xs));
+    if (integral(Term_ty(i)) || Term_ty(i) == "integer") && prefix(Term_ty(xs), "List_")
+    {
+        Term(
+            atSupport(Term_rest(xs), t),
+            maybeOf(t),
+            call(cat("lawAt_", t), comma(Term_code(i), Term_code(xs)))
+        )
+    }
+    else
+    {
+        bad(Term_rest(xs), "expected a list index and a list")
+    }
+}
+
+fn unary(c: Cursor, n: Text, x: Term) -> Term
+{
+    let t = Term_ty(x);
+    let innerList = inner(t);
+    if n == "length" && (prefix(t, "List_") || t == "Text")
+    {
+        Term(
+            Term_rest(x),
+            "integer",
+            call(
+                if t == "Text"
+                {
+                    "text_len"
+                }
+                else
+                {
+                    cat(t, "_len")
+                },
+                Term_code(x)
+            )
+        )
+    }
+    else
+    {
+        if n == "concat" && prefix(t, "List_List_")
+        {
+            Term(
+                concatSupport(Term_rest(x), innerList),
+                innerList,
+                call(
+                    cat("lawConcat_", innerList),
+                    join(Term_code(x), ",0,", cat(innerList, "_empty()"))
+                )
+            )
+        }
+        else
+        {
+            convert(c, n, x)
+        }
+    }
+}

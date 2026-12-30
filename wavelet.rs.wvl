@@ -91,7 +91,17 @@ fn browser(t: Targets) -> Targets
     Targets_push(Targets_push(ui, c), d)
 }
 
+fn structured(t: Targets) -> Targets
+{
+    let base = source("compiler/scanner/bytes.rs.wvl");
+    let types = Sources_push(base, "compiler/types/data.rs.wvl");
+    let tokens = Sources_push(types, "compiler/format/tokens.rs.wvl");
+    let implementation = Sources_push(tokens, "compiler/driver/law_*.rs.wvl");
+    let checks = Sources_push(implementation, "tests/lawspec/structured.rs.wvl");
+    Targets_push(t, test("lawspec", "StructuredChecks.main", checks, "42"))
+}
+
 fn main() -> Text
 {
-    manifest(Project("", "", browser(readers(runner(checks())))))
+    manifest(Project("", "", structured(browser(readers(runner(checks()))))))
 }

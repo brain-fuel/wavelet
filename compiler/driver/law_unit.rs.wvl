@@ -1,0 +1,679 @@
+module LawUnit
+
+import FormatTokens (
+    Tokens,
+    Token,
+    tokens,
+    raw,
+    row,
+    col,
+    pieceAt,
+    decimal,
+    cat,
+    join
+)
+import Octets (
+    alpha,
+    digit
+)
+import TypeData (
+    Names,
+    contains
+)
+
+export
+    ReadType,
+    Declaration,
+    Cursor,
+    Fields,
+    Field,
+    TypeDef,
+    Types,
+    Signature,
+    Functions,
+    Scope,
+    start,
+    next,
+    at,
+    take,
+    want,
+    fail,
+    ok,
+    name,
+    number,
+    prefix,
+    path,
+    readType,
+    kind,
+    functionAt,
+    fieldAt,
+    addFunction,
+    readData,
+    comma,
+    builtin,
+    native,
+    inner,
+    compoundName,
+    binary,
+    firstType,
+    secondType,
+    integer,
+    integral,
+    lookup,
+    member,
+    checkedName,
+    dataAt,
+    signature,
+    emptyUnit,
+    typeKnown,
+    listOf,
+    maybeOf,
+    quoted,
+    hasName
+
+struct Cursor
+{
+    stream: Tokens,
+    index: Int,
+    problem: Text,
+    helpers: Names,
+    code: Text
+}
+
+struct Field
+{
+    name: Text,
+    ty: Text
+}
+
+type Fields = Vec<Field>
+
+struct TypeDef
+{
+    name: Text,
+    shape: Text,
+    fields: Fields
+}
+
+type Types = Vec<TypeDef>
+
+struct Signature
+{
+    name: Text,
+    args: Fields,
+    result: Text,
+    target: Text
+}
+
+type Functions = Vec<Signature>
+
+struct Scope
+{
+    types: Types,
+    functions: Functions,
+    imports: Names,
+    floats: Bool
+}
+
+struct ReadType
+{
+    rest: Cursor,
+    ty: Text
+}
+
+struct Declaration
+{
+    rest: Cursor,
+    unit: Scope
+}
+
+fn emptyUnit() -> Scope
+{
+    Scope(Types_empty(), Functions_empty(), Names_empty(), false)
+}
+
+fn start(source: Text) -> Cursor
+{
+    Cursor(tokens(source, "lawspec"), 0, "", Names_empty(), "")
+}
+
+fn ok(c: Cursor) -> Bool
+{
+    Cursor_problem(c) == ""
+}
+
+fn at(c: Cursor, offset: Int) -> Text
+{
+    raw(Cursor_stream(c), Cursor_index(c) + offset)
+}
+
+fn next(c: Cursor) -> Text
+{
+    at(c, 0)
+}
+
+fn take(c: Cursor, n: Int) -> Cursor
+{
+    if ok(c)
+    {
+        with_Cursor_index(c, Cursor_index(c) + n)
+    }
+    else
+    {
+        c
+    }
+}
+
+fn fail(c: Cursor, why: Text) -> Cursor
+{
+    let ts = Cursor_stream(c);
+    let i = Cursor_index(c);
+    let loc = join(decimal(row(ts, i)), ":", decimal(col(ts, i)));
+    if !ok(c)
+    {
+        c
+    }
+    else
+    {
+        with_Cursor_problem(
+            c,
+            join(
+                if i >= Tokens_size(ts)
+                {
+                    "end of file"
+                }
+                else
+                {
+                    loc
+                },
+                ": ",
+                why
+            )
+        )
+    }
+}
+
+fn want(c: Cursor, s: Text) -> Cursor
+{
+    if next(c) == s
+    {
+        take(c, 1)
+    }
+    else
+    {
+        fail(c, join("expected ", s, cat(", found ", next(c))))
+    }
+}
+
+fn prefix(s: Text, p: Text) -> Bool
+{
+    text_len(s) >= text_len(p) && text_slice(s, 0, text_len(p)) == p
+}
+
+fn quoted(c: Cursor) -> Bool
+{
+    next(c) != "" && prefix(next(c), "\"")
+        && !Token_invalid(pieceAt(Cursor_stream(c), Cursor_index(c)))
+}
+
+fn name(s: Text) -> Bool
+{
+    text_len(s) > 0 && alpha(char_code(text_at(s, 0))) && s != "_"
+}
+
+fn digits(s: Text, i: Int) -> Bool
+{
+    i == text_len(s) || (digit(char_code(text_at(s, i))) && digits(s, i + 1))
+}
+
+fn number(s: Text) -> Bool
+{
+    text_len(s) > 0 && text_len(s) <= 18 && digits(s, 0)
+}
+
+fn integer(s: Text, i: Int, n: Int) -> Int
+{
+    if i == text_len(s)
+    {
+        n
+    }
+    else
+    {
+        integer(s, i + 1, n * 10 + char_code(text_at(s, i)) - 48)
+    }
+}
+
+fn checkedName(c: Cursor) -> Cursor
+{
+    if name(next(c))
+    {
+        take(c, 1)
+    }
+    else
+    {
+        fail(c, "expected an identifier")
+    }
+}
+
+fn path(c: Cursor) -> Cursor
+{
+    let rest = checkedName(c);
+    if ok(rest) && next(rest) == "."
+    {
+        path(take(rest, 1))
+    }
+    else
+    {
+        rest
+    }
+}
+
+fn comma(a: Text, b: Text) -> Text
+{
+    if a == ""
+    {
+        b
+    }
+    else
+    {
+        join(a, ", ", b)
+    }
+}
+
+fn integral(s: Text) -> Bool
+{
+    s == "Int32" || s == "Int16" || s == "UInt16" || s == "UInt8" || s == "Int8" || s == "UInt32"
+        || s == "Int64"
+}
+
+fn builtin(s: Text) -> Bool
+{
+    integral(s) || s == "Bool" || s == "Float64" || s == "Text" || s == "Unit"
+}
+
+fn native(s: Text) -> Text
+{
+    if integral(s) || s == "integer" || s == "Unit"
+    {
+        "Int"
+    }
+    else
+    {
+        if builtin(s) || inner(s) != "" || binary(s)
+        {
+            s
+        }
+        else
+        {
+            cat("Data_", s)
+        }
+    }
+}
+
+fn maybeOf(s: Text) -> Text
+{
+    cat("Maybe_", s)
+}
+
+fn listOf(s: Text) -> Text
+{
+    cat("List_", s)
+}
+
+fn inner(s: Text) -> Text
+{
+    if prefix(s, "Maybe_")
+    {
+        text_slice(s, 6, text_len(s))
+    }
+    else
+    {
+        if prefix(s, "List_")
+        {
+            text_slice(s, 5, text_len(s))
+        }
+        else
+        {
+            ""
+        }
+    }
+}
+
+fn typeKnown(u: Scope, s: Text) -> Bool
+{
+    builtin(s) || TypeDef_name(kind(u, s)) != "" || (inner(s) != "" && typeKnown(u, inner(s)))
+}
+
+fn lookup(xs: Fields, n: Text, i: Int) -> Text
+{
+    if i < 0
+    {
+        ""
+    }
+    else
+    {
+        if Field_name(Fields_get(xs, i)) == n
+        {
+            Field_ty(Fields_get(xs, i))
+        }
+        else
+        {
+            lookup(xs, n, i - 1)
+        }
+    }
+}
+
+fn member(xs: Fields, n: Text) -> Text
+{
+    lookup(xs, n, Fields_len(xs) - 1)
+}
+
+fn dataAt(ts: Types, n: Text, i: Int) -> TypeDef
+{
+    if i == Types_len(ts)
+    {
+        TypeDef("", "", Fields_empty())
+    }
+    else
+    {
+        if TypeDef_name(Types_get(ts, i)) == n
+        {
+            Types_get(ts, i)
+        }
+        else
+        {
+            dataAt(ts, n, i + 1)
+        }
+    }
+}
+
+fn kind(u: Scope, n: Text) -> TypeDef
+{
+    dataAt(Scope_types(u), n, 0)
+}
+
+fn fieldAt(u: Scope, t: Text, n: Text) -> Text
+{
+    member(TypeDef_fields(kind(u, t)), n)
+}
+
+fn functionAt(fs: Functions, n: Text, i: Int) -> Signature
+{
+    if i == Functions_len(fs)
+    {
+        Signature("", Fields_empty(), "", "")
+    }
+    else
+    {
+        if Signature_name(Functions_get(fs, i)) == n
+        {
+            Functions_get(fs, i)
+        }
+        else
+        {
+            functionAt(fs, n, i + 1)
+        }
+    }
+}
+
+fn signature(u: Scope, n: Text) -> Signature
+{
+    functionAt(Scope_functions(u), n, 0)
+}
+
+fn hasName(u: Scope, n: Text) -> Bool
+{
+    typeKnown(u, n) || Signature_name(signature(u, n)) != ""
+}
+
+fn addFunction(u: Scope, s: Signature) -> Scope
+{
+    with_Scope_functions(u, Functions_push(Scope_functions(u), s))
+}
+
+fn binary(t: Text) -> Bool
+{
+    prefix(t, "Pair_") || prefix(t, "Either_")
+}
+
+fn leftStart(t: Text) -> Int
+{
+    if prefix(t, "Pair_")
+    {
+        5
+    }
+    else
+    {
+        7
+    }
+}
+
+fn separator(t: Text, i: Int) -> Int
+{
+    if i >= text_len(t) || text_slice(t, i, i + 1) == "_"
+    {
+        i
+    }
+    else
+    {
+        separator(t, i + 1)
+    }
+}
+
+fn firstType(t: Text) -> Text
+{
+    let start = leftStart(t);
+    let i = separator(t, start);
+    let count = integer(text_slice(t, start, i), 0, 0);
+    text_slice(t, i + 1, i + 1 + count)
+}
+
+fn secondType(t: Text) -> Text
+{
+    let i = separator(t, leftStart(t));
+    text_slice(t, i + 2 + text_len(firstType(t)), text_len(t))
+}
+
+fn compound(u: Scope, n: Text, a: ReadType) -> ReadType
+{
+    let b = readType(u, ReadType_rest(a));
+    let lhs = ReadType_ty(a);
+    ReadType(ReadType_rest(b), compoundName(n, lhs, ReadType_ty(b)))
+}
+
+fn compoundName(n: Text, lhs: Text, rhs: Text) -> Text
+{
+    let tag = join(n, "_", cat(decimal(text_len(lhs)), "_"));
+    cat(tag, join(lhs, "_", rhs))
+}
+
+fn grouped(t: ReadType) -> ReadType
+{
+    with_ReadType_rest(t, want(ReadType_rest(t), ")"))
+}
+
+fn readType(u: Scope, c: Cursor) -> ReadType
+{
+    if ok(c) && next(c) == "("
+    {
+        if at(c, 1) == ")"
+        {
+            ReadType(take(c, 2), "Unit")
+        }
+        else
+        {
+            grouped(readType(u, take(c, 1)))
+        }
+    }
+    else
+    {
+        if ok(c) && (next(c) == "Either" || next(c) == "Pair")
+        {
+            compound(u, next(c), readType(u, take(c, 1)))
+        }
+        else
+        {
+            simpleType(u, c)
+        }
+    }
+}
+
+fn simpleType(u: Scope, c: Cursor) -> ReadType
+{
+    let n = next(c);
+    if !ok(c)
+    {
+        ReadType(c, "")
+    }
+    else
+    {
+        if n == "Maybe" || n == "List"
+        {
+            container(n, readType(u, take(c, 1)))
+        }
+        else
+        {
+            if typeKnown(u, n)
+            {
+                ReadType(take(c, 1), n)
+            }
+            else
+            {
+                ReadType(fail(c, cat("unknown type ", n)), "")
+            }
+        }
+    }
+}
+
+fn container(n: Text, t: ReadType) -> ReadType
+{
+    ReadType(ReadType_rest(t), join(n, "_", ReadType_ty(t)))
+}
+
+fn readData(u: Scope, c: Cursor) -> Declaration
+{
+    let n = at(c, 1);
+    let rest = checkedName(take(c, 1));
+    if hasName(u, n) || prefix(n, "List_") || prefix(n, "Maybe_") || binary(n)
+    {
+        Declaration(fail(c, cat("duplicate or reserved type ", n)), u)
+    }
+    else
+    {
+        if next(c) == "handle"
+        {
+            declare(u, rest, TypeDef(n, "handle", Fields_empty()))
+        }
+        else
+        {
+            body(u, want(rest, "is"), n)
+        }
+    }
+}
+
+fn body(u: Scope, c: Cursor, n: Text) -> Declaration
+{
+    if next(c) == "a"
+    {
+        recordFields(u, want(want(take(c, 1), "record"), "{"), n, Fields_empty())
+    }
+    else
+    {
+        constructors(u, want(want(c, "one"), "of"), n, Fields_empty())
+    }
+}
+
+fn recordFields(u: Scope, c: Cursor, n: Text, fs: Fields) -> Declaration
+{
+    let key = next(c);
+    if !ok(c)
+    {
+        Declaration(c, u)
+    }
+    else
+    {
+        if key == "}" && Fields_len(fs) > 0
+        {
+            declare(u, want(want(take(c, 1), "end"), "type"), TypeDef(n, "record", fs))
+        }
+        else
+        {
+            if member(fs, key) != ""
+            {
+                Declaration(fail(c, cat("duplicate field ", key)), u)
+            }
+            else
+            {
+                recordField(u, n, fs, key, readType(u, want(want(checkedName(c), "of"), "type")))
+            }
+        }
+    }
+}
+
+fn recordField(u: Scope, n: Text, fs: Fields, key: Text, t: ReadType) -> Declaration
+{
+    let c = ReadType_rest(t);
+    recordFields(
+        u,
+        if next(c) == "," && at(c, 1) != "}"
+        {
+            take(c, 1)
+        }
+        else
+        {
+            c
+        },
+        n,
+        Fields_push(fs, Field(key, ReadType_ty(t)))
+    )
+}
+
+fn constructors(u: Scope, c: Cursor, n: Text, fs: Fields) -> Declaration
+{
+    let key = next(c);
+    if !ok(c)
+    {
+        Declaration(c, u)
+    }
+    else
+    {
+        if key == "end" && Fields_len(fs) > 0
+        {
+            declare(u, want(take(c, 1), "type"), TypeDef(n, "enum", fs))
+        }
+        else
+        {
+            if hasName(u, key) || key == n || key == "end"
+            {
+                Declaration(fail(c, cat("invalid constructor ", key)), u)
+            }
+            else
+            {
+                constructors(
+                    addFunction(u, Signature(key, Fields_empty(), n, cat("Tag_", key))),
+                    checkedName(c),
+                    n,
+                    Fields_push(fs, Field(key, n))
+                )
+            }
+        }
+    }
+}
+
+fn declare(u: Scope, c: Cursor, t: TypeDef) -> Declaration
+{
+    let n = TypeDef_name(t);
+    let added = with_Scope_types(u, Types_push(Scope_types(u), t));
+    let imported = with_Scope_imports(added, Names_push(Scope_imports(added), native(n)));
+    Declaration(
+        c,
+        if TypeDef_shape(t) == "record"
+        {
+            addFunction(imported, Signature(n, TypeDef_fields(t), n, native(n)))
+        }
+        else
+        {
+            imported
+        }
+    )
+}

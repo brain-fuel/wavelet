@@ -1,0 +1,27 @@
+module Bindings
+
+import Browser (
+    Float64,
+    f,
+    div
+)
+
+export
+    Data_Layout,
+    bind_initial,
+    bind_fraction
+
+struct Data_Layout
+{
+    fraction: Float64
+}
+
+fn bind_initial() -> Data_Layout
+{
+    Data_Layout(div(f(1), f(2)))
+}
+
+fn bind_fraction(layout: Data_Layout) -> Float64
+{
+    Data_Layout_fraction(layout)
+}
