@@ -1,0 +1,16 @@
+// Complete one insertion before publishing its ID.
+fn literal(tree: Arena, value: Int) -> ExprId needs { State }
+{
+    let writer = arena_write(tree);
+    let id = arena_leaf(writer, value);
+    let finished = arena_end(writer);
+    id
+}
+
+fn add_node(tree: Arena, left: ExprId, right: ExprId) -> ExprId needs { State }
+{
+    let writer = arena_write(tree);
+    let id = arena_branch(writer, left, right);
+    let finished = arena_end(writer);
+    id
+}

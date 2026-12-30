@@ -1,0 +1,108 @@
+module TokenTree
+
+export
+    Span,
+    Token,
+    Tokens,
+    Tree,
+    Problems,
+    blank_tree,
+    join_tree,
+    build_tree,
+    persist,
+    verify_tree
+
+struct Span
+{
+    begin: Int,
+    end: Int,
+    line: Int,
+    column: Int
+}
+
+struct Token
+{
+    kind: Int,
+    span: Span,
+    spelling: Text,
+    symbol: Int
+}
+
+type Tokens = Vec<Token>
+type Problems = Vec<Token>
+
+enum Tree
+{
+    Nothing,
+    Atom(token: Token),
+    Join(left: Tree, right: Tree)
+}
+
+fn blank_tree(tree: Tree) -> Bool
+{
+    cases(tree, Nothing(), true, _, false)
+}
+
+fn join_tree(a: Tree, b: Tree) -> Tree
+{
+    if blank_tree(a)
+    {
+        b
+    }
+    else
+    {
+        if blank_tree(b)
+        {
+            a
+        }
+        else
+        {
+            Join(a, b)
+        }
+    }
+}
+
+fn build_tree(tokens: Tokens, lo: Int, hi: Int) -> Tree
+{
+    let mid = lo + (hi - lo) / 2;
+    if lo == hi
+    {
+        Nothing()
+    }
+    else
+    {
+        if hi - lo == 1
+        {
+            Atom(Tokens_get(tokens, lo))
+        }
+        else
+        {
+            Join(build_tree(tokens, lo, mid), build_tree(tokens, mid, hi))
+        }
+    }
+}
+
+// Each token is represented by its source location and tag. Synthetic layout
+// tokens may share byte positions, so a byte offset alone is insufficient.
+fn persist(tree: Tree, out: WriteLease) -> ExprId needs { State }
+{
+    cases(
+        tree,
+        Nothing(), arena_leaf(out, -1),
+        Atom(token), arena_leaf(out, Span_begin(Token_span(token)) * 128 + Token_kind(token)),
+        Join(left, right), arena_branch(out, persist(left, out), persist(right, out))
+    )
+}
+
+fn verify_tree(tree: Tree, store: Arena, root: ExprId) -> Bool needs { State }
+{
+    cases(
+        tree,
+        Nothing(), arena_value(store, root) == -1,
+        Atom(token), arena_value(store, root) == Span_begin(Token_span(token)) * 128 + Token_kind(
+            token
+        ),
+        Join(left, right), verify_tree(left, store, arena_left(store, root))
+            && verify_tree(right, store, arena_right(store, root))
+    )
+}

@@ -1,0 +1,62 @@
+module CounterApp
+
+import Application (
+    Environment,
+    Event,
+    Commands,
+    none
+)
+import UI (
+    Html,
+    button,
+    props,
+    decimal
+)
+
+export
+    init,
+    update,
+    view,
+    inspect
+
+struct Model
+{
+    count: Int
+}
+
+struct Transition
+{
+    model: Model,
+    commands: Commands
+}
+
+fn init(env: Environment) -> Transition
+{
+    Transition(Model(0), none())
+}
+
+fn update(m: Model, e: Event) -> Transition
+{
+    let hit = Event_kind(e) == "click" && Event_id(e) == "add";
+    Transition(
+        if hit
+        {
+            Model(Model_count(m) + 1)
+        }
+        else
+        {
+            m
+        },
+        none()
+    )
+}
+
+fn inspect(m: Model) -> Text
+{
+    decimal(Model_count(m))
+}
+
+fn view(m: Model) -> Html
+{
+    button("add", props(), text_concat("Count · ", inspect(m)))
+}

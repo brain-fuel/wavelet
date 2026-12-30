@@ -1,0 +1,221 @@
+module GrammarChecks
+
+import Grammar (
+    Rules,
+    Parse,
+    Node,
+    Values,
+    grammar,
+    rule,
+    lit,
+    ref,
+    satisfy,
+    oneOf,
+    seq,
+    alt,
+    many,
+    some,
+    optional,
+    empty,
+    between,
+    separated,
+    separated1,
+    parse,
+    success,
+    expected,
+    offset,
+    line,
+    column,
+    root,
+    node,
+    label,
+    spelling,
+    count,
+    child,
+    fold
+)
+import Arithmetic (
+    Expression,
+    arithmetic,
+    ast,
+    evaluate,
+    value
+)
+
+export
+    main,
+    precedence,
+    indirect,
+    nullable,
+    cycles,
+    ambiguity,
+    diagnostics,
+    lists
+
+fn associativity(tree: Expression) -> Bool
+{
+    cases(
+        tree,
+        Subtract(Subtract(Number(a), Number(b)), Number(c)), a == 10 && b == 3 && c == 2,
+        _, false
+    )
+}
+
+fn precedence() -> Bool
+{
+    let g = arithmetic();
+    let a = parse(g, "10-3-2");
+    let b = parse(g, "2+3*4");
+    let c = parse(g, " (2+3) * 4  ");
+    success(a) && success(b) && success(c) && associativity(ast(a)) && value(a) == 5
+        && value(b) == 14 && evaluate(ast(c)) == 20 && !success(parse(g, "8-"))
+        && !success(parse(g, "2 3")) && !success(parse(g, "()"))
+}
+
+fn indirect() -> Bool
+{
+    let a = rule(grammar("A"), "A", "grow", seq(ref("B"), lit("a")));
+    let b = rule(a, "A", "base", lit("x"));
+    let g = rule(b, "B", "step", seq(ref("A"), lit("b")));
+    let p = parse(g, "xbaba");
+    success(p) && label(p, root(p)) == "grow" && spelling(p, child(p, root(p), 0)) == "xbab"
+        && !success(parse(g, "xbab"))
+}
+// The second waiter for N appears after the only epsilon reduction.
+fn nullable() -> Bool
+{
+    let a = rule(grammar("S"), "S", "emptyPair", seq(ref("N"), ref("N")));
+    let g = rule(a, "N", "zero", empty());
+    let p = parse(g, "");
+    let t = rule(grammar("A"), "A", "step", between(ref("blank"), ref("A"), lit("a")));
+    let u = rule(t, "A", "start", empty());
+    let v = rule(u, "blank", "space", optional(lit(" ")));
+    success(p) && count(p, root(p)) == 2 && spelling(p, child(p, root(p), 1)) == ""
+        && success(parse(v, "")) && success(parse(v, " aaa")) && !success(parse(v, " aaab"))
+}
+
+fn cycles() -> Bool
+{
+    let a = rule(grammar("A"), "A", "loop", ref("B"));
+    let b = rule(a, "B", "loop", ref("A"));
+    let c = rule(b, "A", "stop", empty());
+    let d = rule(grammar("S"), "S", "nullableStar", many(optional(lit("a"))));
+    !success(parse(b, "")) && !success(parse(b, "a")) && success(parse(c, ""))
+        && success(parse(d, "")) && success(parse(d, "aaaa")) && !success(parse(d, "aaab"))
+}
+
+fn choose(p: Parse, i: Int, children: Values) -> Int
+    requires
+    {
+        label(p, i) != "unselected"
+    }
+{
+    if Values_len(children) == 0
+    {
+        42
+    }
+    else
+    {
+        Values_get(children, 0)
+    }
+}
+
+fn ambiguity() -> Bool
+{
+    let s = rule(grammar("S"), "S", "start", ref("A"));
+    let first = rule(s, "A", "first", lit("x"));
+    let both = rule(first, "A", "unselected", lit("x"));
+    let p = parse(both, "x");
+    let a = rule(grammar("S"), "S", "join", seq(ref("S"), ref("S")));
+    let g = rule(a, "S", "leaf", lit("a"));
+    success(p) && fold(p, choose) == 42 && success(parse(g, "aaaaaaaaaa"))
+        && !success(parse(g, "aaab"))
+}
+
+fn greek(c: Char) -> Bool
+{
+    char_code(c) == 960
+}
+
+fn diagnostics() -> Bool
+{
+    let a = rule(grammar("S"), "S", "start", seq(lit("🌊\n"), seq(ref("name"), lit("!"))));
+    let g = rule(a, "name", "greek", satisfy("pi", greek));
+    let good = parse(g, "🌊\nπ!");
+    let bad = parse(g, "🌊\nπ?");
+    let token = node(good, child(good, root(good), 0));
+    success(good) && Node_start(token) == 2 && Node_end(token) == 3 && !success(bad)
+        && offset(bad) == 3 && line(bad) == 2 && column(bad) == 2 && expected(bad) == "!"
+        && expected(parse(g, "🌊\nx!")) == "pi" && expected(parse(g, "🌊\nπ!!")) == "end of input"
+        && expected(parse(grammar("absent"), "")) == "undefined rule :absent"
+}
+
+fn lists() -> Bool
+{
+    let s = rule(
+        grammar("S"),
+        "S",
+        "list",
+        between(lit("["), separated(ref("value"), lit(",")), lit("]"))
+    );
+    let g = rule(s, "value", "value", alt(lit("nil"), some(oneOf("abc"))));
+    let p = parse(g, "[abc,nil,b]");
+    let one = rule(grammar("S"), "S", "one", separated1(lit("a"), lit(",")));
+    success(p) && count(p, root(p)) == 3 && spelling(p, child(p, root(p), 1)) == "nil"
+        && success(parse(g, "[]")) && !success(parse(g, "[,a]")) && !success(parse(g, "[a,]"))
+        && !success(parse(one, "")) && success(parse(one, "a,a"))
+}
+
+fn main() -> Int
+{
+    if !precedence()
+    {
+        1
+    }
+    else
+    {
+        if !indirect()
+        {
+            2
+        }
+        else
+        {
+            if !nullable()
+            {
+                3
+            }
+            else
+            {
+                if !cycles()
+                {
+                    4
+                }
+                else
+                {
+                    if !ambiguity()
+                    {
+                        5
+                    }
+                    else
+                    {
+                        if !diagnostics()
+                        {
+                            6
+                        }
+                        else
+                        {
+                            if !lists()
+                            {
+                                7
+                            }
+                            else
+                            {
+                                42
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

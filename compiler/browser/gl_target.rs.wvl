@@ -1,0 +1,289 @@
+module GLTarget
+
+export
+    emit,
+    emit_gl
+
+// The WebGL2 built-in package is one expression. Each emitted binding
+// validates the resource family and owning context before touching GL.
+fn cat(a: Text, b: Text) -> Text
+{
+    text_concat(a, b)
+}
+
+fn join(a: Text, b: Text, c: Text) -> Text
+{
+    cat(a, cat(b, c))
+}
+
+fn line(s: Text, a: Text) -> Text
+{
+    join(s, a, ";\n")
+}
+
+fn operation(s: Text, k: Text, args: Text, body: Text) -> Text
+{
+    let head = join(k, "(", cat(args, "){"));
+    join(s, head, cat(body, "},\n"))
+}
+
+fn device(s: Text, k: Text, args: Text, body: Text) -> Text
+{
+    operation(s, k, args, cat("const d=device(id),g=d.gl;", body))
+}
+
+fn command(s: Text, k: Text, args: Text, body: Text) -> Text
+{
+    device(s, k, args, cat(body, ";return checked(g)"))
+}
+
+fn helpers() -> Text
+{
+    let a = line("(()=>{", "let next=1n;const contexts=new Map()");
+    let b = line(
+        a,
+        "function int(x){if(x< -2147483648n||x>2147483647n)throw RangeError('GL integer out of range');return Number(x)}"
+    );
+    let c = line(
+        b,
+        "function device(id){const d=contexts.get(id);if(!d)throw Error('closed WebGL2 context');return d}"
+    );
+    let d = line(
+        c,
+        "function checked(g){const code=g.getError();if(code)throw Error('WebGL error '+code);return true}"
+    );
+    let e = line(
+        d,
+        "function keep(d,k,obj){if(!obj)throw Error('cannot create '+k);const n=next++;d.objects.set(n,{k,obj});return n}"
+    );
+    let h = line(
+        e,
+        "function get(d,n,k){const entry=d.objects.get(n);if(!entry||entry.k!==k)throw Error('invalid WebGL '+k);return entry.obj}"
+    );
+    let i = line(
+        h,
+        "function free(d,n,k){const obj=get(d,n,k),g=d.gl;if(k==='Program'&&g.getParameter(g.CURRENT_PROGRAM)===obj)g.useProgram(null);g['delete'+k](obj);d.objects.delete(n)}"
+    );
+    let j = line(
+        i,
+        "function bind(d,n,slot){const g=d.gl;if(slot<0n||int(slot)>=g.getParameter(g.MAX_COMBINED_TEXTURE_IMAGE_UNITS))throw RangeError('texture slot');g.activeTexture(g.TEXTURE0+int(slot));g.bindTexture(g.TEXTURE_2D,get(d,n,'Texture'))}"
+    );
+    let l = line(
+        j,
+        "function filter(g,mip){if(mip)g.generateMipmap(g.TEXTURE_2D);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MIN_FILTER,mip?g.LINEAR_MIPMAP_LINEAR:g.LINEAR)}"
+    );
+    let m = line(
+        l,
+        "function shutdown(id){const d=contexts.get(id);if(!d)return false;d.gl.canvas.removeEventListener('webglcontextlost',d.lost);for(const [n,r] of d.objects)free(d,n,r.k);contexts.delete(id);return true}"
+    );
+    cat(
+        m,
+        "if(typeof $dispose==='function')$dispose(()=>{for(const id of contexts.keys())shutdown(id)});return Object.freeze({\n"
+    )
+}
+
+fn setup(s: Text) -> Text
+{
+    let a = operation(
+        s,
+        "openGL",
+        "name,alpha,antialias",
+        "const gl=(typeof $element==='function'?$element(name):document.getElementById(name))?.getContext?.('webgl2',{alpha,antialias});if(!gl)return 0n;const id=next++;const objects=new Map(),lost=()=>objects.clear();gl.canvas.addEventListener('webglcontextlost',lost);contexts.set(id,{gl,objects,lost});return id"
+    );
+    let b = operation(a, "closeGL", "id", "return shutdown(id)");
+    let c = operation(b, "isLost", "id", "return contexts.get(id)?.gl.isContextLost()??true");
+    let d = device(c, "pixelWidth", "id", "return BigInt(g.drawingBufferWidth)");
+    let e = device(d, "pixelHeight", "id", "return BigInt(g.drawingBufferHeight)");
+    let h = command(e, "setViewport", "id,x,y,w,h", "g.viewport(int(x),int(y),int(w),int(h))");
+    let i = command(
+        h,
+        "erase",
+        "id,r,b,c,a,z",
+        "g.clearColor(r,b,c,a);g.clear(g.COLOR_BUFFER_BIT|(z?g.DEPTH_BUFFER_BIT:0))"
+    );
+    command(
+        i,
+        "depthTest",
+        "id,enable",
+        "if(enable)g.enable(g.DEPTH_TEST);else g.disable(g.DEPTH_TEST)"
+    )
+}
+
+fn shaders(s: Text) -> Text
+{
+    let a = device(
+        s,
+        "compileGL",
+        "id,kind,source",
+        "const obj=g.createShader(int(kind));if(!obj)throw Error('cannot create shader');g.shaderSource(obj,source);g.compileShader(obj);if(!g.getShaderParameter(obj,g.COMPILE_STATUS)){const msg=g.getShaderInfoLog(obj);g.deleteShader(obj);throw Error('shader compile: '+msg)}return keep(d,'Shader',obj)"
+    );
+    let b = device(
+        a,
+        "linkGL",
+        "id,v,f",
+        "const a=get(d,v,'Shader'),b=get(d,f,'Shader'),p=g.createProgram();if(!p)throw Error('cannot create program');g.attachShader(p,a);g.attachShader(p,b);g.linkProgram(p);g.detachShader(p,a);g.detachShader(p,b);if(!g.getProgramParameter(p,g.LINK_STATUS)){const msg=g.getProgramInfoLog(p);g.deleteProgram(p);throw Error('program link: '+msg)}return keep(d,'Program',p)"
+    );
+    command(b, "selectGL", "id,n", "g.useProgram(get(d,n,'Program'))")
+}
+
+fn uniform(s: Text, name: Text, args: Text, op: Text, values: Text) -> Text
+{
+    let commandName = join("g.uniform", op, join("(loc,", values, ")"));
+    let location =
+        "const loc=g.getUniformLocation(get(d,n,'Program'),key);if(loc===null)throw Error('inactive uniform '+key);";
+    command(s, name, cat("id,n,key,", args), cat(location, commandName))
+}
+
+fn uniforms(s: Text) -> Text
+{
+    let a = uniform(s, "setInteger", "v", "1i", "int(v)");
+    let b = uniform(a, "set1", "x", "1f", "x");
+    let c = uniform(b, "set2", "x,y", "2f", "x,y");
+    let d = uniform(c, "set3", "x,y,z", "3f", "x,y,z");
+    let e = uniform(d, "set4", "x,y,z,w", "4f", "x,y,z,w");
+    uniform(e, "setMatrix", "m", "Matrix4fv", "false,new Float32Array(m)")
+}
+
+fn buffer(s: Text, k: Text, target: Text, data: Text) -> Text
+{
+    let head = join("const target=g.", target, ";g.bindBuffer(target,get(d,n,'Buffer'));");
+    let upload = join("g.bufferData(target,", data, ",dynamic?g.DYNAMIC_DRAW:g.STATIC_DRAW)");
+    command(s, k, "id,n,data,dynamic", cat(head, upload))
+}
+
+fn buffers(s: Text) -> Text
+{
+    let a = device(s, "newBuffer", "id", "return keep(d,'Buffer',g.createBuffer())");
+    let b = buffer(a, "dataGL", "ARRAY_BUFFER", "new Float32Array(data)");
+    let c = buffer(b, "indicesGL", "ELEMENT_ARRAY_BUFFER", "data");
+    command(
+        c,
+        "attributeGL",
+        "id,n,i,size,stride,offset,divisor",
+        "g.bindBuffer(g.ARRAY_BUFFER,get(d,n,'Buffer'));g.enableVertexAttribArray(int(i));g.vertexAttribPointer(int(i),int(size),g.FLOAT,false,int(stride),int(offset));g.vertexAttribDivisor(int(i),int(divisor))"
+    )
+}
+
+fn textures(s: Text) -> Text
+{
+    let a = "const n=keep(d,'Texture',g.createTexture());bind(d,n,slot);const t=g.TEXTURE_2D;";
+    let b =
+        "g.texParameteri(t,g.TEXTURE_WRAP_S,repeat?g.REPEAT:g.CLAMP_TO_EDGE);g.texParameteri(t,g.TEXTURE_WRAP_T,g.CLAMP_TO_EDGE);";
+    let c =
+        "g.texImage2D(t,0,g.RGBA,1,1,0,g.RGBA,g.UNSIGNED_BYTE,null);filter(g,false);checked(g);return n";
+    let h = device(s, "newTexture", "id,slot,repeat", join(a, b, c));
+    let i = command(h, "bindGL", "id,n,slot", "bind(d,n,slot)");
+    let j = command(
+        i,
+        "imageGL",
+        "id,n,slot,name,mip",
+        "const src=(typeof $element==='function'?$element(name):document.getElementById(name));if(!src)throw Error('missing texture source');bind(d,n,slot);try{g.texImage2D(g.TEXTURE_2D,0,g.RGBA,g.RGBA,g.UNSIGNED_BYTE,src)}catch(e){if(e.name==='SecurityError')return false;throw e}d.objects.get(n).bits=0;filter(g,mip)"
+    );
+    command(
+        j,
+        "pixelsGL",
+        "id,n,slot,w,h,pixels,mip",
+        "bind(d,n,slot);g.texImage2D(g.TEXTURE_2D,0,g.RGBA,int(w),int(h),0,g.RGBA,g.UNSIGNED_BYTE,pixels);d.objects.get(n).bits=0;filter(g,mip)"
+    )
+}
+
+fn draws(s: Text) -> Text
+{
+    let a = command(
+        s,
+        "issue",
+        "id,mode,start,count,instances",
+        "g.drawArraysInstanced(int(mode),int(start),int(count),int(instances))"
+    );
+    let b = command(
+        a,
+        "indexed",
+        "id,n,mode,offset,count,instances",
+        "g.bindBuffer(g.ELEMENT_ARRAY_BUFFER,get(d,n,'Buffer'));g.drawElementsInstanced(int(mode),int(count),g.UNSIGNED_BYTE,int(offset),int(instances))"
+    );
+    let c = device(
+        b,
+        "readGL",
+        "id,x,y,w,h",
+        "if(w<=0n||h<=0n||4n*w*h>268435456n)throw RangeError('pixel buffer size');const out=new Uint8Array(int(4n*w*h));g.readPixels(int(x),int(y),int(w),int(h),g.RGBA,g.UNSIGNED_BYTE,out);checked(g);return out"
+    );
+    command(c, "releaseGL", "id,n,k", "free(d,n,k)")
+}
+
+fn emit() -> Text
+{
+    let base = textures(buffers(uniforms(shaders(setup(helpers())))));
+    cat(draws(targets(channels(base))), "})})()")
+}
+
+fn emit_gl() -> Text
+{
+    emit()
+}
+
+// Height fields use R8 or lossless unsigned R16UI. The wire format is
+// little-endian on every host. Odd row lengths require unpack alignment 1.
+fn uploadRed() -> Text
+{
+    let a =
+        "const b=int(bits),w=int(width),h=int(height),wide=b===16;if((!wide&&b!==8)||w<1||h<1||src.length!==w*h*(wide?2:1))return false;";
+    let b =
+        "const data=wide?new Uint16Array(w*h):src;if(wide)for(let i=0;i<data.length;i++)data[i]=src[2*i]+256*src[2*i+1];";
+    let c =
+        "bind(d,n,slot);const t=g.TEXTURE_2D,old=g.getParameter(g.UNPACK_ALIGNMENT);g.pixelStorei(g.UNPACK_ALIGNMENT,1);try{g.texImage2D(t,0,wide?g.R16UI:g.R8,w,h,0,wide?g.RED_INTEGER:g.RED,wide?g.UNSIGNED_SHORT:g.UNSIGNED_BYTE,data)}finally{g.pixelStorei(g.UNPACK_ALIGNMENT,old)}";
+    let e =
+        "g.texParameteri(t,g.TEXTURE_MIN_FILTER,g.NEAREST);g.texParameteri(t,g.TEXTURE_MAG_FILTER,g.NEAREST);checked(g);Object.assign(d.objects.get(n),{bits:b,w,h});return true";
+    join(a, b, cat(c, e))
+}
+
+// Read one row at a time to avoid a full four-component image copy.
+// Restore the previous read target even when the driver rejects a read.
+fn readRed() -> Text
+{
+    let a =
+        "const obj=get(d,n,'Texture'),{w,h,bits:b}=d.objects.get(n);if(b!==int(bits)||!w||!h||w*h>134217728)return new Uint8Array(0);";
+    let b =
+        "const t=g.READ_FRAMEBUFFER,old=g.getParameter(g.READ_FRAMEBUFFER_BINDING),fb=g.createFramebuffer();if(!fb)throw Error('framebuffer allocation');";
+    let c =
+        "try{g.bindFramebuffer(t,fb);g.framebufferTexture2D(t,g.COLOR_ATTACHMENT0,g.TEXTURE_2D,obj,0);if(g.checkFramebufferStatus(t)!==g.FRAMEBUFFER_COMPLETE)throw Error('texture read target incomplete');";
+    let e =
+        "const wide=b===16,step=wide?2:1,out=new Uint8Array(w*h*step),row=wide?new Uint32Array(4*w):new Uint8Array(4*w);";
+    let f =
+        "for(let y=0;y<h;y++){g.readPixels(0,y,w,1,wide?g.RGBA_INTEGER:g.RGBA,wide?g.UNSIGNED_INT:g.UNSIGNED_BYTE,row);checked(g);for(let x=0;x<w;x++){const i=(y*w+x)*step,v=row[4*x];out[i]=v;if(wide)out[i+1]=v>>>8}}return out}";
+    let h = "finally{g.bindFramebuffer(t,old);g.deleteFramebuffer(fb)}";
+    join(join(a, b, c), e, cat(f, h))
+}
+
+fn channels(s: Text) -> Text
+{
+    let a = device(s, "redGL", "id,n,slot,width,height,bits,src", uploadRed());
+    let b = device(a, "readRedGL", "id,n,bits", readRed());
+    let c =
+        "if(w<=0n||h<=0n)return false;bind(d,n,slot);const t=g.TEXTURE_2D;g.texImage2D(t,0,g.DEPTH_COMPONENT24,int(w),int(h),0,g.DEPTH_COMPONENT,g.UNSIGNED_INT,null);";
+    let e =
+        "g.texParameteri(t,g.TEXTURE_MIN_FILTER,g.NEAREST);g.texParameteri(t,g.TEXTURE_MAG_FILTER,g.NEAREST);checked(g);d.objects.get(n).bits=24;return true";
+    let f = device(b, "depthGL", "id,n,slot,w,h", cat(c, e));
+    let m =
+        "bind(d,n,slot);const bits=d.objects.get(n).bits;if(linear&&(bits===16||bits===24))return false;const t=g.TEXTURE_2D,v=linear?g.LINEAR:g.NEAREST;";
+    let q =
+        "g.texParameteri(t,g.TEXTURE_MIN_FILTER,v);g.texParameteri(t,g.TEXTURE_MAG_FILTER,v);g.texParameteri(t,g.TEXTURE_WRAP_S,int(s));g.texParameteri(t,g.TEXTURE_WRAP_T,int(r))";
+    command(f, "filterGL", "id,n,slot,linear,s,r", cat(m, q))
+}
+
+fn targets(s: Text) -> Text
+{
+    let a =
+        "const color=get(d,n,'Texture'),depth=z?get(d,z,'Texture'):null,t=g.DRAW_FRAMEBUFFER,old=g.getParameter(g.DRAW_FRAMEBUFFER_BINDING);";
+    let b =
+        "const fb=g.createFramebuffer();if(!fb)return 0n;try{g.bindFramebuffer(t,fb);g.framebufferTexture2D(t,g.COLOR_ATTACHMENT0,g.TEXTURE_2D,color,0);if(depth)g.framebufferTexture2D(t,g.DEPTH_ATTACHMENT,g.TEXTURE_2D,depth,0);";
+    let c =
+        "checked(g);if(g.checkFramebufferStatus(t)!==g.FRAMEBUFFER_COMPLETE){g.deleteFramebuffer(fb);return 0n}return keep(d,'Framebuffer',fb)}catch(e){g.deleteFramebuffer(fb);throw e}finally{g.bindFramebuffer(t,old)}";
+    let e = device(s, "targetGL", "id,n,z", join(a, b, c));
+    let f = command(
+        e,
+        "selectTargetGL",
+        "id,n",
+        "g.bindFramebuffer(g.FRAMEBUFFER,n?get(d,n,'Framebuffer'):null)"
+    );
+    command(f, "depthStateGL", "id,mode,write", "g.depthFunc(int(mode));g.depthMask(write)")
+}

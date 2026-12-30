@@ -1,0 +1,442 @@
+module LawConcrete
+
+import LawReader (
+    Spec,
+    Function,
+    Functions,
+    Law,
+    Laws,
+    Example,
+    Examples,
+    Expr,
+    validSpec,
+    Equation,
+    equation,
+    exampleTarget
+)
+import LawFinite (
+    Domain,
+    Report,
+    Observation,
+    bad,
+    enumerate
+)
+
+export
+    runLaw,
+    runExamples,
+    compareFunction,
+    Implementation
+
+// Interpret checked LawReader output. Bool is encoded as 0/1. Intermediate
+// Int32 overflow invalidates the check. Only the selected branch is evaluated.
+struct Value
+{
+    n: Int,
+    error: Text,
+    fuel: Int
+}
+
+struct Context
+{
+    functions: Functions,
+    x: Int,
+    limit: Int
+}
+
+type Implementation = fn(Int) -> Int
+
+fn fail(msg: Text) -> Value
+{
+    Value(0, msg, 0)
+}
+
+fn number(n: Int, f: Int) -> Value
+{
+    if n < -2147483648 || n > 2147483647
+    {
+        fail("Int32 overflow")
+    }
+    else
+    {
+        Value(n, "", f)
+    }
+}
+
+fn bit(b: Bool, f: Int) -> Value
+{
+    number(
+        if b
+        {
+            1
+        }
+        else
+        {
+            0
+        },
+        f
+    )
+}
+
+fn cmp(op: Text, x: Int, y: Int, f: Int) -> Value
+{
+    if op == "="
+    {
+        bit(x == y, f)
+    }
+    else
+    {
+        if op == "<"
+        {
+            bit(x < y, f)
+        }
+        else
+        {
+            if op == ">"
+            {
+                bit(x > y, f)
+            }
+            else
+            {
+                if op == "<="
+                {
+                    bit(x <= y, f)
+                }
+                else
+                {
+                    if op == ">="
+                    {
+                        bit(x >= y, f)
+                    }
+                    else
+                    {
+                        if op == "&&"
+                        {
+                            bit(x == 1 && y == 1, f)
+                        }
+                        else
+                        {
+                            if op == "||"
+                            {
+                                bit(x == 1 || y == 1, f)
+                            }
+                            else
+                            {
+                                fail("unknown operator")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn combine(op: Text, a: Value, b: Value) -> Value
+{
+    let x = Value_n(a);
+    let y = Value_n(b);
+    let f = Value_fuel(b);
+    if Value_error(a) != ""
+    {
+        a
+    }
+    else
+    {
+        if Value_error(b) != ""
+        {
+            b
+        }
+        else
+        {
+            if op == "+"
+            {
+                number(x + y, f)
+            }
+            else
+            {
+                if op == "-"
+                {
+                    number(x - y, f)
+                }
+                else
+                {
+                    if op == "*"
+                    {
+                        number(x * y, f)
+                    }
+                    else
+                    {
+                        cmp(op, x, y, f)
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn find(fs: Functions, name: Text, i: Int) -> Int
+{
+    if i < 0
+    {
+        -1
+    }
+    else
+    {
+        if Function_name(Functions_get(fs, i)) == name
+        {
+            i
+        }
+        else
+        {
+            find(fs, name, i - 1)
+        }
+    }
+}
+
+fn applyAt(fs: Functions, i: Int, v: Value) -> Value
+{
+    if Value_error(v) != ""
+    {
+        v
+    }
+    else
+    {
+        if i < 0
+        {
+            fail("unknown function")
+        }
+        else
+        {
+            evaluate(Context(fs, Value_n(v), i), Function_body(Functions_get(fs, i)), Value_fuel(v))
+        }
+    }
+}
+
+fn choose(c: Context, v: Value, a: Expr, b: Expr) -> Value
+{
+    if Value_error(v) != ""
+    {
+        v
+    }
+    else
+    {
+        evaluate(
+            c,
+            if Value_n(v) == 1
+            {
+                a
+            }
+            else
+            {
+                b
+            },
+            Value_fuel(v)
+        )
+    }
+}
+
+fn right(c: Context, op: Text, v: Value, b: Expr) -> Value
+{
+    if Value_error(v) != ""
+    {
+        v
+    }
+    else
+    {
+        combine(op, v, evaluate(c, b, Value_fuel(v)))
+    }
+}
+
+fn negate(op: Text, v: Value) -> Value
+{
+    if Value_error(v) != ""
+    {
+        v
+    }
+    else
+    {
+        if op == "not"
+        {
+            bit(Value_n(v) == 0, Value_fuel(v))
+        }
+        else
+        {
+            fail("unknown unary")
+        }
+    }
+}
+
+fn evaluate(c: Context, e: Expr, fuel: Int) -> Value
+{
+    let f = fuel - 1;
+    let fs = Context_functions(c);
+    if f < 0
+    {
+        fail("evaluation budget")
+    }
+    else
+    {
+        cases(
+            e,
+            Var(name), number(Context_x(c), f),
+            Number(n), number(n, f),
+            Boolean(b), bit(b, f),
+            Unary(op, a), negate(op, evaluate(c, a, f)),
+            Binary(op, a, b), right(c, op, evaluate(c, a, f), b),
+            Branch(test, a, b), choose(c, evaluate(c, test, f), a, b),
+            Call(name, arg), applyAt(fs, find(fs, name, Context_limit(c) - 1), evaluate(c, arg, f))
+        )
+    }
+}
+
+fn observe(a: Value, b: Value) -> Observation
+{
+    if Value_error(a) != ""
+    {
+        Unknown(Value_error(a))
+    }
+    else
+    {
+        if Value_error(b) != ""
+        {
+            Unknown(Value_error(b))
+        }
+        else
+        {
+            Observed(Value_n(a), Value_n(b))
+        }
+    }
+}
+
+fn inspect(c: Context, e: Equation, g: Value) -> Observation
+{
+    if Value_error(g) != ""
+    {
+        Unknown(Value_error(g))
+    }
+    else
+    {
+        if Value_n(g) == 0
+        {
+            Skip()
+        }
+        else
+        {
+            observe(evaluate(c, Equation_expected(e), 1024), evaluate(c, Equation_actual(e), 1024))
+        }
+    }
+}
+
+fn probe(fs: Functions, e: Equation, x: Int) -> Observation
+{
+    let c = Context(fs, x, Functions_len(fs));
+    inspect(c, e, evaluate(c, Equation_guard(e), 1024))
+}
+
+fn check(fs: Functions, l: Law, d: Domain, budget: Int) -> Report
+{
+    let e = equation(fs, l);
+    if Equation_error(e) != ""
+    {
+        bad(Equation_error(e))
+    }
+    else
+    {
+        if Equation_input(e) == "Bool" && (Domain_low(d) != 0 || Domain_high(d) != 1)
+        {
+            bad("Bool requires 0..1")
+        }
+        else
+        {
+            enumerate(d, budget, probe(fs, e))
+        }
+    }
+}
+
+fn runLaw(s: Spec, i: Int, d: Domain, budget: Int) -> Report
+{
+    let ls = Spec_laws(s);
+    if !validSpec(s) || i < 0 || i >= Laws_len(ls)
+    {
+        bad("invalid spec or law index")
+    }
+    else
+    {
+        check(Spec_functions(s), Laws_get(ls, i), d, budget)
+    }
+}
+// Example reports enumerate declaration indices, independent of law checks.
+fn example(fs: Functions, l: Law, i: Int) -> Observation
+{
+    let ex = Examples_get(Law_examples(l), i);
+    let c = Context(fs, 0, Functions_len(fs));
+    let x = evaluate(c, Example_input(ex), 1024);
+    observe(
+        evaluate(c, Example_expected(ex), 1024),
+        applyAt(fs, find(fs, exampleTarget(l), Functions_len(fs) - 1), x)
+    )
+}
+
+fn examples(fs: Functions, l: Law, budget: Int) -> Report
+{
+    let n = Examples_len(Law_examples(l));
+    if n == 0
+    {
+        bad("no examples")
+    }
+    else
+    {
+        enumerate(Domain(0, n - 1), budget, example(fs, l))
+    }
+}
+
+fn runExamples(s: Spec, i: Int, budget: Int) -> Report
+{
+    let ls = Spec_laws(s);
+    if !validSpec(s) || i < 0 || i >= Laws_len(ls)
+    {
+        bad("invalid spec or law index")
+    }
+    else
+    {
+        examples(Spec_functions(s), Laws_get(ls, i), budget)
+    }
+}
+
+// Bind an independent, total Wavelet implementation to the named model.
+// The caller declares the tested range explicitly, even for Bool inputs.
+fn compare(fs: Functions, i: Int, actual: Implementation, x: Int) -> Observation
+{
+    let expected = applyAt(fs, i, number(x, 1024));
+    if Value_error(expected) != ""
+    {
+        Unknown(Value_error(expected))
+    }
+    else
+    {
+        Observed(Value_n(expected), actual(x))
+    }
+}
+
+fn compareFunction(s: Spec, name: Text, d: Domain, budget: Int, actual: Implementation) -> Report
+{
+    let fs = Spec_functions(s);
+    let i = find(fs, name, Functions_len(fs) - 1);
+    if !validSpec(s) || i < 0
+    {
+        bad("invalid spec or function name")
+    }
+    else
+    {
+        if Function_input(Functions_get(fs, i)) == "Bool"
+            && (Domain_low(d) != 0 || Domain_high(d) != 1)
+        {
+            bad("Bool requires 0..1")
+        }
+        else
+        {
+            enumerate(d, budget, compare(fs, i, actual))
+        }
+    }
+}

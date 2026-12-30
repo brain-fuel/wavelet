@@ -1,0 +1,151 @@
+module PackedChecks
+
+import Packed (
+    Kind,
+    Writer,
+    PackedBuffer,
+    Reading,
+    IntegerReading,
+    Affine,
+    writer,
+    capacity,
+    write,
+    writeInt,
+    fill,
+    copy,
+    seal,
+    discard,
+    valid,
+    length,
+    kind,
+    width,
+    read,
+    readInt,
+    slice,
+    release,
+    fromBytes,
+    toBytes,
+    fromFloats,
+    gpuFloats,
+    gpuBytes,
+    convert,
+    scaleBias,
+    transformXY
+)
+import Browser (
+    f,
+    div,
+    roundInt,
+    f64New,
+    f64Set,
+    u8Set,
+    u8Get
+)
+import DOM (
+    find,
+    setText
+)
+
+export
+    main,
+    check
+
+fn matches(b: PackedBuffer, i: Int, x: Int) -> Bool
+{
+    cases(readInt(b, i), IntegerValue(v), v == x, _, false)
+}
+
+fn near(b: PackedBuffer, i: Int, x: Int) -> Bool
+{
+    cases(read(b, i), Value(v), roundInt(v) == x, _, false)
+}
+
+fn limits(k: Kind, low: Int, high: Int) -> Bool
+{
+    let w = writer(k, 2);
+    let ok = writeInt(w, 0, low) && writeInt(w, 1, high);
+    let invalid = !writeInt(w, 0, low - 1) && !writeInt(w, 1, high + 1)
+        && !write(w, 1, div(f(1), f(2)));
+    let b = seal(w);
+    let bytes = toBytes(b);
+    let recovered = fromBytes(k, bytes);
+    let same = matches(recovered, 0, low) && matches(recovered, 1, high);
+    ok && invalid && same && byte_len(bytes) == 2 * width(k) && release(b) && release(recovered)
+}
+
+fn integers() -> Bool
+{
+    limits(U8(), 0, 255) && limits(I8(), -128, 127) && limits(U16(), 0, 65535)
+        && limits(I16(), -32768, 32767) && limits(U32(), 0, 4294967295)
+        && limits(I32(), -2147483648, 2147483647)
+}
+
+fn shared() -> Bool
+{
+    let w = writer(U16(), 4);
+    let filled = fill(w, 0, 4, f(513)) && !fill(w, 3, 5, f(2));
+    let b = seal(w);
+    let s = slice(b, 1, 3);
+    let v = writer(U16(), 3);
+    let copied = copy(v, 1, s) && !copy(v, 2, s);
+    let dst = seal(v);
+    let bytes = gpuBytes(s);
+    let encoded = u8Get(bytes, 0) == 1 && u8Get(bytes, 1) == 2;
+    let changed = u8Set(bytes, 0, 0);
+    let closed = release(b);
+    filled && copied && encoded && capacity(w) == -1 && !discard(w) && !valid(seal(w))
+        && !writeInt(w, 0, 11) && closed && !valid(b) && !release(b) && length(s) == 2
+        && !valid(slice(s, 0, 3)) && matches(s, 0, 513) && matches(dst, 0, 0)
+        && matches(dst, 1, 513) && matches(dst, 2, 513)
+        && cases(read(s, 2), Missing(), true, _, false) && release(s) && release(dst)
+}
+
+fn geometry() -> Bool
+{
+    let input = f64New(2);
+    let first = f64Set(input, 0, f(3));
+    let second = f64Set(input, 1, f(4));
+    let b = fromFloats(F32(), input);
+    let changeSource = f64Set(input, 0, f(0));
+    let changeGpu = f64Set(gpuFloats(b), 1, f(0));
+    let t = Affine(f(0), f(-1), f(10), f(1), f(0), f(2));
+    let points = transformXY(b, t);
+    let out = scaleBias(points, I16(), f(3), f(-2));
+    let packed = convert(out, U8());
+    let small = slice(out, 0, 1);
+    let invalid = !valid(transformXY(small, t)) && !valid(scaleBias(out, U8(), f(100), f(0)));
+    near(b, 0, 3) && near(b, 1, 4) && width(kind(points)) == 8 && invalid && matches(packed, 0, 16)
+        && matches(packed, 1, 13) && release(b) && release(points) && release(out)
+        && release(packed) && release(small)
+}
+
+fn edges() -> Bool
+{
+    let w = writer(F64(), 2);
+    let empty = seal(writer(U32(), 0));
+    !write(w, 1, div(f(0), f(0))) && !write(w, 1, div(f(1), f(0)))
+        && !valid(fromBytes(U16(), utf8("a"))) && valid(empty) && length(empty) == 0
+        && capacity(writer(F32(), 16777217)) == -1 && capacity(writer(U8(), -1)) == -1 && discard(w)
+        && !valid(seal(w)) && release(empty)
+}
+
+fn check() -> Bool
+{
+    integers() && shared() && geometry() && edges()
+}
+
+fn main() -> Bool
+{
+    let ok = check();
+    setText(
+        find("app"),
+        if ok
+        {
+            "Packed checks passed."
+        }
+        else
+        {
+            "Packed checks failed."
+        }
+    ) && ok
+}

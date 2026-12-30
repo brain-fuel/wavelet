@@ -1,0 +1,13 @@
+module compiler.read
+
+import compiler.syntax (
+    Module,
+    Token,
+    advance
+)
+
+export
+    read_word
+
+def read_word(previous: Module, word: Text) -> Module:
+    return advance(previous, Word(word))

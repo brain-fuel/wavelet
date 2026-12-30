@@ -1,0 +1,310 @@
+module KernelReduce
+
+import KernelTerm (
+    Term,
+    Terms,
+    tick,
+    binds_at,
+    get_arg,
+    variable,
+    three,
+    four,
+    six,
+    ap,
+    bad,
+    good,
+    same,
+    nary
+)
+
+export
+    lift,
+    subst,
+    head,
+    normal,
+    converts
+
+// A negative shift is reserved for capture-avoiding substitution. A replacement
+// is weakened by exactly the number of intervening binders.
+fn rewrite_args(t: Term, i: Int, acc: Terms, shift: Int, depth: Int, value: Term, meter: Stack) -> Term
+    needs { State }
+{
+    let k = Term_tag(t);
+    let part = rewrite(get_arg(t, i), shift, depth + binds_at(k, i), value, meter);
+    let out = Terms_push(acc, part);
+    if !good(part)
+    {
+        bad()
+    }
+    else
+    {
+        if i + 1 == Terms_len(Term_args(t))
+        {
+            nary(k, out)
+        }
+        else
+        {
+            rewrite_args(t, i + 1, out, shift, depth, value, meter)
+        }
+    }
+}
+
+fn rewrite(t: Term, shift: Int, depth: Int, value: Term, meter: Stack) -> Term needs { State }
+{
+    let i = Term_index(t);
+    if !tick(meter)
+    {
+        bad()
+    }
+    else
+    {
+        if Term_tag(t) == "var"
+        {
+            if i < depth
+            {
+                t
+            }
+            else
+            {
+                if i == depth && shift < 0
+                {
+                    lift(value, depth, meter)
+                }
+                else
+                {
+                    variable(i + shift)
+                }
+            }
+        }
+        else
+        {
+            if Terms_len(Term_args(t)) == 0
+            {
+                t
+            }
+            else
+            {
+                rewrite_args(t, 0, Terms_empty(), shift, depth, value, meter)
+            }
+        }
+    }
+}
+
+fn lift(t: Term, count: Int, meter: Stack) -> Term needs { State }
+{
+    if count == 0
+    {
+        t
+    }
+    else
+    {
+        rewrite(t, count, 0, bad(), meter)
+    }
+}
+
+fn subst(body: Term, value: Term, meter: Stack) -> Term needs { State }
+{
+    rewrite(body, -1, 0, value, meter)
+}
+
+// Only inspect the principal argument. Do not normalize an unselected branch.
+fn eliminate(t: Term, x: Term, meter: Stack) -> Term needs { State }
+{
+    let k = Term_tag(t);
+    let a = get_arg(t, 0);
+    let b = get_arg(t, 1);
+    let c = get_arg(t, 2);
+    let tag = Term_tag(x);
+    let arm = if tag == "inl" || tag == "false"
+    {
+        b
+    }
+    else
+    {
+        c
+    };
+    if k == "boolElim" && (tag == "true" || tag == "false")
+    {
+        head(arm, meter)
+    }
+    else
+    {
+        if k == "natElim" && tag == "zero"
+        {
+            head(b, meter)
+        }
+        else
+        {
+            if k == "natElim" && tag == "succ"
+            {
+                head(ap(ap(c, get_arg(x, 0)), four(k, a, b, c, get_arg(x, 0))), meter)
+            }
+            else
+            {
+                if k == "case" && (tag == "inl" || tag == "inr")
+                {
+                    head(ap(arm, get_arg(x, 1)), meter)
+                }
+                else
+                {
+                    four(k, a, b, c, x)
+                }
+            }
+        }
+    }
+}
+
+fn vector_head(t: Term, x: Term, meter: Stack) -> Term needs { State }
+{
+    let a = get_arg(t, 0);
+    let m = get_arg(t, 1);
+    let base = get_arg(t, 2);
+    let step = get_arg(t, 3);
+    if Term_tag(x) == "nil"
+    {
+        head(base, meter)
+    }
+    else
+    {
+        if Term_tag(x) == "cons"
+        {
+            vector_step(t, x, meter)
+        }
+        else
+        {
+            six("vecElim", a, m, base, step, get_arg(t, 4), x)
+        }
+    }
+}
+
+fn vector_step(t: Term, x: Term, meter: Stack) -> Term needs { State }
+{
+    let k = get_arg(x, 1);
+    let tail = get_arg(x, 3);
+    let step = get_arg(t, 3);
+    let ih = six("vecElim", get_arg(t, 0), get_arg(t, 1), get_arg(t, 2), step, k, tail);
+    head(ap(ap(ap(ap(step, k), get_arg(x, 2)), tail), ih), meter)
+}
+
+fn app_head(f: Term, x: Term, meter: Stack) -> Term needs { State }
+{
+    if Term_tag(f) == "lam"
+    {
+        head(subst(get_arg(f, 1), x, meter), meter)
+    }
+    else
+    {
+        ap(f, x)
+    }
+}
+
+fn move_head(t: Term, proof: Term, meter: Stack) -> Term needs { State }
+{
+    if Term_tag(proof) == "refl"
+    {
+        head(get_arg(t, 2), meter)
+    }
+    else
+    {
+        three("transport", get_arg(t, 0), proof, get_arg(t, 2))
+    }
+}
+
+fn unfold_head(x: Term, meter: Stack) -> Term needs { State }
+{
+    if Term_tag(x) == "fold"
+    {
+        head(get_arg(x, 1), meter)
+    }
+    else
+    {
+        nary("unfold", Terms_push(Terms_empty(), x))
+    }
+}
+
+fn head(t: Term, meter: Stack) -> Term needs { State }
+{
+    let tag = Term_tag(t);
+    if !tick(meter)
+    {
+        bad()
+    }
+    else
+    {
+        if tag == "app"
+        {
+            app_head(head(get_arg(t, 0), meter), get_arg(t, 1), meter)
+        }
+        else
+        {
+            if tag == "boolElim" || tag == "natElim" || tag == "case"
+            {
+                eliminate(t, head(get_arg(t, 3), meter), meter)
+            }
+            else
+            {
+                if tag == "vecElim"
+                {
+                    vector_head(t, head(get_arg(t, 5), meter), meter)
+                }
+                else
+                {
+                    if tag == "transport"
+                    {
+                        move_head(t, head(get_arg(t, 1), meter), meter)
+                    }
+                    else
+                    {
+                        if tag == "unfold"
+                        {
+                            unfold_head(head(get_arg(t, 0), meter), meter)
+                        }
+                        else
+                        {
+                            t
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn normal_args(t: Term, i: Int, acc: Terms, meter: Stack) -> Term needs { State }
+{
+    let arg = normal(get_arg(t, i), meter);
+    let out = Terms_push(acc, arg);
+    if !good(arg)
+    {
+        bad()
+    }
+    else
+    {
+        if i + 1 == Terms_len(Term_args(t))
+        {
+            nary(Term_tag(t), out)
+        }
+        else
+        {
+            normal_args(t, i + 1, out, meter)
+        }
+    }
+}
+
+fn normal(t: Term, meter: Stack) -> Term needs { State }
+{
+    let h = head(t, meter);
+    if Terms_len(Term_args(h)) == 0
+    {
+        h
+    }
+    else
+    {
+        normal_args(h, 0, Terms_empty(), meter)
+    }
+}
+
+fn converts(a: Term, b: Term, meter: Stack) -> Bool needs { State }
+{
+    good(a) && good(b) && same(normal(a, meter), normal(b, meter), meter)
+}

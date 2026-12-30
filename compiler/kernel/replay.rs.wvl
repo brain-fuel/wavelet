@@ -1,0 +1,79 @@
+module KernelReplay
+
+import KernelTerm (
+    Term,
+    atom,
+    variable,
+    two,
+    three,
+    four,
+    ap,
+    pi_ty,
+    bad
+)
+import Kernel (
+    Answer,
+    check
+)
+
+export
+    identity_claim,
+    identity_proof,
+    replay,
+    matches
+
+// Generate the dependent proof by cases. For a function that changes either
+// input at least one refl branch will fail conversion in the kernel.
+fn equality(f: Term) -> Term
+{
+    three("Eq", atom("Bool"), ap(f, variable(0)), variable(0))
+}
+
+fn identity_claim(f: Term) -> Term
+{
+    pi_ty(atom("Bool"), equality(f))
+}
+
+fn identity_proof(f: Term) -> Term
+{
+    let b = atom("Bool");
+    let motive = two("lam", b, equality(f));
+    let body = four(
+        "boolElim",
+        motive,
+        two("refl", b, atom("false")),
+        two("refl", b, atom("true")),
+        variable(0)
+    );
+    two("lam", b, body)
+}
+
+// The host supplies canonical receipt bytes and independently recomputes the
+// content identifiers. Agreement never lets us skip checking the declaration.
+fn matches(trust: Text, saved: Text, fresh: Text) -> Bool
+{
+    trust == "kernel-checked" && saved == fresh
+}
+
+fn replay(
+    t: Term,
+    claim: Term,
+    trust: Text,
+    saved: Text,
+    fresh: Text,
+    term_id: Text,
+    claim_id: Text,
+    expected_term: Text,
+    expected_claim: Text,
+    fuel: Int
+) -> Answer needs { State }
+{
+    if matches(trust, saved, fresh) && term_id == expected_term && claim_id == expected_claim
+    {
+        check(t, claim, fuel)
+    }
+    else
+    {
+        Answer(bad(), "kernel receipt mismatch")
+    }
+}

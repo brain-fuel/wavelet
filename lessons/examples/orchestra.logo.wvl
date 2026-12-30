@@ -1,0 +1,15 @@
+together [
+  turtle 1
+  color pink
+  repeat 36 [
+    forward 16
+    right 10
+  ]
+] [
+  turtle 2
+  color blue
+  repeat 36 [
+    forward 16
+    left 10
+  ]
+]

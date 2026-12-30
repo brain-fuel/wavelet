@@ -1,0 +1,46 @@
+// Delegating a fresh reply port grants the worker only the right to send.
+fn Ask(inbox: Sender, value: Int) -> Process
+{
+    let reply = channel();
+    let request = send_request(inbox, value, reply);
+    let answer = receive(reply);
+    emit_pair(response, value, answer)
+}
+
+fn Publish(outbox: Sender, value: Int) -> Process
+{
+    send(outbox, value)
+}
+
+fn Observe(inbox: Receiver) -> Process
+{
+    let value = receive(inbox);
+    emit(observed, value)
+}
+
+fn Relay(source: Receiver, destination: Sender) -> Process
+{
+    let item = receive(source);
+    send(destination, item)
+}
+
+fn ForwardPort(source: Receiver, destination: Sender) -> Process
+{
+    let item = receive_receiver(source);
+    send_receiver(destination, item)
+}
+
+fn Broadcast(inbox: Receiver, left: Sender, right: Sender) -> Process
+{
+    let item = receive(inbox);
+    let sent = send(left, item);
+    send(right, item)
+}
+
+fn MergePair(left: Receiver, right: Receiver) -> Process
+{
+    let a = select(left, right);
+    let one = emit(merged, a);
+    let b = select(left, right);
+    emit(merged, b)
+}

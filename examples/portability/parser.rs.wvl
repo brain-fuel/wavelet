@@ -1,0 +1,56 @@
+// A standalone signed JSON integer in a bounded byte window.
+fn report(code: Int, value: Int) -> Int needs { Console }
+{
+    let tag = print(code);
+    value
+}
+
+fn digits(bytes: Int, size: Int, offset: Int, value: Int, sign: Int, first: Bool) -> Int needs { Console }
+{
+    let byte = bytes % 256;
+    if size == 0
+    {
+        if first
+        {
+            report(2, offset)
+        }
+        else
+        {
+            report(0, value * sign)
+        }
+    }
+    else
+    {
+        if byte >= 128
+        {
+            report(3, offset)
+        }
+        else
+        {
+            if byte < 48 || byte > 57 || (value == 0 && !first)
+            {
+                report(1, offset)
+            }
+            else
+            {
+                digits(bytes / 256, size - 1, offset + 1, value * 10 + byte - 48, sign, false)
+            }
+        }
+    }
+}
+
+fn main(bytes: Int, size: Int) -> Int needs { Console }
+    requires
+    {
+        bytes >= 0 && size >= 0 && size <= 7
+    }
+{
+    if size > 0 && bytes % 256 == 45
+    {
+        digits(bytes / 256, size - 1, 1, 0, -1, true)
+    }
+    else
+    {
+        digits(bytes, size, 0, 0, 1, true)
+    }
+}

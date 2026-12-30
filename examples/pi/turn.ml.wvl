@@ -1,0 +1,5 @@
+turn : Int -> Int
+turn heading =
+  requires heading >= 0 && heading < 360
+  ensures result >= 0 && result < 360
+  if heading >= 270 then heading - 270 else heading + 90

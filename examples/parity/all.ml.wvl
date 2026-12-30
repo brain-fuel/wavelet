@@ -1,0 +1,23 @@
+pick[T] : Option[T] -> T -> T
+pick choice fallback = match choice { Some item -> item, None -> fallback }
+
+add_two : Int -> Int -> Int
+add_two a b =
+  requires a >= 0
+  ensures result >= b
+  a + b
+
+main : Int -> Int
+main x =
+  let inc = add_two 2 in
+  inc (pick[Int] (Some[Int] x) 0)
+
+flow roundtrip(s: Stack[n] / Stack[n]) =
+  push s 10
+  pop s
+end
+
+law double_flip(x: Bool) =
+  not (not x) == x
+  by cases x
+end

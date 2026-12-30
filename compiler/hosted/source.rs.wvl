@@ -1,0 +1,384 @@
+module HostedSource
+
+import TypeData (
+    Names,
+    FlagsByName
+)
+import IRData (
+    Block,
+    Root,
+    Roots
+)
+import WasmProfile (
+    Procedure,
+    Procedures,
+    inspect,
+    targets
+)
+import HostedExpressions (
+    Body,
+    expression,
+    function_id,
+    local,
+    scalar,
+    cat,
+    join,
+    surround,
+    decimal,
+    choose,
+    comma
+)
+
+export
+    Artifact,
+    compile_host
+
+struct Artifact
+{
+    definitions: Text,
+    dispatch: Text,
+    error: Text
+}
+
+fn variable(t: Text, name: Text, ty: Text) -> Text
+{
+    let id = local(t, name);
+    if t == "beam"
+    {
+        id
+    }
+    else
+    {
+        join(
+            id,
+            if t == "go"
+            {
+                " "
+            }
+            else
+            {
+                ": "
+            },
+            scalar(t, ty)
+        )
+    }
+}
+
+fn params(t: Text, names: Names, types: Names, i: Int, out: Text) -> Text
+{
+    if i == Names_len(names)
+    {
+        surround(out)
+    }
+    else
+    {
+        params(
+            t,
+            names,
+            types,
+            i + 1,
+            join(out, comma(i), variable(t, Names_get(names, i), Names_get(types, i)))
+        )
+    }
+}
+
+fn head(c: Body, p: Procedure, t: Text) -> Text
+{
+    let sig = params(t, Block_params(Procedure_block(p)), Procedure_signature(p), 0, "");
+    let name = cat(function_id(c, Procedure_label(p)), sig);
+    let ret = scalar(t, Procedure_output(p));
+    if t == "beam"
+    {
+        cat(name, " ->\n")
+    }
+    else
+    {
+        join(
+            if t == "go"
+            {
+                "func "
+            }
+            else
+            {
+                "function "
+            },
+            name,
+            join(
+                if t == "go"
+                {
+                    " "
+                }
+                else
+                {
+                    ": "
+                },
+                ret,
+                " {\n"
+            )
+        )
+    }
+}
+
+fn binding(t: Text, k: Text, x: Text) -> Text
+{
+    let v = local(t, k);
+    if t == "go"
+    {
+        join(join(v, " := ", x), "; _ = ", cat(v, ";"))
+    }
+    else
+    {
+        join(
+            if t == "ts"
+            {
+                "const "
+            }
+            else
+            {
+                ""
+            },
+            join(v, " = ", x),
+            if t == "ts"
+            {
+                ";"
+            }
+            else
+            {
+                ","
+            }
+        )
+    }
+}
+
+fn finish(t: Text, value: Text) -> Text
+{
+    if t == "beam"
+    {
+        cat(value, ".\n")
+    }
+    else
+    {
+        join("return ", value, ";\n}\n")
+    }
+}
+
+fn line(t: Text, item: Root, value: Text, last: Bool) -> Text
+{
+    let phase = Root_action(item);
+    if phase == "body" && last
+    {
+        finish(t, value)
+    }
+    else
+    {
+        if phase == "body"
+        {
+            binding(t, "result", value)
+        }
+        else
+        {
+            if phase == "let"
+            {
+                binding(t, Root_name(item), value)
+            }
+            else
+            {
+                join(
+                    "w_check",
+                    surround(value),
+                    if t == "beam"
+                    {
+                        ","
+                    }
+                    else
+                    {
+                        ";"
+                    }
+                )
+            }
+        }
+    }
+}
+
+fn body(c: Body, roots: Roots, i: Int, out: Text) -> Text
+{
+    if i == Roots_len(roots)
+    {
+        out
+    }
+    else
+    {
+        statement(c, roots, i, out, Roots_get(roots, i))
+    }
+}
+
+fn statement(c: Body, roots: Roots, i: Int, out: Text, item: Root) -> Text
+{
+    let last = i + 1 == Roots_len(roots);
+    let t = Body_target(c);
+    let code = line(t, item, expression(c, Root_register(item)), last);
+    let next = join(out, "    ", cat(code, "\n"));
+    if last && Root_action(item) == "ensures"
+    {
+        join(next, "    ", finish(t, local(t, "result")))
+    }
+    else
+    {
+        body(c, roots, i + 1, next)
+    }
+}
+
+fn definitions(t: Text, fs: Procedures, table: FlagsByName, i: Int, out: Text) -> Text
+{
+    if i == Procedures_len(fs)
+    {
+        out
+    }
+    else
+    {
+        definition(t, fs, table, i, out, Procedures_get(fs, i))
+    }
+}
+
+fn definition(t: Text, fs: Procedures, table: FlagsByName, i: Int, out: Text, p: Procedure) -> Text
+{
+    let c = Body(t, p, table);
+    let source = body(c, Block_roots(Procedure_block(p)), 0, head(c, p, t));
+    definitions(t, fs, table, i + 1, join(out, "\n", source))
+}
+
+fn argument(t: Text, k: Text, i: Int, raw: Bool) -> Text
+{
+    let v = if t == "beam"
+    {
+        cat("A", decimal(i))
+    }
+    else
+    {
+        join("a[", decimal(i), "]")
+    };
+    let parser = if k == "Int"
+    {
+        "w_int"
+    }
+    else
+    {
+        if k == "Bool"
+        {
+            "w_bool"
+        }
+        else
+        {
+            "w_unit"
+        }
+    };
+    if raw
+    {
+        v
+    }
+    else
+    {
+        cat(parser, surround(v))
+    }
+}
+
+fn arguments(t: Text, types: Names, i: Int, out: Text, raw: Bool) -> Text
+{
+    if i == Names_len(types)
+    {
+        out
+    }
+    else
+    {
+        arguments(
+            t,
+            types,
+            i + 1,
+            join(out, comma(i), argument(t, Names_get(types, i), i, raw)),
+            raw
+        )
+    }
+}
+
+fn dispatch_arm(t: Text, p: Procedure, c: Body) -> Text
+{
+    let key = join("\"", Procedure_label(p), "\"");
+    let types = Procedure_signature(p);
+    let count = decimal(Names_len(types));
+    let call = cat(function_id(c, Procedure_label(p)), surround(arguments(t, types, 0, "", false)));
+    let check = join(
+        choose(t, "w_check(len(a) == ", "", "w_check(a.length === "),
+        count,
+        "); return "
+    );
+    if t == "beam"
+    {
+        join(
+            join("w_dispatch(", key, ", ["),
+            arguments(t, types, 0, "", true),
+            join("]) -> ", call, ";\n")
+        )
+    }
+    else
+    {
+        join(join("    case ", key, ": "), check, cat(call, ";\n"))
+    }
+}
+
+fn dispatch(t: Text, fs: Procedures, table: FlagsByName, i: Int, out: Text) -> Text
+{
+    if i == Procedures_len(fs)
+    {
+        out
+    }
+    else
+    {
+        append_arm(t, fs, table, i, out, Procedures_get(fs, i))
+    }
+}
+
+fn append_arm(t: Text, fs: Procedures, table: FlagsByName, i: Int, out: Text, p: Procedure) -> Text
+{
+    let arm = if Procedure_visible(p)
+    {
+        dispatch_arm(t, p, Body(t, p, table))
+    }
+    else
+    {
+        ""
+    };
+    dispatch(t, fs, table, i + 1, cat(out, arm))
+}
+
+fn compile_host(t: Text, fs: Procedures) -> Artifact
+{
+    let table = targets(fs, 0, 0, FlagsByName_empty());
+    let error = inspect(fs, table, 0);
+    if t != "go" && t != "beam" && t != "ts"
+    {
+        Artifact("", "", "unsupported target")
+    }
+    else
+    {
+        if error != ""
+        {
+            Artifact("", "", error)
+        }
+        else
+        {
+            result_code(definitions(t, fs, table, 0, ""), dispatch(t, fs, table, 0, ""))
+        }
+    }
+}
+
+fn result_code(defs: Text, arms: Text) -> Artifact
+{
+    if arms == ""
+    {
+        Artifact("", "", "no public functions")
+    }
+    else
+    {
+        Artifact(defs, arms, "")
+    }
+}

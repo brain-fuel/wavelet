@@ -1,0 +1,51 @@
+module OfflineAssets
+
+import Browser (
+    Float64
+)
+import DOM (
+    find,
+    setText
+)
+import Assets (
+    Request,
+    fetchImage,
+    ready,
+    attempts,
+    fromCache,
+    rgba,
+    current,
+    imageWidth,
+    imageHeight,
+    release
+)
+
+export
+    main,
+    event
+
+fn main() -> Bool
+{
+    Request_generation(fetchImage("preview", "/preview.webp")) > 0
+}
+
+fn event(kind: Text, id: Text, x: Float64, y: Float64, value: Text) -> Bool
+{
+    let r = current(id);
+    let pixels = rgba(r);
+    let extent = imageWidth(r) * imageHeight(r);
+    let valid = kind == "asset" && id == "preview" && ready(r) && attempts(r) == 0 && fromCache(r);
+    let snapshot = release(r) && byte_len(rgba(r)) == 0 && byte_len(pixels) == 4 * extent
+        && extent > 0;
+    setText(
+        find("app"),
+        if valid && snapshot
+        {
+            "Offline pixels passed"
+        }
+        else
+        {
+            "Offline image failed"
+        }
+    )
+}

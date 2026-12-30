@@ -1,0 +1,13 @@
+module build.report
+grants
+
+export
+    save
+
+def save(child: Child) -> Int needs Streams do
+  out = writer("report")
+  sent = write_all(out, child_stdout(child))
+  diagnostic = write_all(out, child_stderr(child))
+  closed = close_writer(out)
+  sent + diagnostic
+end

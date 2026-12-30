@@ -1,0 +1,14 @@
+module User
+
+import Alpha (
+    step
+)
+
+export
+    compute
+
+fn compute(x: Int) -> Int
+{
+    let y = step(x);
+    (y + 1)
+}

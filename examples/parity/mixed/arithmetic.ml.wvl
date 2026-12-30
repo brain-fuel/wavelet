@@ -1,0 +1,5 @@
+add_two : Int -> Int -> Int
+add_two a b =
+  requires a >= 0
+  ensures result >= b
+  a + b

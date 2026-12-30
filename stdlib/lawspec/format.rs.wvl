@@ -1,0 +1,372 @@
+module LawFormat
+
+import LawReader (
+    Spec,
+    Functions,
+    Function,
+    Laws,
+    Law,
+    Examples,
+    Example,
+    Expr,
+    readSpec,
+    validSpec,
+    exampleTarget
+)
+
+export
+    pretty,
+    render
+
+// ref:DEC-wavelet-lawspec
+// Print the checked tree, never a recovered prefix. Unit, declaration,
+// argument and example order follow the source. Branches stay visible.
+fn cat(a: Text, b: Text) -> Text
+{
+    text_concat(a, b)
+}
+
+fn join(a: Text, b: Text, c: Text) -> Text
+{
+    cat(a, cat(b, c))
+}
+
+fn spaces(n: Int) -> Text
+{
+    if n <= 0
+    {
+        ""
+    }
+    else
+    {
+        if n < 16
+        {
+            text_slice("                ", 0, n)
+        }
+        else
+        {
+            cat(spaces(n / 2), spaces(n - n / 2))
+        }
+    }
+}
+
+fn line(depth: Int) -> Text
+{
+    cat("\n", spaces(depth))
+}
+
+fn number(n: Int) -> Text
+{
+    let digit = char_text(char_of(48 + n % 10));
+    if n < 10
+    {
+        digit
+    }
+    else
+    {
+        cat(number(n / 10), digit)
+    }
+}
+
+fn integer(n: Int) -> Text
+{
+    if n < 0
+    {
+        cat("-", number(-n))
+    }
+    else
+    {
+        number(n)
+    }
+}
+
+fn precedence(op: Text) -> Int
+{
+    if op == "||"
+    {
+        1
+    }
+    else
+    {
+        if op == "&&"
+        {
+            2
+        }
+        else
+        {
+            if op == "+" || op == "-"
+            {
+                4
+            }
+            else
+            {
+                if op == "*"
+                {
+                    5
+                }
+                else
+                {
+                    3
+                }
+            }
+        }
+    }
+}
+
+fn grouped(level: Int, minimum: Int, body: Text) -> Text
+{
+    if body == "" || level >= minimum
+    {
+        body
+    }
+    else
+    {
+        join("(", body, ")")
+    }
+}
+
+// Ordered comparisons and equality cannot chain. All other operators
+// associate to the left. Preserve the original evaluation order even
+// for addition and multiplication, because Int32 overflow is observable.
+fn leftLevel(level: Int) -> Int
+{
+    if level == 3
+    {
+        4
+    }
+    else
+    {
+        level
+    }
+}
+
+fn compactOp(op: Text, a: Expr, b: Expr, min: Int) -> Text
+{
+    let level = precedence(op);
+    let lhs = compact(a, leftLevel(level));
+    let rhs = compact(b, level + 1);
+    if lhs == "" || rhs == ""
+    {
+        ""
+    }
+    else
+    {
+        grouped(level, min, join(lhs, join(" ", op, " "), rhs))
+    }
+}
+
+fn compactCall(name: Text, x: Expr, min: Int) -> Text
+{
+    let arg = compact(x, 7);
+    if arg == ""
+    {
+        ""
+    }
+    else
+    {
+        grouped(6, min, join(name, " ", arg))
+    }
+}
+
+fn compact(e: Expr, min: Int) -> Text
+{
+    cases(
+        e,
+        Var(x), x,
+        Number(n), integer(n),
+        Boolean(b), if b
+        {
+            "true"
+        }
+        else
+        {
+            "false"
+        },
+        Unary(op, x), compactCall(op, x, min),
+        Call(name, x), compactCall(name, x, min),
+        Binary(op, a, b), compactOp(op, a, b, min),
+        Branch(_, _, _), ""
+    )
+}
+
+fn branch(test: Expr, a: Expr, b: Expr, min: Int, depth: Int) -> Text
+{
+    let indent = line(depth + 2);
+    let same = line(depth);
+    let short = compact(test, 0);
+    let inline = short != "" && depth + 8 + text_len(short) <= 80;
+    let condition = if inline
+    {
+        join("if ", short, " then")
+    }
+    else
+    {
+        join(cat("if", indent), expression(test, 0, depth + 2), cat(same, "then"))
+    };
+    let yes = join(indent, expression(a, 0, depth + 2), cat(same, "else"));
+    let no = join(indent, expression(b, 0, depth + 2), cat(same, "end if"));
+    grouped(0, min, join(condition, yes, no))
+}
+
+fn splitOp(op: Text, a: Expr, b: Expr, min: Int, depth: Int) -> Text
+{
+    let level = precedence(op);
+    let lhs = expression(a, leftLevel(level), depth);
+    let rhs = expression(b, level + 1, depth + 2);
+    grouped(level, min, join(lhs, join(" ", op, line(depth + 2)), rhs))
+}
+
+fn splitCall(name: Text, x: Expr, min: Int, depth: Int) -> Text
+{
+    grouped(6, min, join(name, line(depth + 2), expression(x, 7, depth + 2)))
+}
+
+fn expression(e: Expr, min: Int, depth: Int) -> Text
+{
+    let short = compact(e, min);
+    if short != "" && depth + text_len(short) <= 80
+    {
+        short
+    }
+    else
+    {
+        cases(
+            e,
+            Branch(c, a, b), branch(c, a, b, min, depth),
+            Binary(op, a, b), splitOp(op, a, b, min, depth),
+            Unary(op, x), splitCall(op, x, min, depth),
+            Call(name, x), splitCall(name, x, min, depth),
+            _, short
+        )
+    }
+}
+
+fn signature(f: Function) -> Text
+{
+    let name = cat("function ", Function_name(f));
+    let arg = join("(", Function_parameter(f), join(" :: ", Function_input(f), ")"));
+    let result = join(" -> ", Function_output(f), " is");
+    let flat = join(name, " ", cat(arg, result));
+    if text_len(flat) <= 80
+    {
+        flat
+    }
+    else
+    {
+        join(name, "\n  ", cat(arg, result))
+    }
+}
+
+fn definitions(fs: Functions, i: Int, out: Text) -> Text
+{
+    if i == Functions_len(fs)
+    {
+        out
+    }
+    else
+    {
+        definition(fs, i, out, Functions_get(fs, i))
+    }
+}
+
+fn definition(fs: Functions, i: Int, out: Text, f: Function) -> Text
+{
+    let body = expression(Function_body(f), 0, 2);
+    let block = join(signature(f), "\n  ", cat(body, "\nend function\n\n"));
+    definitions(fs, i + 1, cat(out, block))
+}
+
+fn examples(es: Examples, name: Text, i: Int, out: Text) -> Text
+{
+    if i == Examples_len(es)
+    {
+        out
+    }
+    else
+    {
+        example(es, name, i, out, Examples_get(es, i))
+    }
+}
+
+fn example(es: Examples, name: Text, i: Int, out: Text, ex: Example) -> Text
+{
+    let head = join("\n  example \"|", Example_name(ex), "|:\n    x = ");
+    let input = compact(Example_input(ex), 0);
+    let expect = join("\n    expect ", name, " x = ");
+    let expected = compact(Example_expected(ex), 0);
+    let body = join(head, input, join(expect, expected, "\n  end example\n"));
+    examples(es, name, i + 1, cat(out, body))
+}
+
+fn append(a: Text, b: Text) -> Text
+{
+    if b == ""
+    {
+        a
+    }
+    else
+    {
+        if a == ""
+        {
+            b
+        }
+        else
+        {
+            join(a, " ", b)
+        }
+    }
+}
+
+fn application(l: Law) -> Text
+{
+    let title = join("    apply law \"|", Law_kind(l), "|");
+    let first = append(Law_predicate(l), Law_first(l));
+    let args = append(first, Law_second(l));
+    let flat = append(title, args);
+    if text_len(flat) <= 80
+    {
+        flat
+    }
+    else
+    {
+        join(title, "\n    ", args)
+    }
+}
+
+fn claims(ls: Laws, i: Int, out: Text) -> Text
+{
+    if i == Laws_len(ls)
+    {
+        out
+    }
+    else
+    {
+        claim(ls, i, out, Laws_get(ls, i))
+    }
+}
+
+fn claim(ls: Laws, i: Int, out: Text, l: Law) -> Text
+{
+    let head = join("law \"|", Law_name(l), "| is\n  definition:\n");
+    let body = join(head, application(l), "\n  end definition\n");
+    let casesText = examples(Law_examples(l), exampleTarget(l), 0, body);
+    claims(ls, i + 1, join(out, casesText, "end law\n\n"))
+}
+
+fn render(s: Spec) -> Text
+{
+    let start = join("unit ", Spec_unit(s), "\n\n");
+    if !validSpec(s) || Laws_len(Spec_laws(s)) == 0
+    {
+        ""
+    }
+    else
+    {
+        cat(claims(Spec_laws(s), 0, definitions(Spec_functions(s), 0, start)), "end unit\n")
+    }
+}
+
+fn pretty(input: Text) -> Text
+{
+    render(readSpec(input))
+}

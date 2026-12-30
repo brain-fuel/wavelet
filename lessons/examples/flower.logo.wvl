@@ -1,0 +1,11 @@
+to square :size
+  repeat 4 [
+    forward :size
+    right 90
+  ]
+end
+
+repeat 36 [
+  square 100
+  right 10
+]

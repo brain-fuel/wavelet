@@ -1,0 +1,51 @@
+module LoweringExample
+
+export
+    choose,
+    effect,
+    guard,
+    fault,
+    main
+
+fn pair(a: Int, b: Int) -> Int
+{
+    a * 10 + b
+}
+
+fn tick(value: Int) -> Int needs { Console }
+{
+    let shown = print(value);
+    value + 0
+}
+
+fn choose(flag: Bool, x: Int) -> Int
+{
+    if flag
+    {
+        x + 0
+    }
+    else
+    {
+        x * 1
+    }
+}
+
+fn effect(x: Int) -> Int needs { Console }
+{
+    pair(tick(x), tick(x + 1))
+}
+
+fn guard(x: Int) -> Bool
+{
+    x == 0 || 12 / x > 0
+}
+
+fn fault(x: Int) -> Int
+{
+    (12 / x) * 1
+}
+
+fn main() -> Int needs { Console }
+{
+    effect(choose(true, 4))
+}

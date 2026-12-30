@@ -1,0 +1,3 @@
+(defn main [] -> Bytes
+  (needs State)
+  (encode_text "A\x00🐢"))

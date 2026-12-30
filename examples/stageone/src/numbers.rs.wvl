@@ -1,0 +1,15 @@
+module Demo.Numbers
+
+export
+    Score,
+    score
+
+struct Score
+{
+    points: Int
+}
+
+fn score(x: Int, y: Int) -> Score
+{
+    Score(x * y)
+}

@@ -1,0 +1,287 @@
+module NativeABI
+
+import NativeCode (
+    Image,
+    empty_image,
+    octet,
+    pair,
+    trio,
+    word32,
+    word64,
+    target,
+    join_image
+)
+
+export
+    begin_frame,
+    finish,
+    save,
+    load,
+    move_right,
+    immediate,
+    runtime,
+    guarded,
+    branch
+
+// x29 / rbp stays fixed and the stack remains 16-byte aligned at calls.
+// User parameters arrive in x0..x5 or rdi,rsi,rdx,rcx,r8,r9.
+fn begin_frame(arm: Bool, slots: Int) -> Image needs { State }
+{
+    let out = empty_image(arm);
+    let space = (slots + 1) / 2 * 16;
+    if arm
+    {
+        word32(word32(word32(out, 2847898621), 2432697341), 3506439167 + space * 1024)
+    }
+    else
+    {
+        word32(trio(trio(octet(out, 85), 72, 137, 229), 72, 129, 236), space)
+    }
+}
+
+fn finish(out: Image) -> Image needs { State }
+{
+    if Image_arm(out)
+    {
+        word32(word32(word32(out, 2432697279), 2831252477), 3596551104)
+    }
+    else
+    {
+        pair(out, 201, 195)
+    }
+}
+
+fn register(index: Int, arm: Bool) -> Int
+{
+    if index < 0
+    {
+        0
+    }
+    else
+    {
+        if arm
+        {
+            index
+        }
+        else
+        {
+            if index < 2
+            {
+                7 - index
+            }
+            else
+            {
+                if index < 4
+                {
+                    4 - index
+                }
+                else
+                {
+                    4 + index
+                }
+            }
+        }
+    }
+}
+
+fn memory(out: Image, slot: Int, index: Int, store: Bool) -> Image needs { State }
+{
+    let arm = Image_arm(out);
+    let r = register(index, arm);
+    let instruction = if store
+    {
+        4177527776
+    }
+    else
+    {
+        4181722080
+    };
+    let rex = if r >= 8
+    {
+        76
+    }
+    else
+    {
+        72
+    };
+    let opcode = if store
+    {
+        137
+    }
+    else
+    {
+        139
+    };
+    if arm
+    {
+        word32(out, instruction + 1024 * slot + r)
+    }
+    else
+    {
+        word32(trio(out, rex, opcode, 133 + 8 * (r % 8)), -8 * (slot + 1))
+    }
+}
+
+fn save(out: Image, slot: Int, index: Int) -> Image needs { State }
+{
+    memory(out, slot, index, true)
+}
+
+fn load(out: Image, slot: Int, index: Int) -> Image needs { State }
+{
+    memory(out, slot, index, false)
+}
+
+fn move_right(out: Image) -> Image needs { State }
+{
+    if Image_arm(out)
+    {
+        word32(out, 2852127713)
+    }
+    else
+    {
+        trio(out, 72, 137, 193)
+    }
+}
+
+fn halfword(data: Bytes, i: Int) -> Int
+{
+    byte_at(data, i) + 256 * byte_at(data, i + 1)
+}
+
+fn wide(out: Image, data: Bytes) -> Image needs { State }
+{
+    let first = word32(out, 3531603968 + halfword(data, 0) * 32);
+    let second = word32(first, 4070572032 + halfword(data, 2) * 32);
+    let third = word32(second, 4072669184 + halfword(data, 4) * 32);
+    word32(third, 4074766336 + halfword(data, 6) * 32)
+}
+
+fn immediate(out: Image, value: Int) -> Image needs { State }
+{
+    if Image_arm(out)
+    {
+        wide(out, pack_int(value, 8, true))
+    }
+    else
+    {
+        word64(pair(out, 72, 184), value)
+    }
+}
+
+fn runtime(out: Image, name: Text, args: Int) -> Image needs { State }
+{
+    let first = if Image_arm(out) || args == 0
+    {
+        out
+    }
+    else
+    {
+        trio(out, 72, 137, 199)
+    };
+    let second = if Image_arm(out) || args < 2
+    {
+        first
+    }
+    else
+    {
+        trio(first, 72, 137, 206)
+    };
+    target(second, name)
+}
+// Conditional branches skip whole pre-encoded fragments. AArch64 uses
+// signed scaled offsets relative to the branch word. x86 measures from
+// the next instruction. The frame limit bounds every local displacement.
+fn skip(out: Image, condition: Text, size: Int) -> Image needs { State }
+{
+    if Image_arm(out)
+    {
+        skip_arm(out, condition, size)
+    }
+    else
+    {
+        skip_x86(out, condition, size)
+    }
+}
+
+fn skip_arm(out: Image, condition: Text, size: Int) -> Image needs { State }
+{
+    let flag = if condition == "equal"
+    {
+        1409286144
+    }
+    else
+    {
+        1409286151
+    };
+    let value = if condition == "zero"
+    {
+        3019898880
+    }
+    else
+    {
+        3036676096
+    };
+    let opcode = if condition == "zero" || condition == "nonzero"
+    {
+        value
+    }
+    else
+    {
+        flag
+    };
+    word32(out, opcode + (size / 4 + 1) * 32)
+}
+
+fn skip_x86(out: Image, condition: Text, size: Int) -> Image needs { State }
+{
+    let flags = if condition == "zero" || condition == "nonzero"
+    {
+        trio(out, 72, 133, 192)
+    }
+    else
+    {
+        out
+    };
+    let opcode = if condition == "clear"
+    {
+        129
+    }
+    else
+    {
+        if condition == "nonzero"
+        {
+            133
+        }
+        else
+        {
+            132
+        }
+    };
+    word32(pair(flags, 15, opcode), size)
+}
+
+fn guarded(out: Image, condition: Text, error: Int) -> Image needs { State }
+{
+    let invalid = runtime(immediate(empty_image(Image_arm(out)), error), "wvl_fail", 1);
+    join_image(skip(out, condition, Image_size(invalid)), invalid)
+}
+
+fn jump(out: Image, n: Int) -> Image needs { State }
+{
+    if Image_arm(out)
+    {
+        word32(out, 335544320 + n / 4 + 1)
+    }
+    else
+    {
+        word32(octet(out, 233), n)
+    }
+}
+
+fn branch(out: Image, yes: Image, no: Image) -> Image needs { State }
+{
+    let then_part = jump(yes, Image_size(no));
+    let start = skip(out, "zero", Image_size(then_part));
+    join_image(join_image(start, then_part), no)
+}

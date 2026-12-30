@@ -1,0 +1,7 @@
+to flip :value as Bool -> Bool
+  output not :value
+end
+
+to main :value as Bool -> Bool
+  output flip flip :value
+end

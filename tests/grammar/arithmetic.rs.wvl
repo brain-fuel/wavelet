@@ -1,0 +1,194 @@
+module Arithmetic
+
+import Grammar (
+    Rules,
+    Expr,
+    Parse,
+    Values,
+    grammar,
+    rule,
+    lit,
+    ref,
+    oneOf,
+    seq,
+    many,
+    some,
+    between,
+    parse,
+    success,
+    root,
+    label,
+    spelling,
+    child,
+    fold
+)
+
+export
+    arithmetic,
+    Expression,
+    ast,
+    evaluate,
+    value,
+    main
+
+enum Expression
+{
+    Number(value: Int),
+    Add(left: Expression, right: Expression),
+    Subtract(left: Expression, right: Expression),
+    Multiply(left: Expression, right: Expression)
+}
+
+// The grammar mirrors the intended precedence and associativity. No
+// elimination of left recursion and no manual fold of an operator suffix.
+fn spaces() -> Expr
+{
+    many(oneOf(" \t\n"))
+}
+
+fn token(s: Text) -> Expr
+{
+    seq(lit(s), spaces())
+}
+
+fn binary(lhs: Text, op: Text, rhs: Text) -> Expr
+{
+    between(ref(lhs), token(op), ref(rhs))
+}
+
+fn arithmetic() -> Rules
+{
+    let g0 = grammar("program");
+    let g1 = rule(g0, "program", "start", seq(spaces(), ref("sum")));
+    let g2 = rule(g1, "sum", "add", binary("sum", "+", "product"));
+    let g3 = rule(g2, "sum", "subtract", binary("sum", "-", "product"));
+    let g4 = rule(g3, "sum", "term", ref("product"));
+    let g5 = rule(g4, "product", "multiply", binary("product", "*", "atom"));
+    let g6 = rule(g5, "product", "factor", ref("atom"));
+    let g7 = rule(g6, "atom", "group", between(token("("), ref("sum"), token(")")));
+    let g8 = rule(g7, "atom", "literal", seq(ref("number"), spaces()));
+    rule(g8, "number", "number", some(oneOf("0123456789")))
+}
+
+fn number(s: Text, i: Int, acc: Int) -> Int
+{
+    if i == text_len(s)
+    {
+        acc
+    }
+    else
+    {
+        number(s, i + 1, acc * 10 + (char_code(text_at(s, i)) - 48))
+    }
+}
+// This typed lowering may construct arbitrary application-specific data.
+fn lowerBinary(p: Parse, i: Int, op: Text, left: Expression) -> Expression
+{
+    if op == "add"
+    {
+        Add(left, lower(p, child(p, i, 1)))
+    }
+    else
+    {
+        if op == "subtract"
+        {
+            Subtract(left, lower(p, child(p, i, 1)))
+        }
+        else
+        {
+            if op == "multiply"
+            {
+                Multiply(left, lower(p, child(p, i, 1)))
+            }
+            else
+            {
+                left
+            }
+        }
+    }
+}
+
+fn lower(p: Parse, i: Int) -> Expression
+{
+    let op = label(p, i);
+    if op == "number"
+    {
+        Number(number(spelling(p, i), 0, 0))
+    }
+    else
+    {
+        lowerBinary(p, i, op, lower(p, child(p, i, 0)))
+    }
+}
+
+fn ast(p: Parse) -> Expression
+    requires
+    {
+        success(p)
+    }
+{
+    lower(p, root(p))
+}
+
+fn evaluate(e: Expression) -> Int
+{
+    cases(
+        e,
+        Number(n), n,
+        Add(a, b), evaluate(a) + evaluate(b),
+        Subtract(a, b), evaluate(a) - evaluate(b),
+        Multiply(a, b), evaluate(a) * evaluate(b)
+    )
+}
+// A second consumer evaluates directly with the integer algebra.
+fn arithmeticAction(p: Parse, i: Int, args: Values) -> Int
+{
+    let op = label(p, i);
+    if op == "number"
+    {
+        number(spelling(p, i), 0, 0)
+    }
+    else
+    {
+        if op == "add"
+        {
+            Values_get(args, 0) + Values_get(args, 1)
+        }
+        else
+        {
+            if op == "subtract"
+            {
+                Values_get(args, 0) - Values_get(args, 1)
+            }
+            else
+            {
+                if op == "multiply"
+                {
+                    Values_get(args, 0) * Values_get(args, 1)
+                }
+                else
+                {
+                    Values_get(args, 0)
+                }
+            }
+        }
+    }
+}
+
+fn value(p: Parse) -> Int
+{
+    fold(p, arithmeticAction)
+}
+
+fn main() -> Int
+{
+    let p = parse(arithmetic(), " 60 - 3 * (2 + 3) - 3 ");
+    if success(p) && evaluate(ast(p)) == value(p)
+    {
+        value(p)
+    }
+    else
+    {
+        -1
+    }
+}

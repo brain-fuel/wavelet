@@ -1,0 +1,94 @@
+foreign DOMHost "wavelet:dom"
+{
+    fn domFind(Text) -> Int
+    fn domBody() -> Int
+    fn domExists(Int) -> Bool
+    fn domCreate(Text) -> Int
+    fn domAppend(Int, Int) -> Bool
+    fn domRemove(Int) -> Bool
+    fn domRelease(Int) -> Bool
+    fn domText(Int) -> Text
+    fn domSetText(Int, Text) -> Bool
+    fn domValue(Int) -> Text
+    fn domSetValue(Int, Text) -> Bool
+    fn domAttr(Int, Text) -> Text
+    fn domSetAttr(Int, Text, Text) -> Bool
+    fn domDropAttr(Int, Text) -> Bool
+    fn domGetInt(Int, Text, Int) -> Int
+    fn domStyle(Int, Text, Text) -> Bool
+    fn domFocus(Int) -> Bool
+    fn domWidth(Int) -> Float64
+    fn domHeight(Int) -> Float64
+    fn domRatio() -> Float64
+    fn domOn(Int, Text) -> Int
+    fn domOnWindow(Text, Text) -> Int
+    fn domFrame(Text) -> Int
+    fn domOff(Int) -> Bool
+    fn domContext(Int) -> Int
+    fn domFit(Int, Float64, Float64, Float64) -> Bool
+    fn domClear(Int) -> Bool
+    fn domSave(Int) -> Bool
+    fn domRestore(Int) -> Bool
+    fn domTranslate(Int, Float64, Float64) -> Bool
+    fn domScale(Int, Float64, Float64) -> Bool
+    fn domRotate(Int, Float64) -> Bool
+    fn domBegin(Int) -> Bool
+    fn domClose(Int) -> Bool
+    fn domMove(Int, Float64, Float64) -> Bool
+    fn domLine(Int, Float64, Float64) -> Bool
+    fn domArc(Int, Float64, Float64, Float64, Float64, Float64, Bool) -> Bool
+    fn domRect(Int, Float64, Float64, Float64, Float64) -> Bool
+    fn domStroke(Int, Text, Float64) -> Bool
+    fn domFill(Int, Text) -> Bool
+    fn domFillText(Int, Text, Float64, Float64, Text, Text) -> Bool
+    fn domMeasure(Int, Text, Text) -> Float64
+    fn domCapture(Int, Int, Bool) -> Bool
+    fn domCaptured(Int, Int) -> Bool
+    fn domObserve(Int) -> Int
+    fn domMotion(Text) -> Int
+    fn domEventInt(Text) -> Int
+    fn domEventReal(Text) -> Float64
+    fn domEventFlag(Text) -> Bool
+    fn domEventText(Text) -> Text
+    fn domPrevent() -> Bool
+    fn domStop() -> Bool
+    fn domReplaceQuery(Text, Text, Bool) -> Bool
+    fn domModal(Int, Bool, Text) -> Bool
+    fn domDialogResult(Int) -> Text
+    fn domIcon(Text, Float64, Text) -> Int
+    fn domFocused() -> Int
+    fn domRefocus(Int) -> Bool
+    fn domInert(Int, Bool) -> Bool
+    fn domKeyed(Int, Text, Text) -> Int
+    fn domKeys(Int) -> Int
+    fn domKeep(Int, Int) -> Bool
+    fn domCommit(Int, Bool) -> Bool
+    fn domTitle() -> Text
+    fn domSetTitle(Text) -> Bool
+    fn domQuery(Text) -> Text
+    fn domHasQuery(Text) -> Bool
+    fn domLocation() -> Text
+    fn domReduced() -> Bool
+    fn domViewportWidth() -> Float64
+    fn domViewportHeight() -> Float64
+    fn domPath() -> Int
+    fn domDropPath(Int) -> Bool
+    fn domPathMove(Int, Float64, Float64) -> Bool
+    fn domPathLine(Int, Float64, Float64) -> Bool
+    fn domPathRect(Int, Float64, Float64, Float64, Float64) -> Bool
+    fn domPathCurve(Int, Float64, Float64, Float64, Float64, Float64, Float64) -> Bool
+    fn domPathQuad(Int, Float64, Float64, Float64, Float64) -> Bool
+    fn domPathArc(Int, Float64, Float64, Float64, Float64, Float64, Bool) -> Bool
+    fn domPathClose(Int) -> Bool
+    fn domPathStroke(Int, Int, Text, Float64) -> Bool
+    fn domPathFill(Int, Int, Text, Bool) -> Bool
+    fn domPathClip(Int, Int, Bool) -> Bool
+    fn domHit(Int, Int, Float64, Float64, Bool, Bool) -> Bool
+    fn domDash(Int, F64Buffer, Float64) -> Bool
+    fn domJoin(Int, Text) -> Bool
+    fn domImage(Int, Int, Float64, Float64, Float64, Float64) -> Bool
+    fn domRegion(Int, Int, Float64, Float64, Float64, Float64, Float64, Float64, Float64, Float64)
+        -> Bool
+    fn domRead(Int, Int, Int, Int, Int) -> U8Buffer
+    fn domWrite(Int, Int, Int, Int, Int, U8Buffer) -> Bool
+}

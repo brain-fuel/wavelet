@@ -1,0 +1,570 @@
+module WebCompiler
+grants
+
+import BuildFiles (
+    Inputs,
+    load,
+    save,
+    cat,
+    join
+)
+import BuildDriver (
+    Result,
+    Runtime,
+    compile_project
+)
+import BuildGraph (
+    Graph,
+    graph
+)
+import BrowserProfile (
+    Profile,
+    standard
+)
+import Interfaces (
+    interfaces
+)
+import InterfaceIndex (
+    Index,
+    Definitions,
+    index,
+    at,
+    qualify
+)
+import JSCodegen (
+    Links
+)
+import ResolveImports (
+    Files,
+    Source,
+    unit_name,
+    declarations
+)
+import ResolveScope (
+    child,
+    shape
+)
+import Syntax (
+    Node,
+    Children
+)
+import TypeData (
+    NameSet
+)
+import WebExports (
+    generate,
+    startup,
+    retained,
+    public
+)
+import AppTarget (
+    beginMount,
+    closeMount,
+    lifetime
+)
+import BrowserRuntime (
+    emit
+)
+import WebImports (
+    Linked,
+    prepare,
+    materialize
+)
+
+export
+    build,
+    main
+
+// Follow imports for layouts and generated operations. Follow references for
+// function bodies. The latter includes first-class values, contract clauses
+// and recursive calls. A local shadow can conservatively retain a function.
+struct Selection
+{
+    sources: Files,
+    bodies: Files
+}
+
+struct Context
+{
+    input: Inputs,
+    linked: Linked,
+    runtime: Runtime
+}
+
+fn position(files: Files, owner: Text, i: Int) -> Int
+{
+    if i == Files_len(files) || unit_name(Files_get(files, i)) == owner
+    {
+        i
+    }
+    else
+    {
+        position(files, owner, i + 1)
+    }
+}
+
+fn include(files: Files, owner: Text, seen: NameSet) -> NameSet
+{
+    if NameSet_has(seen, owner)
+    {
+        seen
+    }
+    else
+    {
+        includeAt(files, owner, seen, position(files, owner, 0))
+    }
+}
+
+fn includeAt(files: Files, owner: Text, seen: NameSet, i: Int) -> NameSet
+{
+    if i == Files_len(files)
+    {
+        seen
+    }
+    else
+    {
+        dependencies(files, Files_get(files, i), 0, NameSet_insert(seen, owner))
+    }
+}
+
+fn dependencies(files: Files, src: Source, i: Int, seen: NameSet) -> NameSet
+{
+    if i == declarations(src)
+    {
+        seen
+    }
+    else
+    {
+        dependency(files, src, i, seen, at(src, i))
+    }
+}
+
+fn dependency(files: Files, src: Source, i: Int, seen: NameSet, n: Node) -> NameSet
+{
+    let next = if Node_tag(n) == "import"
+    {
+        include(files, Node_value(n), seen)
+    }
+    else
+    {
+        seen
+    };
+    if Node_tag(n) == "fn"
+    {
+        next
+    }
+    else
+    {
+        dependencies(files, src, i + 1, next)
+    }
+}
+
+fn visit(table: Index, owner: Text, name: Text, seen: NameSet) -> NameSet
+{
+    let refs = Index_imports(table);
+    let local = qualify(owner, name);
+    let from = if Links_has(refs, local)
+    {
+        Links_get(refs, local)
+    }
+    else
+    {
+        owner
+    };
+    let key = qualify(from, name);
+    let defs = Index_declarations(table);
+    if NameSet_has(seen, key)
+    {
+        seen
+    }
+    else
+    {
+        if Definitions_has(defs, key)
+        {
+            descend(table, from, Definitions_get(defs, key), 0, NameSet_insert(seen, key))
+        }
+        else
+        {
+            if text_len(name) > 9 && text_slice(name, 0, 9) == "external_"
+            {
+                NameSet_insert(seen, name)
+            }
+            else
+            {
+                seen
+            }
+        }
+    }
+}
+
+fn inspectNode(table: Index, owner: Text, n: Node, seen: NameSet) -> NameSet
+{
+    let ref = Node_tag(n) == "call" || Node_tag(n) == "var";
+    let next = if ref
+    {
+        visit(table, owner, Node_value(n), seen)
+    }
+    else
+    {
+        seen
+    };
+    descend(table, owner, n, 0, next)
+}
+
+fn descend(table: Index, owner: Text, n: Node, i: Int, seen: NameSet) -> NameSet
+{
+    if i == shape(n)
+    {
+        seen
+    }
+    else
+    {
+        descend(table, owner, n, i + 1, inspectNode(table, owner, child(n, i), seen))
+    }
+}
+
+fn exportsOf(table: Index, src: Source, i: Int, seen: NameSet) -> NameSet
+{
+    if i == declarations(src)
+    {
+        seen
+    }
+    else
+    {
+        exported(table, src, i, seen, at(src, i))
+    }
+}
+
+fn exported(table: Index, src: Source, i: Int, seen: NameSet, n: Node) -> NameSet
+{
+    let keep = Node_tag(n) == "fn" && public(src, Node_value(n), 0);
+    let next = if keep
+    {
+        visit(table, unit_name(src), Node_value(n), seen)
+    }
+    else
+    {
+        seen
+    };
+    exportsOf(table, src, i + 1, next)
+}
+
+// Legacy apps expose the complete public surface to the host. Retained
+// apps expose mount alone and have implicit edges from the mount runtime.
+fn roots(table: Index, src: Source, live: Bool, dom: Bool) -> NameSet
+{
+    let owner = unit_name(src);
+    let seed = NameSet_empty();
+    let init = if live
+    {
+        visit(table, owner, "init", seed)
+    }
+    else
+    {
+        exportsOf(table, src, 0, seed)
+    };
+    let update = if live
+    {
+        visit(table, owner, "update", init)
+    }
+    else
+    {
+        init
+    };
+    let paint = if live
+    {
+        visit(
+            table,
+            owner,
+            if dom
+            {
+                "view"
+            }
+            else
+            {
+                "render"
+            },
+            update
+        )
+    }
+    else
+    {
+        update
+    };
+    let view = if dom
+    {
+        visit(table, "UI", "replace", visit(table, "DOM", "find", paint))
+    }
+    else
+    {
+        paint
+    };
+    if live && public(src, "inspect", 0)
+    {
+        visit(table, owner, "inspect", view)
+    }
+    else
+    {
+        view
+    }
+}
+
+fn prune(src: Source, used: NameSet, i: Int, tree: Children) -> Source
+{
+    if i == declarations(src)
+    {
+        with_Source_tree(src, tree)
+    }
+    else
+    {
+        keepNode(src, used, i, tree, at(src, i))
+    }
+}
+
+fn keepNode(src: Source, used: NameSet, i: Int, tree: Children, n: Node) -> Source
+{
+    let keep = Node_tag(n) != "fn" || NameSet_has(used, qualify(unit_name(src), Node_value(n)));
+    prune(
+        src,
+        used,
+        i + 1,
+        if keep
+        {
+            Children_push(tree, n)
+        }
+        else
+        {
+            tree
+        }
+    )
+}
+
+fn select(files: Files, modules: NameSet, used: NameSet, i: Int, out: Selection) -> Selection
+{
+    if i == Files_len(files)
+    {
+        out
+    }
+    else
+    {
+        selectModule(files, modules, used, i, out, Files_get(files, i))
+    }
+}
+
+fn selectModule(files: Files, modules: NameSet, used: NameSet, i: Int, out: Selection, src: Source)
+    -> Selection
+{
+    let keep = NameSet_has(modules, unit_name(src));
+    let sources = Files_push(Selection_sources(out), src);
+    let bodies = if keep
+    {
+        Files_push(Selection_bodies(out), prune(src, used, 0, Children_empty()))
+    }
+    else
+    {
+        Selection_bodies(out)
+    };
+    select(
+        files,
+        modules,
+        used,
+        i + 1,
+        if keep
+        {
+            Selection(sources, bodies)
+        }
+        else
+        {
+            out
+        }
+    )
+}
+
+fn application(c: Context, files: Files, src: Source, tail: Text, live: Bool) -> Result
+{
+    let dom = live && !public(src, "render", 0);
+    let direct = include(files, unit_name(src), NameSet_empty());
+    let model = if live
+    {
+        include(files, "Application", direct)
+    }
+    else
+    {
+        direct
+    };
+    let modules = if dom
+    {
+        include(files, "UI", include(files, "DOM", model))
+    }
+    else
+    {
+        model
+    };
+    let used = roots(index(files), src, live, dom);
+    let kept = select(files, modules, used, 0, Selection(Files_empty(), Files_empty()));
+    let reduced = compile(c, Selection_sources(kept), Selection_bodies(kept));
+    if Result_status(reduced) != 0
+    {
+        reduced
+    }
+    else
+    {
+        bundle(c, reduced, tail, materialize(Context_linked(c), false, used, 0), live, startup())
+    }
+}
+
+fn bundle(c: Context, r: Result, tail: Text, linked: Linked, live: Bool, boot: Text) -> Result
+{
+    let start = if live
+    {
+        beginMount()
+    }
+    else
+    {
+        lifetime()
+    };
+    let end = if live
+    {
+        closeMount(Inputs_manifest(Context_input(c)) == "page")
+    }
+    else
+    {
+        boot
+    };
+    let js = cat(join(emit(), Result_artifact(r), "\n"), tail);
+    Result(0, "", join(Linked_imports(linked), start, join(js, Linked_header(linked), end)))
+}
+
+fn finish(c: Context, files: Files, checked: Result) -> Result
+{
+    let entry = Inputs_entry(Context_input(c));
+    let tail = generate(files, entry, 0, "");
+    let types = text_len(entry) > 6 && text_slice(entry, 0, 6) == "types ";
+    let app = text_len(entry) > 4 && text_slice(entry, 0, 4) == "app ";
+    if tail == ""
+    {
+        Result(1, "missing public module or invalid application main or event signature", "")
+    }
+    else
+    {
+        if types
+        {
+            Result(0, "", tail)
+        }
+        else
+        {
+            if app
+            {
+                application(
+                    c,
+                    files,
+                    Files_get(files, position(files, text_slice(entry, 4, text_len(entry)), 0)),
+                    tail,
+                    retained(files, entry, 0)
+                )
+            }
+            else
+            {
+                bundle(
+                    c,
+                    checked,
+                    tail,
+                    materialize(Context_linked(c), true, NameSet_empty(), 0),
+                    false,
+                    ""
+                )
+            }
+        }
+    }
+}
+
+fn compile(c: Context, sources: Files, bodies: Files) -> Result
+{
+    let core = Runtime_standard(Context_runtime(c));
+    let library = with_Inputs_entry(Context_input(c), "library");
+    compile_project(
+        "library",
+        library,
+        Context_runtime(c),
+        Graph(bodies, false, ""),
+        interfaces(sources, core, core)
+    )
+}
+
+fn link(c: Context, files: Files) -> Result
+{
+    // Validate the original project before selecting anything. Dead source
+    // cannot hide type errors, invalid contracts or malformed IR.
+    let checked = compile(c, files, files);
+    if Result_status(checked) != 0
+    {
+        checked
+    }
+    else
+    {
+        finish(c, files, checked)
+    }
+}
+
+fn resolve(input: Inputs, linked: Linked) -> Result
+{
+    let p = Linked_profile(linked);
+    let core = Profile_core(p);
+    let table = Profile_sites(p);
+    let rt = Runtime(table, table, core, core, "", "", "", "");
+    let g = graph(with_Inputs_sources(input, Linked_sources(linked)), table, table);
+    if Inputs_problem(input) != ""
+    {
+        Result(1, Inputs_problem(input), "")
+    }
+    else
+    {
+        if Graph_error(g) != ""
+        {
+            Result(1, Graph_error(g), "")
+        }
+        else
+        {
+            if Graph_granted(g)
+            {
+                Result(1, "browser libraries cannot require filesystem grants", "")
+            }
+            else
+            {
+                link(Context(input, linked, rt), Graph_files(g))
+            }
+        }
+    }
+}
+
+fn main() -> Text needs { Files, Streams }
+{
+    let result = build(load("lock"));
+    if Result_status(result) != 0
+    {
+        cat("error: ", Result_diagnostic(result))
+    }
+    else
+    {
+        write(result)
+    }
+}
+
+fn write(result: Result) -> Text needs { Streams }
+{
+    let bytes = save(Result_artifact(result));
+    "ok"
+}
+
+fn build(input: Inputs) -> Result
+{
+    let linked = prepare(standard(), input);
+    if Linked_problem(linked) != ""
+    {
+        Result(1, Linked_problem(linked), "")
+    }
+    else
+    {
+        resolve(input, linked)
+    }
+}

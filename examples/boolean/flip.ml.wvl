@@ -1,0 +1,5 @@
+flip : Bool -> Bool
+flip value = not value
+
+main : Bool -> Bool
+main value = flip (flip value)

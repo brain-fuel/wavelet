@@ -1,0 +1,76 @@
+module resources
+
+export
+    Ticket,
+    Addition,
+    Action,
+    once_sum,
+    deferred,
+    dispatch,
+    use_once
+
+type Ticket = linear Int
+type Addition = once fn(Int) -> Int
+
+type Action = fn(Int) -> Unit needs Console
+
+fn sum(t: Ticket, n: Int) -> Int
+{
+    consume(t) + n
+}
+
+fn once_sum(value: Int) -> Addition
+{
+    bind(sum, linear(value))
+}
+
+fn use_once(first: Int, second: Int) -> Int
+    requires
+    {
+        first >= 0
+    }
+    requires
+    {
+        second >= 0
+    }
+    ensures
+    {
+        result == first + second
+    }
+{
+    let f = once_sum(first);
+    invoke(f, second)
+}
+
+fn choose(flag: Bool, t: Ticket) -> Int
+{
+    if flag
+    {
+        consume(t)
+    }
+    else
+    {
+        -consume(t)
+    }
+}
+
+fn show(n: Int, value: Int) -> Unit needs { Console }
+{
+    print(n + value)
+}
+
+fn deferred(initial: Int) -> Action
+{
+    show(initial)
+}
+
+fn dispatch(action: Action) -> Unit needs { Clock, Console }
+{
+    action(now())
+}
+
+fn copy_value(x: Int) -> Int
+{
+    let b = borrow(x);
+    read(b) + read(b)
+}

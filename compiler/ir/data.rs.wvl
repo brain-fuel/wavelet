@@ -1,0 +1,179 @@
+module IRData
+
+import Syntax (
+    Node,
+    Children
+)
+import TypeData (
+    Ty,
+    Args,
+    Names,
+    World,
+    Globals,
+    Layouts,
+    FlagsByName
+)
+
+export
+    Regs,
+    Test,
+    Tests,
+    Op,
+    Ops,
+    Root,
+    Roots,
+    Block,
+    State,
+    Environment,
+    Step,
+    operand_at,
+    arity,
+    is_switch,
+    pattern_test,
+    erased,
+    size,
+    append_arg
+
+// Instruction numbers are local registers. An instruction owns the contiguous
+// operand interval from first to its register, excluding the register itself.
+type Regs = Vec<Int>
+
+struct Test
+{
+    ordinal: Int,
+    binder: Text,
+    children: Tests
+}
+
+type Tests = Vec<Test>
+
+struct Op
+{
+    code: Text,
+    value: Text,
+    inputs: Regs,
+    tests: Tests,
+    ty: Ty,
+    first: Int,
+    line: Int,
+    column: Int
+}
+
+type Ops = Vec<Op>
+
+struct Root
+{
+    action: Text,
+    name: Text,
+    register: Int
+}
+
+type Roots = Vec<Root>
+
+struct Block
+{
+    name: Text,
+    params: Names,
+    code: Ops,
+    roots: Roots
+}
+
+struct State
+{
+    code: Ops,
+    cursor: Int,
+    roots: Roots
+}
+
+struct Environment
+{
+    world: World,
+    types: Args,
+    optimize: Bool
+}
+
+struct Step
+{
+    state: State,
+    inputs: Regs,
+    tests: Tests
+}
+
+fn operand_at(n: Node, i: Int) -> Node
+{
+    Children_get(Node_children(n), i)
+}
+
+fn arity(n: Node) -> Int
+{
+    Children_len(Node_children(n))
+}
+
+fn size(s: State) -> Int
+{
+    Ops_len(State_code(s))
+}
+
+fn append_arg(s: State, args: Regs) -> Regs
+{
+    Regs_push(args, size(s) - 1)
+}
+
+fn is_switch(w: World, n: Node) -> Bool
+{
+    Node_tag(n) == "call" && FlagsByName_has(World_forms(w), Node_value(n))
+}
+
+fn erased(t: Ty) -> Ty
+{
+    if Ty_kind(t) == "linear" || Ty_kind(t) == "borrow"
+    {
+        Args_get(Ty_args(t), 0)
+    }
+    else
+    {
+        t
+    }
+}
+
+fn number(tags: Names, k: Text, i: Int) -> Int
+{
+    if Names_get(tags, i) == k
+    {
+        i
+    }
+    else
+    {
+        number(tags, k, i + 1)
+    }
+}
+
+fn fields(w: World, n: Node, i: Int, out: Tests) -> Tests
+{
+    if i == arity(n)
+    {
+        out
+    }
+    else
+    {
+        fields(w, n, i + 1, Tests_push(out, pattern_test(w, operand_at(n, i))))
+    }
+}
+
+fn constructor(w: World, n: Node, t: Ty) -> Test
+{
+    let layout = Layouts_get(World_layouts(w), Ty_name(Args_get(Ty_returns(t), 0)));
+    Test(number(layout, Node_value(n), 0), "", fields(w, n, 0, Tests_empty()))
+}
+
+fn pattern_test(w: World, n: Node) -> Test
+{
+    if Node_tag(n) == "var"
+    {
+        Test(-1, Node_value(n), Tests_empty())
+    }
+    else
+    {
+        constructor(w, n, Globals_get(World_globals(w), Node_value(n)))
+    }
+}

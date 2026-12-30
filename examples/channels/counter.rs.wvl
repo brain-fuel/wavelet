@@ -1,0 +1,25 @@
+fn Counter(inbox: Receiver) -> Process
+{
+    let a = receive_request(inbox);
+    let x = amount(a);
+    let ra = reply_to(a);
+    let check_a = ensure(x > 0);
+    let first = send(ra, x);
+    let b = receive_request(inbox);
+    let y = amount(b);
+    let rb = reply_to(b);
+    let check_b = ensure(y > 0);
+    let total = x + y;
+    let second = send(rb, total);
+    emit(total, total)
+}
+
+fn main() -> Process
+{
+    let inbox = mailbox(1);
+    let worker = spawn(Counter(inbox));
+    let alice = spawn(Ask(inbox, 7));
+    let bob = spawn(Ask(inbox, 11));
+    let law = expect(total, 18);
+    count(response, 2)
+}

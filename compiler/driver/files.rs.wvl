@@ -1,0 +1,287 @@
+module BuildFiles
+grants
+
+import TypeData (
+    Names,
+    contains
+)
+
+export
+    Blobs,
+    Inputs,
+    parse_args,
+    load,
+    save,
+    decimal,
+    join,
+    cat,
+    locked
+
+type Blobs = Vec<Bytes>
+
+struct Inputs
+{
+    manifest: Text,
+    entry: Text,
+    paths: Names,
+    sources: Blobs,
+    expected: Text,
+    problem: Text
+}
+
+struct Line
+{
+    text: Text,
+    next: Int
+}
+
+fn cat(a: Text, b: Text) -> Text
+{
+    text_concat(a, b)
+}
+
+fn join(a: Text, b: Text, c: Text) -> Text
+{
+    cat(cat(a, b), c)
+}
+
+fn decimal(n: Int) -> Text
+{
+    let digit = char_text(char_of(48 + n % 10));
+    if n < 10
+    {
+        digit
+    }
+    else
+    {
+        cat(decimal(n / 10), digit)
+    }
+}
+
+fn parse_args(args: Names) -> Text
+{
+    let n = Names_len(args);
+    let ok = n == 3 || (n == 4 && Names_get(args, 3) == "--audit-grants");
+    let mode = if ok
+    {
+        Names_get(args, 0)
+    }
+    else
+    {
+        ""
+    };
+    let command = mode == "build" || mode == "check" || mode == "lock" || mode == "library";
+    if command && Names_get(args, 1) == "--grants" && text_len(Names_get(args, 2)) > 0
+    {
+        mode
+    }
+    else
+    {
+        ""
+    }
+}
+
+fn end_line(s: Text, i: Int) -> Int
+{
+    if i == text_len(s) || char_code(text_at(s, i)) == 10
+    {
+        i
+    }
+    else
+    {
+        end_line(s, i + 1)
+    }
+}
+
+fn line(s: Text, start: Int) -> Line
+{
+    let end = end_line(s, start);
+    Line(
+        text_slice(s, start, end),
+        if end == text_len(s)
+        {
+            end
+        }
+        else
+        {
+            end + 1
+        }
+    )
+}
+
+fn prefix(s: Text, key: Text) -> Text
+{
+    if text_len(s) <= text_len(key) || text_slice(s, 0, text_len(key)) != key
+    {
+        ""
+    }
+    else
+    {
+        text_slice(s, text_len(key), text_len(s))
+    }
+}
+
+fn valid(path: Text, i: Int) -> Bool
+{
+    if i == text_len(path)
+    {
+        true
+    }
+    else
+    {
+        safe_char(path, i, char_code(text_at(path, i)))
+    }
+}
+
+fn safe_char(path: Text, i: Int, c: Int) -> Bool
+{
+    let alpha = (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
+    let digit = c >= 48 && c <= 57;
+    let boundary = i == 0 || text_at(path, i - 1) == '/';
+    (alpha || digit || c == 95 || c == 45 || (!boundary && (c == 46 || c == 47)))
+        && valid(path, i + 1)
+}
+
+fn source_path_ok(path: Text) -> Bool
+{
+    let n = text_len(path);
+    n > 7 && n <= 256 && text_slice(path, n - 7, n) == ".rs.wvl" && valid(path, 0)
+}
+
+fn parse(s: Text) -> Inputs
+{
+    let first = line(s, 0);
+    let second = line(s, Line_next(first));
+    let entry = prefix(Line_text(second), "entry ");
+    let start = Inputs(s, entry, Names_empty(), Blobs_empty(), "", "");
+    if Line_text(first) != "wavelet.project.1" || entry == ""
+    {
+        with_Inputs_problem(start, "manifest: expected wavelet.project.1 and entry")
+    }
+    else
+    {
+        members(start, Line_next(second), 3)
+    }
+}
+
+fn members(p: Inputs, start: Int, number: Int) -> Inputs
+{
+    let s = Inputs_manifest(p);
+    let row = line(s, start);
+    let path = prefix(Line_text(row), "source ");
+    let paths = Inputs_paths(p);
+    if start == text_len(s) && Names_len(paths) > 0
+    {
+        p
+    }
+    else
+    {
+        if !source_path_ok(path) || contains(paths, path, 0) || Names_len(paths) >= 256
+        {
+            with_Inputs_problem(
+                p,
+                join("manifest:", decimal(number), ": expected a unique .rs.wvl source")
+            )
+        }
+        else
+        {
+            members(with_Inputs_paths(p, Names_push(paths, path)), Line_next(row), number + 1)
+        }
+    }
+}
+
+fn named_text(name: Text) -> Text needs { Streams }
+{
+    let stream = reader(name);
+    let raw = read_all_bytes(stream);
+    let closed = revoke_reader(stream);
+    decode_utf8(raw)
+}
+
+fn read_source(tree: Directory, name: Text) -> Bytes needs { Files, Streams }
+{
+    let stream = open_source(tree, name);
+    let raw = read_all_bytes(stream);
+    let closed = close_reader(stream);
+    raw
+}
+
+fn fetch(p: Inputs, tree: Directory, i: Int, out: Blobs) -> Inputs needs { Files, Streams }
+{
+    if i == Names_len(Inputs_paths(p))
+    {
+        with_Inputs_sources(p, out)
+    }
+    else
+    {
+        fetch(p, tree, i + 1, Blobs_push(out, read_source(tree, Names_get(Inputs_paths(p), i))))
+    }
+}
+
+fn snapshot(p: Inputs, mode: Text) -> Inputs needs { Files, Streams }
+{
+    let lock = if mode == "lock"
+    {
+        ""
+    }
+    else
+    {
+        named_text("lock")
+    };
+    let tree = directory("sources");
+    let result = fetch(with_Inputs_expected(p, lock), tree, 0, Blobs_empty());
+    let closed = revoke_directory(tree);
+    result
+}
+
+fn load(mode: Text) -> Inputs needs { Files, Streams }
+{
+    let s = named_text("manifest");
+    let parsed = if text_len(s) <= 16384
+    {
+        parse(s)
+    }
+    else
+    {
+        Inputs("", "", Names_empty(), Blobs_empty(), "", "manifest too large")
+    };
+    if Inputs_problem(parsed) != ""
+    {
+        parsed
+    }
+    else
+    {
+        snapshot(parsed, mode)
+    }
+}
+
+fn save(data: Text) -> Int needs { Streams }
+{
+    let stream = writer("artifact");
+    let size = write_all(stream, utf8(data));
+    let closed = revoke_writer(stream);
+    size
+}
+// The host supplies only content digests. Order, paths and schema are fixed here.
+fn locked(p: Inputs, hashes: Names) -> Text
+{
+    let seed = join("wavelet.lock.1\nruntime ", Names_get(hashes, 0), "\nmanifest ");
+    lock_rows(Inputs_paths(p), hashes, 0, join(seed, Names_get(hashes, 1), "\n"))
+}
+
+fn lock_rows(paths: Names, hashes: Names, i: Int, out: Text) -> Text
+{
+    if i == Names_len(paths)
+    {
+        out
+    }
+    else
+    {
+        lock_rows(
+            paths,
+            hashes,
+            i + 1,
+            join(out, join(Names_get(paths, i), " ", Names_get(hashes, i + 2)), "\n")
+        )
+    }
+}

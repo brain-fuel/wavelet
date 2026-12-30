@@ -1,0 +1,823 @@
+module Grammar
+
+export
+    Predicate,
+    Expr,
+    Rules,
+    grammar,
+    rule,
+    lit,
+    ref,
+    satisfy,
+    oneOf,
+    seq,
+    alt,
+    many,
+    some,
+    optional,
+    empty,
+    between,
+    separated,
+    separated1,
+    Parse,
+    Node,
+    Values,
+    Action,
+    parse,
+    success,
+    offset,
+    line,
+    column,
+    expected,
+    root,
+    node,
+    label,
+    spelling,
+    count,
+    child,
+    fold
+
+// A grammar is built without evaluating recursive references. Each combinator
+// lowers to a finite set of productions before reading input.
+type Predicate = fn(Char) -> Bool
+
+enum Expr
+{
+    Literal(value: Text),
+    Reference(name: Text),
+    Character(description: Text, test: Predicate),
+    Sequence(a: Expr, b: Expr),
+    Choice(a: Expr, b: Expr),
+    Repeat(body: Expr)
+}
+
+enum Symbol
+{
+    Call(name: Text),
+    Scan(description: Text, test: Predicate)
+}
+
+type Symbols = Vec<Symbol>
+
+struct Production
+{
+    lhs: Text,
+    label: Text,
+    rhs: Symbols,
+    slot: Int
+}
+
+type Productions = Vec<Production>
+type Values = Vec<Int>
+type Families = Map<Text,
+    Values>
+
+struct Rules
+{
+    productions: Productions,
+    index: Families,
+    slots: Int,
+    fresh: Int
+}
+
+struct Built
+{
+    rules: Rules,
+    symbols: Symbols
+}
+
+// All intervals are half-open Unicode scalar offsets. A parent references
+// previously completed nodes. Anonymous combinators introduce no tree nodes.
+struct Node
+{
+    label: Text,
+    start: Int,
+    end: Int,
+    children: Values
+}
+
+type Nodes = Vec<Node>
+
+struct Parse
+{
+    source: Text,
+    nodes: Nodes,
+    root: Int,
+    offset: Int,
+    expected: Text
+}
+
+type Action = fn(Parse, Int, Values) -> Int
+
+struct Position
+{
+    line: Int,
+    column: Int
+}
+
+struct Item
+{
+    production: Int,
+    dot: Int,
+    origin: Int,
+    children: Values
+}
+
+type Items = Vec<Item>
+type Seen = Set<Int>
+type Names = Set<Text>
+
+struct Column
+{
+    items: Items,
+    seen: Seen,
+    predicted: Names,
+    nullable: Families
+}
+
+type Columns = Vec<Column>
+
+struct Chart
+{
+    rules: Rules,
+    source: Text,
+    past: Columns,
+    current: Column,
+    next: Column,
+    nodes: Nodes,
+    accepted: Int,
+    wanted: Names,
+    message: Text
+}
+
+fn lit(s: Text) -> Expr
+{
+    Literal(s)
+}
+
+fn empty() -> Expr
+{
+    lit("")
+}
+
+fn ref(name: Text) -> Expr
+    requires
+    {
+        name != ""
+    }
+{
+    Reference(name)
+}
+
+fn satisfy(description: Text, test: Predicate) -> Expr
+    requires
+    {
+        description != ""
+    }
+{
+    Character(description, test)
+}
+
+fn contains(s: Text, i: Int, c: Char) -> Bool
+{
+    i < text_len(s) && (text_at(s, i) == c || contains(s, i + 1, c))
+}
+
+fn oneOf(s: Text) -> Expr
+    requires
+    {
+        s != ""
+    }
+{
+    satisfy(s, contains(s, 0))
+}
+
+fn seq(a: Expr, b: Expr) -> Expr
+{
+    Sequence(a, b)
+}
+
+fn alt(a: Expr, b: Expr) -> Expr
+{
+    Choice(a, b)
+}
+
+fn many(a: Expr) -> Expr
+{
+    Repeat(a)
+}
+
+fn some(a: Expr) -> Expr
+{
+    seq(a, many(a))
+}
+
+fn optional(a: Expr) -> Expr
+{
+    alt(a, empty())
+}
+
+fn between(left: Expr, body: Expr, right: Expr) -> Expr
+{
+    seq(left, seq(body, right))
+}
+
+fn separated1(body: Expr, separator: Expr) -> Expr
+{
+    seq(body, many(seq(separator, body)))
+}
+
+fn separated(body: Expr, separator: Expr) -> Expr
+{
+    optional(separated1(body, separator))
+}
+
+fn digits(n: Int) -> Text
+{
+    let d = char_text(char_of(48 + n % 10));
+    if n < 10
+    {
+        d
+    }
+    else
+    {
+        text_concat(digits(n / 10), d)
+    }
+}
+
+fn named(s: Text) -> Text
+{
+    text_concat(":", s)
+}
+
+fn appendRule(g: Rules, lhs: Text, tag: Text, rhs: Symbols) -> Rules
+{
+    let ps = Rules_productions(g);
+    let index = Rules_index(g);
+    let slots = Rules_slots(g);
+    let existing = if Families_has(index, lhs)
+    {
+        Families_get(index, lhs)
+    }
+    else
+    {
+        Values_empty()
+    };
+    let ids = Values_push(existing, Productions_len(ps));
+    let production = Production(lhs, tag, rhs, slots);
+    Rules(
+        Productions_push(ps, production),
+        Families_put(index, lhs, ids),
+        slots + Symbols_len(rhs) + 1,
+        Rules_fresh(g)
+    )
+}
+
+fn grammar(start: Text) -> Rules
+    requires
+    {
+        start != ""
+    }
+{
+    let base = Rules(Productions_empty(), Families_empty(), 0, 0);
+    appendRule(base, "", "", Symbols_push(Symbols_empty(), Call(named(start))))
+}
+
+fn equalChar(a: Char, b: Char) -> Bool
+{
+    a == b
+}
+
+fn literalSymbols(s: Text, i: Int, rhs: Symbols) -> Symbols
+{
+    if i == text_len(s)
+    {
+        rhs
+    }
+    else
+    {
+        addChar(s, i, rhs, text_at(s, i))
+    }
+}
+
+fn addChar(s: Text, i: Int, rhs: Symbols, c: Char) -> Symbols
+{
+    let terminal = Scan(char_text(c), equalChar(c));
+    literalSymbols(s, i + 1, Symbols_push(rhs, terminal))
+}
+
+fn addBody(g: Rules, lhs: Text, tag: Text, body: Expr) -> Rules
+{
+    let out = lower(Built(g, Symbols_empty()), body);
+    appendRule(Built_rules(out), lhs, tag, Built_symbols(out))
+}
+
+fn rule(g: Rules, lhs: Text, tag: Text, body: Expr) -> Rules
+    requires
+    {
+        lhs != "" && tag != ""
+    }
+{
+    addBody(g, named(lhs), tag, body)
+}
+
+fn fresh(g: Rules) -> Rules
+{
+    with_Rules_fresh(g, Rules_fresh(g) + 1)
+}
+
+fn alternative(g: Rules, left: Expr, right: Expr, rhs: Symbols) -> Built
+{
+    let key = digits(Rules_fresh(g));
+    let first = addBody(fresh(g), key, "", left);
+    let second = addBody(first, key, "", right);
+    Built(second, Symbols_push(rhs, Call(key)))
+}
+// The generated star is deliberately left-recursive. A nullable operand
+// still terminates because chart identity excludes the derivation itself.
+fn repeated(g: Rules, body: Expr, rhs: Symbols) -> Built
+{
+    let key = digits(Rules_fresh(g));
+    let base = appendRule(fresh(g), key, "", Symbols_empty());
+    let step = lower(Built(base, Symbols_push(Symbols_empty(), Call(key))), body);
+    let done = appendRule(Built_rules(step), key, "", Built_symbols(step));
+    Built(done, Symbols_push(rhs, Call(key)))
+}
+
+fn lower(part: Built, expr: Expr) -> Built
+{
+    let g = Built_rules(part);
+    let rhs = Built_symbols(part);
+    cases(
+        expr,
+        Literal(s), Built(g, literalSymbols(s, 0, rhs)),
+        Reference(name), Built(g, Symbols_push(rhs, Call(named(name)))),
+        Character(description, test), Built(g, Symbols_push(rhs, Scan(description, test))),
+        Sequence(a, b), lower(lower(part, a), b),
+        Choice(a, b), alternative(g, a, b, rhs),
+        Repeat(body), repeated(g, body, rhs)
+    )
+}
+
+fn blank() -> Column
+{
+    Column(Items_empty(), Seen_empty(), Names_empty(), Families_empty())
+}
+
+fn at(chart: Chart) -> Int
+{
+    Columns_len(Chart_past(chart))
+}
+
+fn production(chart: Chart, item: Item) -> Production
+{
+    Productions_get(Rules_productions(Chart_rules(chart)), Item_production(item))
+}
+// Slot numbers are disjoint across productions. Each (slot, origin) enters
+// a column at most once, bounding even unproductive and mutually recursive rules.
+fn insert(g: Rules, col: Column, item: Item) -> Column
+{
+    let prod = Productions_get(Rules_productions(g), Item_production(item));
+    let key = Item_origin(item) * Rules_slots(g) + Production_slot(prod) + Item_dot(item);
+    let seen = Column_seen(col);
+    if Seen_has(seen, key)
+    {
+        col
+    }
+    else
+    {
+        Column(
+            Items_push(Column_items(col), item),
+            Seen_insert(seen, key),
+            Column_predicted(col),
+            Column_nullable(col)
+        )
+    }
+}
+
+fn put(chart: Chart, item: Item) -> Chart
+{
+    with_Chart_current(chart, insert(Chart_rules(chart), Chart_current(chart), item))
+}
+
+fn predict(chart: Chart, ids: Values, i: Int) -> Chart
+{
+    if i == Values_len(ids)
+    {
+        chart
+    }
+    else
+    {
+        predict(put(chart, Item(Values_get(ids, i), 0, at(chart), Values_empty())), ids, i + 1)
+    }
+}
+
+fn concatValues(left: Values, right: Values, i: Int) -> Values
+{
+    if i == Values_len(right)
+    {
+        left
+    }
+    else
+    {
+        concatValues(Values_push(left, Values_get(right, i)), right, i + 1)
+    }
+}
+
+fn advance(item: Item, added: Values) -> Item
+{
+    Item(
+        Item_production(item),
+        Item_dot(item) + 1,
+        Item_origin(item),
+        concatValues(Item_children(item), added, 0)
+    )
+}
+
+fn want(chart: Chart, description: Text) -> Chart
+{
+    let wanted = Chart_wanted(chart);
+    let prefix = if Names_len(wanted) == 0
+    {
+        ""
+    }
+    else
+    {
+        text_concat(Chart_message(chart), " or ")
+    };
+    if Names_has(wanted, description)
+    {
+        chart
+    }
+    else
+    {
+        with_Chart_message(
+            with_Chart_wanted(chart, Names_insert(wanted, description)),
+            text_concat(prefix, description)
+        )
+    }
+}
+
+fn forecast(chart: Chart, name: Text) -> Chart
+{
+    let index = Rules_index(Chart_rules(chart));
+    let col = Chart_current(chart);
+    let predicted = Names_insert(Column_predicted(col), name);
+    let ready = with_Chart_current(chart, with_Column_predicted(col, predicted));
+    if Families_has(index, name)
+    {
+        predict(ready, Families_get(index, name), 0)
+    }
+    else
+    {
+        want(ready, text_concat("undefined rule ", name))
+    }
+}
+// If this waiter arrived after a zero-width reduction, advance it immediately.
+fn awaitRule(chart: Chart, item: Item, name: Text) -> Chart
+{
+    let col = Chart_current(chart);
+    let nullable = Column_nullable(col);
+    let out = if Names_has(Column_predicted(col), name)
+    {
+        chart
+    }
+    else
+    {
+        forecast(chart, name)
+    };
+    if Families_has(nullable, name)
+    {
+        put(out, advance(item, Families_get(nullable, name)))
+    }
+    else
+    {
+        out
+    }
+}
+
+fn scan(chart: Chart, item: Item, description: Text, test: Predicate) -> Chart
+{
+    let s = Chart_source(chart);
+    let i = at(chart);
+    if i < text_len(s) && test(text_at(s, i))
+    {
+        with_Chart_next(
+            chart,
+            insert(Chart_rules(chart), Chart_next(chart), with_Item_dot(item, Item_dot(item) + 1))
+        )
+    }
+    else
+    {
+        want(chart, description)
+    }
+}
+
+fn waiting(chart: Chart, item: Item, lhs: Text) -> Bool
+{
+    let rhs = Production_rhs(production(chart, item));
+    let i = Item_dot(item);
+    i < Symbols_len(rhs) && cases(Symbols_get(rhs, i), Call(name), name == lhs, Scan(_, _), false)
+}
+
+fn notify(chart: Chart, items: Items, i: Int, lhs: Text, ids: Values) -> Chart
+{
+    if i == Items_len(items)
+    {
+        chart
+    }
+    else
+    {
+        notifyNext(chart, items, i, lhs, ids, Items_get(items, i))
+    }
+}
+
+fn notifyNext(chart: Chart, items: Items, i: Int, lhs: Text, ids: Values, item: Item) -> Chart
+{
+    let next = if waiting(chart, item, lhs)
+    {
+        put(chart, advance(item, ids))
+    }
+    else
+    {
+        chart
+    };
+    notify(next, items, i + 1, lhs, ids)
+}
+
+fn nullableResult(chart: Chart, lhs: Text, ids: Values) -> Chart
+{
+    let col = Chart_current(chart);
+    let done = Column_nullable(col);
+    if Families_has(done, lhs)
+    {
+        chart
+    }
+    else
+    {
+        with_Chart_current(chart, with_Column_nullable(col, Families_put(done, lhs, ids)))
+    }
+}
+
+fn reduce(chart: Chart, item: Item, prod: Production) -> Chart
+{
+    let start = Item_origin(item);
+    let here = at(chart);
+    let lhs = Production_lhs(prod);
+    let col = if start == here
+    {
+        Chart_current(chart)
+    }
+    else
+    {
+        Columns_get(Chart_past(chart), start)
+    };
+    let tag = Production_label(prod);
+    let kids = Item_children(item);
+    let nodes = Chart_nodes(chart);
+    let added = if tag == ""
+    {
+        kids
+    }
+    else
+    {
+        Values_push(Values_empty(), Nodes_len(nodes))
+    };
+    let built = if tag == ""
+    {
+        chart
+    }
+    else
+    {
+        with_Chart_nodes(chart, Nodes_push(nodes, Node(tag, start, here, kids)))
+    };
+    let ready = if start == here
+    {
+        nullableResult(built, lhs, added)
+    }
+    else
+    {
+        built
+    };
+    notify(ready, Column_items(col), 0, lhs, added)
+}
+
+fn complete(chart: Chart, item: Item, prod: Production) -> Chart
+{
+    if Item_production(item) == 0
+    {
+        if at(chart) == text_len(Chart_source(chart))
+        {
+            with_Chart_accepted(chart, Values_get(Item_children(item), 0))
+        }
+        else
+        {
+            want(chart, "end of input")
+        }
+    }
+    else
+    {
+        reduce(chart, item, prod)
+    }
+}
+
+fn step(chart: Chart, item: Item) -> Chart
+{
+    let prod = production(chart, item);
+    let rhs = Production_rhs(prod);
+    let i = Item_dot(item);
+    if i == Symbols_len(rhs)
+    {
+        complete(chart, item, prod)
+    }
+    else
+    {
+        cases(
+            Symbols_get(rhs, i),
+            Call(name), awaitRule(chart, item, name),
+            Scan(desc, test), scan(chart, item, desc, test)
+        )
+    }
+}
+
+fn saturate(chart: Chart, i: Int) -> Chart
+{
+    let agenda = Column_items(Chart_current(chart));
+    if i == Items_len(agenda)
+    {
+        chart
+    }
+    else
+    {
+        saturate(step(chart, Items_get(agenda, i)), i + 1)
+    }
+}
+
+fn finish(chart: Chart) -> Parse
+{
+    let succeeded = Chart_accepted(chart) >= 0;
+    let msg = if Chart_message(chart) == ""
+    {
+        "productive rule"
+    }
+    else
+    {
+        Chart_message(chart)
+    };
+    Parse(
+        Chart_source(chart),
+        Chart_nodes(chart),
+        Chart_accepted(chart),
+        at(chart),
+        if succeeded
+        {
+            ""
+        }
+        else
+        {
+            msg
+        }
+    )
+}
+
+fn readChart(chart: Chart) -> Parse
+{
+    let done = saturate(chart, 0);
+    let next = Chart_next(done);
+    let history = Columns_push(Chart_past(done), Chart_current(done));
+    if Items_len(Column_items(next)) == 0
+    {
+        finish(done)
+    }
+    else
+    {
+        readChart(
+            Chart(
+                Chart_rules(done),
+                Chart_source(done),
+                history,
+                next,
+                blank(),
+                Chart_nodes(done),
+                -1,
+                Names_empty(),
+                ""
+            )
+        )
+    }
+}
+
+fn parse(g: Rules, source: Text) -> Parse
+{
+    let first = insert(g, blank(), Item(0, 0, 0, Values_empty()));
+    readChart(
+        Chart(g, source, Columns_empty(), first, blank(), Nodes_empty(), -1, Names_empty(), "")
+    )
+}
+
+fn success(p: Parse) -> Bool
+{
+    Parse_root(p) >= 0
+}
+
+fn offset(p: Parse) -> Int
+{
+    Parse_offset(p)
+}
+
+fn expected(p: Parse) -> Text
+{
+    Parse_expected(p)
+}
+
+fn position(s: Text, end: Int, i: Int, row: Int, col: Int) -> Position
+{
+    if i == end
+    {
+        Position(row, col)
+    }
+    else
+    {
+        if char_code(text_at(s, i)) == 10
+        {
+            position(s, end, i + 1, row + 1, 1)
+        }
+        else
+        {
+            position(s, end, i + 1, row, col + 1)
+        }
+    }
+}
+
+fn line(p: Parse) -> Int
+{
+    Position_line(position(Parse_source(p), offset(p), 0, 1, 1))
+}
+
+fn column(p: Parse) -> Int
+{
+    Position_column(position(Parse_source(p), offset(p), 0, 1, 1))
+}
+
+fn root(p: Parse) -> Int
+    requires
+    {
+        success(p)
+    }
+{
+    Parse_root(p)
+}
+
+fn node(p: Parse, i: Int) -> Node
+{
+    Nodes_get(Parse_nodes(p), i)
+}
+
+fn label(p: Parse, i: Int) -> Text
+{
+    Node_label(node(p, i))
+}
+
+fn spelling(p: Parse, i: Int) -> Text
+{
+    let n = node(p, i);
+    text_slice(Parse_source(p), Node_start(n), Node_end(n))
+}
+
+fn count(p: Parse, i: Int) -> Int
+{
+    Values_len(Node_children(node(p, i)))
+}
+
+fn child(p: Parse, i: Int, j: Int) -> Int
+{
+    Values_get(Node_children(node(p, i)), j)
+}
+
+// Run typed actions only on the selected complete derivation. Rejected
+// alternatives and nullable cycles cannot trigger semantic work.
+fn foldChildren(p: Parse, i: Int, action: Action, j: Int, done: Values) -> Values
+{
+    if j == count(p, i)
+    {
+        done
+    }
+    else
+    {
+        foldChildren(p, i, action, j + 1, Values_push(done, foldAt(p, child(p, i, j), action)))
+    }
+}
+
+fn foldAt(p: Parse, i: Int, action: Action) -> Int
+{
+    action(p, i, foldChildren(p, i, action, 0, Values_empty()))
+}
+
+fn fold(p: Parse, action: Action) -> Int
+    requires
+    {
+        success(p)
+    }
+{
+    foldAt(p, root(p), action)
+}

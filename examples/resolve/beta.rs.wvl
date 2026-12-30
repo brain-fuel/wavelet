@@ -1,0 +1,9 @@
+module Beta
+
+export
+    step
+
+fn step(x: Int) -> Int
+{
+    x * 2
+}

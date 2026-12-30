@@ -1,0 +1,22 @@
+invariant : Nat -> Bool
+invariant value =
+  (even (value))
+
+Direct : Sender -> Nat -> Process
+Direct outbox n =
+  let sent = (send (outbox) (n)) in
+  (Direct (outbox) ((succ ((succ (n))))))
+
+Routed : Sender -> Nat -> Process
+Routed outbox n =
+  let wire = (channel ()) in
+  let writer = (spawn ((PublishNat (wire) (n)))) in
+  let payload = (receive (wire)) in
+  let sent = (send (outbox) (payload)) in
+  (Routed (outbox) ((succ ((succ (n))))))
+
+main : Process
+main =
+  let start = (base (0)) in
+  let live = (progress (ready_receiver) (weak_fairness)) in
+  (equivalent (Direct) (Routed))

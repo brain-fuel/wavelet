@@ -1,0 +1,253 @@
+module TypeState
+
+import Syntax (
+    Node,
+    Children
+)
+import TypeData (
+    Ty,
+    Args,
+    Names,
+    Globals,
+    Layouts,
+    Flags,
+    NameSet,
+    World,
+    Trace,
+    Context,
+    Value,
+    named,
+    linear_ty,
+    equal,
+    contains,
+    same_pool
+)
+
+export
+    start,
+    bad,
+    fail_at,
+    problem,
+    need,
+    record,
+    define,
+    lookup,
+    allow,
+    capture,
+    contract,
+    resume,
+    unchanged,
+    invalid,
+    operand
+
+fn start(world: World, effects: Names) -> Context
+{
+    let trace = Trace(Names_empty(), Names_empty(), Flags_empty(), Names_empty(), Args_empty());
+    Context(world, Globals_empty(), NameSet_empty(), effects, trace, "", 0, 0)
+}
+
+fn bad(c: Context) -> Bool
+{
+    Context_error(c) != ""
+}
+
+fn fail_at(c: Context, n: Node, error: Text) -> Context
+{
+    if bad(c)
+    {
+        c
+    }
+    else
+    {
+        with_Context_error(
+            with_Context_line(with_Context_column(c, Node_column(n)), Node_line(n)),
+            error
+        )
+    }
+}
+
+fn invalid(c: Context) -> Value
+{
+    Value(c, named(""))
+}
+
+fn problem(c: Context, n: Node, error: Text) -> Value
+{
+    invalid(fail_at(c, n, error))
+}
+
+fn need(v: Value, n: Node, t: Ty) -> Context
+{
+    let c = Value_state(v);
+    let message = if Ty_kind(t) == "name"
+    {
+        text_concat("expected ", Ty_name(t))
+    }
+    else
+    {
+        "expected"
+    };
+    if equal(Value_ty(v), t)
+    {
+        c
+    }
+    else
+    {
+        fail_at(c, n, message)
+    }
+}
+
+fn record(v: Value) -> Value
+{
+    let c = Value_state(v);
+    let tr = Context_trace(c);
+    if bad(c)
+    {
+        v
+    }
+    else
+    {
+        Value(
+            with_Context_trace(c, with_Trace_types(tr, Args_push(Trace_types(tr), Value_ty(v)))),
+            Value_ty(v)
+        )
+    }
+}
+
+// Binding a linear local introduces one right to consume it on each path.
+fn define(c: Context, n: Node, k: Text, t: Ty) -> Context
+{
+    let locals = Context_locals(c);
+    let bound = with_Context_locals(c, Globals_put(locals, k, t));
+    if Globals_has(locals, k)
+    {
+        fail_at(c, n, "duplicate")
+    }
+    else
+    {
+        if linear_ty(t)
+        {
+            with_Context_remaining(bound, NameSet_insert(Context_remaining(c), k))
+        }
+        else
+        {
+            bound
+        }
+    }
+}
+
+fn take(c: Context, n: Node, t: Ty) -> Value
+{
+    let k = Node_value(n);
+    let tr = Context_trace(c);
+    let pool = Context_remaining(c);
+    let next = with_Context_trace(c, with_Trace_consumed(tr, Names_push(Trace_consumed(tr), k)));
+    if !linear_ty(t)
+    {
+        Value(c, t)
+    }
+    else
+    {
+        if NameSet_has(pool, k)
+        {
+            Value(with_Context_remaining(next, NameSet_remove(pool, k)), t)
+        }
+        else
+        {
+            problem(c, n, "duplicate linear use")
+        }
+    }
+}
+
+fn lookup(c: Context, n: Node) -> Value
+{
+    let k = Node_value(n);
+    let locals = Context_locals(c);
+    let globals = World_globals(Context_world(c));
+    if Globals_has(locals, k)
+    {
+        take(c, n, Globals_get(locals, k))
+    }
+    else
+    {
+        if Globals_has(globals, k)
+        {
+            Value(c, Globals_get(globals, k))
+        }
+        else
+        {
+            problem(c, n, "unknown or private symbol")
+        }
+    }
+}
+
+fn require_effect(c: Context, n: Node, e: Text) -> Context
+{
+    let tr = Context_trace(c);
+    let used = Trace_effects(tr);
+    if !contains(Context_allowed(c), e, 0)
+    {
+        fail_at(c, n, "undeclared effects")
+    }
+    else
+    {
+        if contains(used, e, 0)
+        {
+            c
+        }
+        else
+        {
+            with_Context_trace(c, with_Trace_effects(tr, Names_push(used, e)))
+        }
+    }
+}
+
+fn allow(c: Context, n: Node, effects: Names, i: Int) -> Context
+{
+    if i == Names_len(effects) || bad(c)
+    {
+        c
+    }
+    else
+    {
+        allow(require_effect(c, n, Names_get(effects, i)), n, effects, i + 1)
+    }
+}
+
+fn capture(c: Context, once: Bool) -> Context
+{
+    let tr = Context_trace(c);
+    with_Context_trace(c, with_Trace_captures(tr, Flags_push(Trace_captures(tr), once)))
+}
+
+fn contract(c: Context, phase: Text) -> Context
+{
+    let tr = Context_trace(c);
+    with_Context_trace(c, with_Trace_contracts(tr, Names_push(Trace_contracts(tr), phase)))
+}
+// Branches begin from the same lexical environment and linear inputs.
+// Keep all the events emitted by the preceding branch for differential checks.
+fn resume(c: Context, initial: Context) -> Context
+{
+    with_Context_remaining(
+        with_Context_locals(c, Context_locals(initial)),
+        Context_remaining(initial)
+    )
+}
+
+fn unchanged(c: Context, n: Node, pool: NameSet, message: Text) -> Context
+{
+    if same_pool(Context_remaining(c), pool)
+    {
+        c
+    }
+    else
+    {
+        fail_at(c, n, message)
+    }
+}
+
+fn operand(n: Node, index: Int) -> Node
+{
+    Children_get(Node_children(n), index)
+}

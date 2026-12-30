@@ -1,0 +1,18 @@
+module SourceApp
+grants
+
+import Parser (
+    parse_source,
+    Report
+)
+
+export
+    main
+
+fn main() -> Report needs { Streams }
+{
+    let input = reader("source");
+    let data = read_all_bytes(input);
+    let closed = close_reader(input);
+    parse_source(data)
+}

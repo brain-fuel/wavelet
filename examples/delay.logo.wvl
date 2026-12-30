@@ -1,0 +1,15 @@
+to delay :now_s :due -> Int
+  requires :now_s >= 0
+  requires :due >= 0
+  ensures :result >= 0
+  ensures :result <= :due
+  make "remaining difference :due :now_s
+  output ifelse greaterp :remaining 0 [:remaining] [0]
+end
+
+to main :due -> Unit needs Clock, Console
+  requires :due >= 0
+  make "t now
+  make "safe ifelse :t >= 0 [:t] [0]
+  output print delay :safe :due
+end

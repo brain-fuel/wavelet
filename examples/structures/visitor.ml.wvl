@@ -1,0 +1,27 @@
+module compiler.visitor
+
+import compiler.syntax (
+    Token
+)
+
+export
+    Visitor,
+    make_visitor
+
+type Visitor = fn(Token) -> Int
+
+number : Int -> Int
+number x = x
+
+spelling : Text -> Int
+spelling text = text_len text
+
+eof : Int
+eof = 0
+
+visit : Int -> Token -> Int
+visit base token =
+  base + match_Token token number spelling eof
+
+make_visitor : Int -> Visitor
+make_visitor base = visit base

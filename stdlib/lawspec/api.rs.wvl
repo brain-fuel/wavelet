@@ -1,0 +1,298 @@
+module LawSpec
+
+import LawReader (
+    Spec,
+    readSpec
+)
+import LawFormat (
+    render
+)
+
+export
+    Sort,
+    Formula,
+    Property,
+    Draft,
+    unit,
+    define,
+    law,
+    example,
+    finish,
+    source,
+    check
+
+// ref:DEC-wavelet-lawspec
+// Draft construction uses a closed vocabulary. Parse the entire finished
+// unit to check function order, signatures, law arguments and examples.
+enum Sort
+{
+    Signed32,
+    Flag
+}
+
+enum Formula
+{
+    Input,
+    Literal(n: Int),
+    Bit(b: Bool),
+    Negate(a: Formula),
+    Apply(name: Text, a: Formula),
+    Plus(a: Formula, b: Formula),
+    Minus(a: Formula, b: Formula),
+    Times(a: Formula, b: Formula),
+    Less(a: Formula, b: Formula),
+    Equal(a: Formula, b: Formula),
+    Choose(test: Formula, yes: Formula, no: Formula),
+    LessEqual(a: Formula, b: Formula),
+    Greater(a: Formula, b: Formula),
+    GreaterEqual(a: Formula, b: Formula),
+    Both(a: Formula, b: Formula),
+    Either(a: Formula, b: Formula)
+}
+
+enum Property
+{
+    Stable,
+    Twice,
+    Recover(inverse: Text),
+    Equivalent(other: Text),
+    Satisfies,
+    RoundTrip(decoder: Text),
+    RecoverWhen(predicate: Text, inverse: Text)
+}
+
+struct Draft
+{
+    body: Text,
+    current: Text,
+    failed: Bool
+}
+
+fn cat(a: Text, b: Text) -> Text
+{
+    text_concat(a, b)
+}
+
+fn join(a: Text, b: Text, c: Text) -> Text
+{
+    cat(a, cat(b, c))
+}
+
+fn space(a: Text, b: Text) -> Text
+{
+    join(a, " ", b)
+}
+
+// Identifiers match the reader's ASCII grammar. Only a unit permits dots.
+fn ident(s: Text, i: Int, start: Bool, path: Bool) -> Bool
+{
+    if i >= text_len(s)
+    {
+        !start
+    }
+    else
+    {
+        rest(s, i, start, path, char_code(text_at(s, i)))
+    }
+}
+
+fn rest(s: Text, i: Int, start: Bool, path: Bool, c: Int) -> Bool
+{
+    let letter = c == 95 || (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
+    let digit = !start && c >= 48 && c <= 57;
+    let dot = !start && path && c == 46;
+    (letter || digit || dot) && ident(s, i + 1, dot, path)
+}
+
+fn name(s: Text) -> Text
+{
+    if text_len(s) <= 64 && ident(s, 0, true, false)
+    {
+        s
+    }
+    else
+    {
+        "!"
+    }
+}
+
+fn title(s: Text, i: Int) -> Bool
+{
+    if i == text_len(s)
+    {
+        i > 0
+    }
+    else
+    {
+        safe(char_code(text_at(s, i))) && title(s, i + 1)
+    }
+}
+
+fn safe(c: Int) -> Bool
+{
+    c >= 32 && c != 124 && c != 127 && c != 8232 && c != 8233
+}
+
+fn validTitle(s: Text) -> Bool
+{
+    text_len(s) <= 1024 && title(s, 0)
+}
+
+fn decimal(n: Int) -> Text
+{
+    let d = char_text(char_of(48 + n % 10));
+    if n < 10
+    {
+        d
+    }
+    else
+    {
+        cat(decimal(n / 10), d)
+    }
+}
+
+fn literal(n: Int) -> Text
+{
+    if n < -2147483648 || n > 2147483647
+    {
+        "!"
+    }
+    else
+    {
+        if n < 0
+        {
+            cat("-", decimal(-n))
+        }
+        else
+        {
+            decimal(n)
+        }
+    }
+}
+
+fn paren(v: Text) -> Text
+{
+    join("(", v, ")")
+}
+
+fn binary(a: Formula, op: Text, b: Formula) -> Text
+{
+    paren(join(expr(a), join(" ", op, " "), expr(b)))
+}
+
+fn expr(e: Formula) -> Text
+{
+    cases(
+        e,
+        Input(), "x",
+        Literal(n), literal(n),
+        Bit(b), if b
+        {
+            "true"
+        }
+        else
+        {
+            "false"
+        },
+        Negate(a), cat("not ", paren(expr(a))),
+        Apply(f, v), space(name(f), paren(expr(v))),
+        Plus(a, b), binary(a, "+", b),
+        Minus(a, b), binary(a, "-", b),
+        Times(a, b), binary(a, "*", b),
+        Less(a, b), binary(a, "<", b),
+        LessEqual(a, b), binary(a, "<=", b),
+        Greater(a, b), binary(a, ">", b),
+        GreaterEqual(a, b), binary(a, ">=", b),
+        Equal(a, b), binary(a, "=", b),
+        Both(a, b), binary(a, "&&", b),
+        Either(a, b), binary(a, "||", b),
+        Choose(c, y, n), paren(
+            join(join("if ", expr(c), " then "), expr(y), join(" else ", expr(n), " end if"))
+        )
+    )
+}
+
+fn sort(s: Sort) -> Text
+{
+    cases(s, Signed32(), "Int32", Flag(), "Bool")
+}
+
+fn unit(s: Text) -> Draft
+{
+    let valid = text_len(s) <= 256 && ident(s, 0, true, true);
+    Draft(join("unit ", s, "\n"), "", !valid)
+}
+
+fn define(d: Draft, f: Text, a: Sort, b: Sort, v: Formula) -> Draft
+{
+    let sig = join(join("function ", name(f), " (x :: "), sort(a), join(") -> ", sort(b), " is "));
+    let body = join(Draft_body(d), sig, cat(expr(v), " end function\n"));
+    Draft(body, "", Draft_failed(d) || Draft_current(d) != "")
+}
+
+fn close(d: Draft) -> Text
+{
+    if Draft_current(d) == ""
+    {
+        Draft_body(d)
+    }
+    else
+    {
+        cat(Draft_body(d), "end law\n")
+    }
+}
+
+// The caller always passes the forward function last to law(). In the
+// prelude, left inverse takes its inverse first and round trip takes it last.
+fn application(p: Property, f: Text) -> Text
+{
+    cases(
+        p,
+        Stable(), cat("idempotent| ", f),
+        Twice(), cat("involution| ", f),
+        Recover(g), cat("left inverse| ", space(name(g), f)),
+        Equivalent(g), cat("equivalent| ", space(f, name(g))),
+        Satisfies(), cat("satisfies| ", f),
+        RoundTrip(g), cat("round trip identity is preserved| ", space(f, name(g))),
+        RecoverWhen(test, g), cat("left inverse when| ", space(name(test), space(name(g), f)))
+    )
+}
+
+fn
+
+law(d: Draft, label: Text, p: Property, f: Text) -> Draft
+{
+    let header = join("law \"|", label, "| is\n  definition: apply law \"|");
+    let decl = join(header, application(p, name(f)), " end definition\n");
+    Draft(cat(close(d), decl), name(f), Draft_failed(d) || !validTitle(label))
+}
+
+fn example(d: Draft, label: Text, input: Formula, expected: Formula) -> Draft
+{
+    let left = join(join("  example \"|", label, "|: x = "), expr(input), " expect ");
+    let right = join(Draft_current(d), " x = ", cat(expr(expected), " end example\n"));
+    let bad = Draft_failed(d) || Draft_current(d) == "" || !validTitle(label);
+    Draft(join(Draft_body(d), left, right), Draft_current(d), bad)
+}
+
+fn finish(d: Draft) -> Text
+{
+    if Draft_failed(d)
+    {
+        ""
+    }
+    else
+    {
+        cat(close(d), "end unit\n")
+    }
+}
+
+fn check(d: Draft) -> Spec
+{
+    readSpec(finish(d))
+}
+
+fn source(d: Draft) -> Text
+{
+    render(check(d))
+}

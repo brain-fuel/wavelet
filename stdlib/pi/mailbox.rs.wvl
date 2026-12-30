@@ -1,0 +1,47 @@
+// A bounded FIFO owns its depth. A full send and an empty receive block.
+fn pi_can_put(depth: Int, capacity: Int) -> Bool
+    requires
+    {
+        0 <= depth && depth <= capacity
+    }
+    ensures
+    {
+        result == (depth < capacity)
+    }
+{
+    depth < capacity
+}
+
+fn pi_put(depth: Int, capacity: Int) -> Int
+    requires
+    {
+        0 <= depth && depth < capacity
+    }
+    ensures
+    {
+        result == depth + 1
+    }
+    ensures
+    {
+        1 <= result && result <= capacity
+    }
+{
+    depth + 1
+}
+
+fn pi_take(depth: Int, capacity: Int) -> Int
+    requires
+    {
+        0 < depth && depth <= capacity
+    }
+    ensures
+    {
+        result == depth - 1
+    }
+    ensures
+    {
+        0 <= result && result < capacity
+    }
+{
+    depth - 1
+}

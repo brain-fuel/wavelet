@@ -1,0 +1,347 @@
+module ByteView
+
+export
+    View,
+    Word,
+    Wide,
+    Cursor,
+    view,
+    window,
+    available,
+    valid,
+    octet,
+    u16le,
+    i16le,
+    u32le,
+    i32le,
+    i64le,
+    u64le,
+    cursor,
+    ascii,
+    scalar,
+    width,
+    advance
+
+// Windows retain the backing byte string. Offsets are relative to the
+// window, with the end excluded. A negative length denotes an invalid view.
+struct View
+{
+    bytes: Bytes,
+    start: Int,
+    length: Int
+}
+
+struct Word
+{
+    value: Int,
+    error: Text
+}
+
+struct Wide
+{
+    low: Int,
+    high: Int,
+    error: Text
+}
+
+struct Cursor
+{
+    view: View,
+    offset: Int,
+    row: Int,
+    column: Int
+}
+
+fn view(b: Bytes) -> View
+{
+    View(b, 0, byte_len(b))
+}
+
+fn valid(v: View) -> Bool
+{
+    let n = byte_len(View_bytes(v));
+    View_start(v) >= 0 && View_start(v) <= n && View_length(v) >= 0
+        && View_length(v) <= n - View_start(v)
+}
+
+fn available(v: View, pos: Int, size: Int) -> Bool
+{
+    valid(v) && pos >= 0 && size >= 0 && size <= View_length(v) && pos <= View_length(v) - size
+}
+
+fn window(v: View, pos: Int, size: Int) -> View
+{
+    if available(v, pos, size)
+    {
+        View(View_bytes(v), View_start(v) + pos, size)
+    }
+    else
+    {
+        View(View_bytes(v), 0, -1)
+    }
+}
+
+fn octet(v: View, i: Int) -> Int
+{
+    if available(v, i, 1)
+    {
+        byte_at(View_bytes(v), View_start(v) + i)
+    }
+    else
+    {
+        -1
+    }
+}
+
+// Fold from the sign byte down so the most negative 64-bit value never
+// overflows a positive Int. Unsigned 64-bit words retain both 32-bit halves.
+fn fold(v: View, i: Int, n: Int, acc: Int) -> Int
+{
+    if n == 0
+    {
+        acc
+    }
+    else
+    {
+        fold(v, i, n - 1, acc * 256 + octet(v, i + n - 1))
+    }
+}
+
+fn word(v: View, i: Int, n: Int, signed: Bool) -> Word
+{
+    if !available(v, i, n)
+    {
+        Word(0, "read outside byte view")
+    }
+    else
+    {
+        Word(
+            fold(
+                v,
+                i,
+                n,
+                if signed && octet(v, i + n - 1) >= 128
+                {
+                    -1
+                }
+                else
+                {
+                    0
+                }
+            ),
+            ""
+        )
+    }
+}
+
+fn u16le(v: View, i: Int) -> Word
+{
+    word(v, i, 2, false)
+}
+
+fn i16le(v: View, i: Int) -> Word
+{
+    word(v, i, 2, true)
+}
+
+fn u32le(v: View, i: Int) -> Word
+{
+    word(v, i, 4, false)
+}
+
+fn i32le(v: View, i: Int) -> Word
+{
+    word(v, i, 4, true)
+}
+
+fn i64le(v: View, i: Int) -> Word
+{
+    word(v, i, 8, true)
+}
+
+fn u64le(v: View, i: Int) -> Wide
+{
+    if !available(v, i, 8)
+    {
+        Wide(0, 0, "read outside byte view")
+    }
+    else
+    {
+        Wide(fold(v, i, 4, 0), fold(v, i + 4, 4, 0), "")
+    }
+}
+
+fn cursor(v: View) -> Cursor
+{
+    Cursor(v, 0, 1, 1)
+}
+
+fn ascii(c: Cursor) -> Int
+{
+    let b = octet(Cursor_view(c), Cursor_offset(c));
+    if b < 128
+    {
+        b
+    }
+    else
+    {
+        -2
+    }
+}
+
+fn continuation(b: Int) -> Bool
+{
+    b >= 128 && b < 192
+}
+
+fn multi(v: View, i: Int, a: Int, b: Int) -> Int
+{
+    if a < 194 || a > 244 || !continuation(b)
+    {
+        0
+    }
+    else
+    {
+        if a < 224
+        {
+            2
+        }
+        else
+        {
+            if (a == 224 && b < 160) || (a == 237 && b >= 160) || !continuation(octet(v, i + 2))
+            {
+                0
+            }
+            else
+            {
+                if a < 240
+                {
+                    3
+                }
+                else
+                {
+                    if (a == 240 && b < 144) || (a == 244 && b >= 144)
+                        || !continuation(octet(v, i + 3))
+                    {
+                        0
+                    }
+                    else
+                    {
+                        4
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn width(c: Cursor) -> Int
+{
+    let v = Cursor_view(c);
+    let i = Cursor_offset(c);
+    let b = octet(v, i);
+    if b < 0
+    {
+        0
+    }
+    else
+    {
+        if b < 128
+        {
+            1
+        }
+        else
+        {
+            multi(v, i, b, octet(v, i + 1))
+        }
+    }
+}
+
+fn expand(v: View, i: Int, n: Int, acc: Int) -> Int
+{
+    if n == 0
+    {
+        acc
+    }
+    else
+    {
+        expand(v, i + 1, n - 1, acc * 64 + octet(v, i) - 128)
+    }
+}
+// -1 marks the end. -2 reports malformed UTF-8 or an invalid cursor.
+fn scalar(c: Cursor) -> Int
+{
+    let n = width(c);
+    let v = Cursor_view(c);
+    let i = Cursor_offset(c);
+    let mask = if n == 2
+    {
+        32
+    }
+    else
+    {
+        if n == 3
+        {
+            16
+        }
+        else
+        {
+            8
+        }
+    };
+    if n == 0
+    {
+        if valid(v) && i == View_length(v)
+        {
+            -1
+        }
+        else
+        {
+            -2
+        }
+    }
+    else
+    {
+        if n == 1
+        {
+            octet(v, i)
+        }
+        else
+        {
+            expand(v, i + 1, n - 1, octet(v, i) % mask)
+        }
+    }
+}
+
+fn advance(c: Cursor) -> Cursor
+{
+    let n = width(c);
+    let v = Cursor_view(c);
+    let i = Cursor_offset(c);
+    let b = octet(v, i);
+    let newline = b == 13 || (b == 10 && octet(v, i - 1) != 13);
+    let row = Cursor_row(c) + if newline
+    {
+        1
+    }
+    else
+    {
+        0
+    };
+    let col = if b == 13 || b == 10
+    {
+        1
+    }
+    else
+    {
+        Cursor_column(c) + 1
+    };
+    if n == 0
+    {
+        c
+    }
+    else
+    {
+        Cursor(v, i + n, row, col)
+    }
+}

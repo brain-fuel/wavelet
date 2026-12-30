@@ -1,0 +1,247 @@
+// Checked and wrapping operators share exact arithmetic on unbounded limbs.
+fn checked(x: Int) -> Int
+{
+    if is_none(x) || in_range(x, bounds("Int32"))
+    {
+        write(allocate("Checked32"), "payload", x)
+    }
+    else
+    {
+        fail("invalid Checked32 payload")
+    }
+}
+
+fn checked_string(box: Int) -> Int
+{
+    let x = field(box, "payload");
+    if is_none(x)
+    {
+        "Error Overflow"
+    }
+    else
+    {
+        join_text("Ok ", render(x))
+    }
+}
+
+fn add(a: Int, b: Int) -> Int
+{
+    let output = fixed("Int32", "addChecked", a, b);
+    checked(
+        if equal(index(output, 0), "Ok")
+        {
+            index(output, 1)
+        }
+        else
+        {
+            none()
+        }
+    )
+}
+
+fn in_range(x: Int, limits: Int) -> Bool
+{
+    is_int(x) && less(x, index(limits, 0)) == false && less(index(limits, 1), x) == false
+}
+
+fn fixed(name: Int, op: Int, a: Int, b: Int) -> Int
+{
+    let limits = bounds(name);
+    if is_none(limits)
+    {
+        fail("unknown fixed integer type")
+    }
+    else
+    {
+        if in_range(a, limits) && in_range(b, limits)
+        {
+            compute(op, a, b, index(limits, 0), index(limits, 1))
+        }
+        else
+        {
+            fail(join_text(join_text(op, " requires "), join_text(name, " inputs")))
+        }
+    }
+}
+
+fn compute(op: Int, a: Int, b: Int, lo: Int, hi: Int) -> Int
+{
+    if equal(op, "compare")
+    {
+        two(
+            if less(a, b)
+            {
+                "Less"
+            }
+            else
+            {
+                if equal(a, b)
+                {
+                    "Equal"
+                }
+                else
+                {
+                    "Greater"
+                }
+            },
+            none()
+        )
+    }
+    else
+    {
+        if equal(op, "divChecked") || equal(op, "remChecked")
+        {
+            quotient(op, a, b, lo)
+        }
+        else
+        {
+            classify(op, arithmetic(op, a, b), lo, hi)
+        }
+    }
+}
+
+fn quotient(op: Int, a: Int, b: Int, lo: Int) -> Int
+{
+    if equal(b, integer(0))
+    {
+        two("Error", "DivisionByZero")
+    }
+    else
+    {
+        if less(lo, integer(0)) && equal(a, lo) && equal(b, integer(-1))
+        {
+            two("Error", "Overflow")
+        }
+        else
+        {
+            truncate(op, a, b, divide(magnitude(a), magnitude(b)))
+        }
+    }
+}
+
+fn truncate(op: Int, a: Int, b: Int, q: Int) -> Int
+{
+    let t = if less(a, integer(0)) != less(b, integer(0))
+    {
+        minus(integer(0), q)
+    }
+    else
+    {
+        q
+    };
+    two(
+        "Ok",
+        if equal(op, "divChecked")
+        {
+            t
+        }
+        else
+        {
+            minus(a, times(b, t))
+        }
+    )
+}
+
+fn arithmetic(op: Int, a: Int, b: Int) -> Int
+{
+    if equal(op, "addChecked") || equal(op, "addWrapping")
+    {
+        plus(a, b)
+    }
+    else
+    {
+        if equal(op, "subChecked") || equal(op, "subWrapping")
+        {
+            minus(a, b)
+        }
+        else
+        {
+            if equal(op, "mulChecked") || equal(op, "mulWrapping")
+            {
+                times(a, b)
+            }
+            else
+            {
+                fail("unknown fixed integer operation")
+            }
+        }
+    }
+}
+
+fn classify(op: Int, x: Int, lo: Int, hi: Int) -> Int
+{
+    let span = plus(minus(hi, lo), integer(1));
+    if suffix(op, "Wrapping")
+    {
+        two(none(), plus(lo, remainder(minus(x, lo), span)))
+    }
+    else
+    {
+        if less(x, lo) || less(hi, x)
+        {
+            two("Error", "Overflow")
+        }
+        else
+        {
+            two("Ok", x)
+        }
+    }
+}
+
+fn display(x: Int) -> Int
+{
+    if equal(type_name(x), "bool")
+    {
+        if truth(x)
+        {
+            "true"
+        }
+        else
+        {
+            "false"
+        }
+    }
+    else
+    {
+        if equal(type_name(x), "Checked32")
+        {
+            checked_string(x)
+        }
+        else
+        {
+            render(x)
+        }
+    }
+}
+
+fn parse_argument(name: Int, t: Int, text: Int) -> Int
+{
+    let message = join_text(join_text("expected ", t), join_text(" argument ", name));
+    if equal(t, "Bool") && (equal(text, "true") || equal(text, "false"))
+    {
+        boolean(equal(text, "true"))
+    }
+    else
+    {
+        if equal(t, "Int")
+        {
+            parse_int(decimal(text), message)
+        }
+        else
+        {
+            fail(message)
+        }
+    }
+}
+
+fn parse_int(n: Int, message: Int) -> Int
+{
+    if in_range(n, bounds("Int64"))
+    {
+        n
+    }
+    else
+    {
+        fail(message)
+    }
+}

@@ -1,0 +1,13 @@
+turtle 1
+color violet
+repeat 6 [
+  forward 75
+  right 60
+]
+
+turtle 2
+color teal
+repeat 6 [
+  forward 75
+  left 60
+]

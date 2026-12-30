@@ -1,0 +1,61 @@
+module seed.collections
+
+export
+    Names,
+    Frequencies,
+    Index,
+    empty_index,
+    record_name,
+    repeated
+
+type Names = Vec<Text>
+type Frequencies = Map<Text,
+    Int>
+
+struct Index
+{
+    names: Names,
+    hits: Frequencies
+}
+
+fn empty_index() -> Index
+{
+    Index(Names_empty(), Frequencies_empty())
+}
+
+fn record_name(ix: Index, name: Text) -> Index
+{
+    let items = Index_names(ix);
+    let counts = Index_hits(ix);
+    let hit = Frequencies_has(counts, name);
+    let old = if hit
+    {
+        Frequencies_get(counts, name)
+    }
+    else
+    {
+        0
+    };
+    let names = if hit
+    {
+        items
+    }
+    else
+    {
+        Names_push(items, name)
+    };
+    Index(names, Frequencies_put(counts, name, old + 1))
+}
+
+fn repeated(ix: Index) -> Int
+{
+    let names = Index_names(ix);
+    if Names_len(names) == 0
+    {
+        0
+    }
+    else
+    {
+        Frequencies_get(Index_hits(ix), Names_get(names, 0))
+    }
+}

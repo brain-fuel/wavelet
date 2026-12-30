@@ -1,0 +1,27 @@
+def pick[T](choice: Option[T], fallback: T) -> T do
+  case choice do
+    Some(item) -> item
+    None -> fallback
+  end
+end
+
+def add_two(a: Int, b: Int) -> Int do
+  requires a >= 0
+  ensures result >= b
+  a + b
+end
+
+def main(x: Int) -> Int do
+  inc = add_two(2)
+  pick[Int](Some[Int](x), 0) |> inc()
+end
+
+flow roundtrip(s: Stack[n] / Stack[n]) do
+  push(s, 10)
+  pop(s)
+end
+
+law double_flip(x: Bool) do
+  !!x == x
+  by cases x
+end

@@ -1,0 +1,350 @@
+module ViewUnit
+
+import TokenTree (
+    Tree
+)
+import Stream (
+    Pos,
+    Read,
+    Arities,
+    here,
+    peek,
+    next,
+    expect,
+    name,
+    fail,
+    stuck,
+    kind,
+    eof,
+    row,
+    column,
+    node,
+    rest,
+    tree,
+    leaf,
+    style,
+    rich,
+    range,
+    soft,
+    stem,
+    first,
+    start
+)
+import Syntax (
+    Node,
+    Children,
+    attach,
+    one,
+    empty
+)
+import ViewExpr (
+    expression
+)
+import ViewDecl (
+    infix_decl
+)
+import ViewExtra (
+    extra
+)
+import Logo (
+    logo_decl,
+    logo_expr,
+    signature
+)
+import Lisp (
+    lisp_decl,
+    lisp_expr
+)
+
+export
+    begin,
+    prepare,
+    finish,
+    signatures,
+    UnitFile,
+    Output
+
+struct UnitFile
+{
+    pending: Pos,
+    decls: Children
+}
+
+struct Output
+{
+    root: Children,
+    message: Text,
+    found: Text,
+    line: Int,
+    column: Int
+}
+
+fn begin(extended: Bool) -> Arities
+{
+    let base = Arities_put(
+        Arities_put(Arities_put(Arities_empty(), "now", 0), "print", 1),
+        "add_checked",
+        2
+    );
+    if extended
+    {
+        Arities_put(Arities_put(base, "Some", 1), "None", 0)
+    }
+    else
+    {
+        base
+    }
+}
+
+fn count(children: Children, i: Int, n: Int) -> Int
+{
+    if i == Children_len(children)
+    {
+        n
+    }
+    else
+    {
+        count(
+            children,
+            i + 1,
+            n + (
+                if Node_tag(Children_get(children, i)) == "field"
+                {
+                    1
+                }
+                else
+                {
+                    0
+                }
+            )
+        )
+    }
+}
+
+fn remember(c: Pos, n: Node) -> Pos
+{
+    let key = if rich(c)
+    {
+        stem(Node_value(n))
+    }
+    else
+    {
+        Node_value(n)
+    };
+    let amount = count(Node_children(n), 0, 0);
+    if Node_tag(n) == "fn"
+    {
+        with_Pos_names(c, Arities_put(Pos_names(c), key, amount))
+    }
+    else
+    {
+        c
+    }
+}
+
+fn signatures(file: UnitFile) -> Arities
+{
+    Pos_names(UnitFile_pending(file))
+}
+
+fn identify(c: Pos) -> UnitFile
+{
+    if eof(c) || stuck(c)
+    {
+        UnitFile(c, empty())
+    }
+    else
+    {
+        if start(c) && peek(c, "to")
+        {
+            include_logo(signature(c))
+        }
+        else
+        {
+            identify(next(c))
+        }
+    }
+}
+
+fn include_logo(p: Read) -> UnitFile
+{
+    identify(remember(rest(p), node(p)))
+}
+
+fn declaration(c: Pos) -> Read
+{
+    let key = if style(c) == 6 && peek(c, "(")
+    {
+        next(c)
+    }
+    else
+    {
+        c
+    };
+    if rich(c) && (peek(key, "law") || peek(key, "flow"))
+    {
+        extra(key)
+    }
+    else
+    {
+        if style(c) == 4
+        {
+            logo_decl(c)
+        }
+        else
+        {
+            if style(c) == 6
+            {
+                lisp_decl(c)
+            }
+            else
+            {
+                range(c, infix_decl(c))
+            }
+        }
+    }
+}
+
+fn decls(c: Pos, result: Children) -> UnitFile
+{
+    if eof(c) || stuck(c)
+    {
+        UnitFile(c, result)
+    }
+    else
+    {
+        include(declaration(c), result)
+    }
+}
+
+fn include(p: Read, result: Children) -> UnitFile
+{
+    decls(remember(rest(p), node(p)), Children_push(result, node(p)))
+}
+
+fn is_script(c: Pos) -> Bool
+{
+    if eof(c) || rich(c) || stuck(c)
+    {
+        false
+    }
+    else
+    {
+        if style(c) == 6
+        {
+            !peek(c, "(") || !peek(next(c), "defn")
+        }
+        else
+        {
+            if style(c) == 3
+            {
+                kind(c) != 1 || !peek(next(c), ":")
+            }
+            else
+            {
+                !peek(
+                    c,
+                    if style(c) == 1
+                    {
+                        "fn"
+                    }
+                    else
+                    {
+                        if style(c) == 4
+                        {
+                            "to"
+                        }
+                        else
+                        {
+                            "def"
+                        }
+                    }
+                )
+            }
+        }
+    }
+}
+
+fn script(c: Pos) -> UnitFile
+{
+    let p = if style(c) == 4
+    {
+        logo_expr(c)
+    }
+    else
+    {
+        if style(c) == 6
+        {
+            lisp_expr(c)
+        }
+        else
+        {
+            expression(c)
+        }
+    };
+    let end = soft(
+        rest(p),
+        if style(c) == 1
+        {
+            ";"
+        }
+        else
+        {
+            "<newline>"
+        }
+    );
+    let done = if eof(end)
+    {
+        end
+    }
+    else
+    {
+        fail(end, "!a script contains a single entry expression")
+    };
+    UnitFile(done, one(tree(c, "script", "main", one(node(p)))))
+}
+
+fn parse(c: Pos) -> UnitFile
+{
+    if is_script(c)
+    {
+        script(c)
+    }
+    else
+    {
+        decls(c, empty())
+    }
+}
+
+fn prepare(root: Tree, dialect: Int, extended: Bool, names: Arities) -> UnitFile
+{
+    let c = first(root, dialect, extended, names);
+    if dialect == 4
+    {
+        identify(c)
+    }
+    else
+    {
+        parse(c)
+    }
+}
+
+fn output(file: UnitFile) -> Output
+{
+    let c = UnitFile_pending(file);
+    Output(UnitFile_decls(file), Pos_error(c), here(c), row(c), column(c))
+}
+
+fn finish(file: UnitFile, names: Arities) -> Output
+{
+    let c = UnitFile_pending(file);
+    let rewind = with_Pos_names(with_Pos_offset(c, 0), names);
+    if style(c) == 4 && !stuck(c)
+    {
+        output(parse(rewind))
+    }
+    else
+    {
+        output(file)
+    }
+}

@@ -1,0 +1,99 @@
+module ManagedModule
+
+import TypeData (
+    FlagsByName
+)
+import WasmProfile (
+    Procedures,
+    Procedure,
+    targets,
+    inspect
+)
+import ManagedStack (
+    Plan,
+    plan
+)
+import ManagedBytes (
+    Body,
+    encode
+)
+import ManagedFrames (
+    Summary,
+    frames
+)
+
+export
+    Method,
+    Methods,
+    Image,
+    compile_methods
+
+struct Method
+{
+    program: Plan,
+    jvm: Body,
+    clr: Body,
+    summary: Summary
+}
+
+type Methods = Vec<Method>
+
+struct Image
+{
+    methods: Methods,
+    error: Text
+}
+
+fn compile_methods(fs: Procedures, pool: FlagsByName, tokens: FlagsByName) -> Image needs { State }
+{
+    let names = targets(fs, 0, 0, FlagsByName_empty());
+    let error = inspect(fs, names, 0);
+    if error != ""
+    {
+        Image(Methods_empty(), error)
+    }
+    else
+    {
+        if FlagsByName_len(names) != Procedures_len(fs)
+        {
+            Image(Methods_empty(), "duplicate function")
+        }
+        else
+        {
+            functions(fs, pool, tokens, 0, Methods_empty())
+        }
+    }
+}
+
+fn functions(fs: Procedures, pool: FlagsByName, tokens: FlagsByName, i: Int, out: Methods) -> Image
+    needs { State }
+{
+    if i == Procedures_len(fs)
+    {
+        Image(out, "")
+    }
+    else
+    {
+        method(fs, pool, tokens, i, out, plan(Procedures_get(fs, i)))
+    }
+}
+
+fn method(fs: Procedures, pool: FlagsByName, tokens: FlagsByName, i: Int, out: Methods, p: Plan) -> Image
+    needs { State }
+{
+    let body = encode(true, pool, p);
+    if Plan_params(p) > 127 || Plan_params(p) + Plan_locals(p) > 32767
+    {
+        Image(Methods_empty(), "managed method exceeds slot limit")
+    }
+    else
+    {
+        functions(
+            fs,
+            pool,
+            tokens,
+            i + 1,
+            Methods_push(out, Method(p, body, encode(false, tokens, p), frames(p, body)))
+        )
+    }
+}

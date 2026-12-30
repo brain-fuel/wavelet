@@ -1,0 +1,207 @@
+module ManagedFrames
+
+import ManagedStack (
+    Instruction,
+    Stream,
+    Plan
+)
+import ManagedBytes (
+    Body,
+    Offsets
+)
+
+export
+    Summary,
+    frames
+
+// Branches are forward only. A transfer remembers the height at the
+// destination, so the second arm starts with the original operand prefix.
+// Every JVM value in this profile has verification type long (two slots).
+type Joins = Map<Int,
+    Int>
+
+struct Summary
+{
+    maximum: Int,
+    table: Bytes
+}
+
+struct StateInfo
+{
+    height: Int,
+    maximum: Int,
+    joins: Joins
+}
+
+struct TableInfo
+{
+    previous: Int,
+    count: Int
+}
+
+fn change(ins: Instruction) -> Int
+{
+    let k = Instruction_op(ins);
+    if k == "load" || k == "const"
+    {
+        1
+    }
+    else
+    {
+        if k == "call"
+        {
+            1 - Instruction_index(ins)
+        }
+        else
+        {
+            if k == "branch"
+            {
+                if Instruction_key(ins) == ""
+                {
+                    0
+                }
+                else
+                {
+                    -2
+                }
+            }
+            else
+            {
+                if k == "print" || k == "label"
+                {
+                    0
+                }
+                else
+                {
+                    -1
+                }
+            }
+        }
+    }
+}
+
+fn next_state(s: StateInfo, ins: Instruction) -> StateInfo
+{
+    let label = Instruction_index(ins);
+    let joins = StateInfo_joins(s);
+    let op = Instruction_op(ins);
+    let height = if op == "label"
+    {
+        Joins_get(joins, label)
+    }
+    else
+    {
+        StateInfo_height(s) + change(ins)
+    };
+    let next = if op == "branch"
+    {
+        Joins_put(joins, label, height)
+    }
+    else
+    {
+        joins
+    };
+    StateInfo(
+        height,
+        if height > StateInfo_maximum(s)
+        {
+            height
+        }
+        else
+        {
+            StateInfo_maximum(s)
+        },
+        next
+    )
+}
+
+fn short(out: Buffer, value: Int) -> Buffer needs { State }
+{
+    buffer_append(out, pack_uint(to_uint(value), 2, false))
+}
+
+fn longs(out: Buffer, n: Int) -> Buffer needs { State }
+{
+    if n == 0
+    {
+        out
+    }
+    else
+    {
+        longs(buffer_push(out, 4), n - 1)
+    }
+}
+
+fn frame(out: Buffer, t: TableInfo, pc: Int, locals: Int, stack: Int) -> Buffer needs { State }
+{
+    let start = short(buffer_push(out, 255), pc - TableInfo_previous(t) - 1);
+    let local_types = longs(short(start, locals), locals);
+    longs(short(local_types, stack), stack)
+}
+
+fn finish(t: TableInfo, s: StateInfo, out: Buffer) -> Summary needs { State }
+{
+    let header = short(buffer_new(), TableInfo_count(t));
+    Summary(StateInfo_maximum(s), buffer_freeze(buffer_append(header, buffer_freeze(out))))
+}
+
+fn walk(code: Stream, offsets: Offsets, slots: Int, i: Int, s: StateInfo, t: TableInfo, out: Buffer)
+    -> Summary needs { State }
+{
+    if i == Stream_len(code)
+    {
+        finish(t, s, out)
+    }
+    else
+    {
+        step(code, offsets, slots, i, s, t, out, Stream_get(code, i))
+    }
+}
+
+fn step(
+    code: Stream,
+    offsets: Offsets,
+    slots: Int,
+    i: Int,
+    s: StateInfo,
+    t: TableInfo,
+    out: Buffer,
+    ins: Instruction
+) -> Summary needs { State }
+{
+    let next = next_state(s, ins);
+    let pc = Offsets_get(offsets, i);
+    let target = Instruction_op(ins) == "label" && pc != TableInfo_previous(t);
+    let table = if target
+    {
+        TableInfo(pc, TableInfo_count(t) + 1)
+    }
+    else
+    {
+        t
+    };
+    let data = if target
+    {
+        frame(out, t, pc, slots, StateInfo_height(next))
+    }
+    else
+    {
+        out
+    };
+    walk(code, offsets, slots, i + 1, next, table, data)
+}
+
+fn frames(plan: Plan, body: Body) -> Summary needs { State }
+{
+    let initial = StateInfo(0, 0, Joins_empty());
+    let table = TableInfo(-1, 0);
+    walk(
+        Plan_stream(plan),
+        Body_offsets(body),
+        Plan_params(plan) + Plan_locals(plan),
+        0,
+        initial,
+        table,
+        buffer_new()
+    )
+}

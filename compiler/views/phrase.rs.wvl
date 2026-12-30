@@ -1,0 +1,214 @@
+module ViewPhrase
+
+import Octets (
+    at,
+    alpha,
+    digit
+)
+
+export
+    rewrite
+
+// Recognize "|two   words| before lexing. A failed match consumes only
+// the opening quote. Keep following token locations by padding two_words.
+struct Phrase
+{
+    end: Int,
+    padding: Int,
+    space: Bool,
+    done: Bool
+}
+
+fn advance(src: Bytes, p: Phrase) -> Phrase
+{
+    let i = Phrase_end(p);
+    let b = at(src, i);
+    let n = Phrase_padding(p);
+    let gap = Phrase_space(p);
+    if b == 124 && !gap
+    {
+        Phrase(i + 1, n, false, true)
+    }
+    else
+    {
+        if alpha(b) && b != 95
+        {
+            Phrase(i + 1, n, false, false)
+        }
+        else
+        {
+            if !gap && (digit(b) || b == 95)
+            {
+                Phrase(i + 1, n, false, false)
+            }
+            else
+            {
+                if b == 32 && i > 0 && at(src, i - 1) != 124
+                {
+                    Phrase(
+                        i + 1,
+                        n + (
+                            if gap
+                            {
+                                1
+                            }
+                            else
+                            {
+                                0
+                            }
+                        ),
+                        true,
+                        false
+                    )
+                }
+                else
+                {
+                    Phrase(-1, 0, false, true)
+                }
+            }
+        }
+    }
+}
+
+fn read_phrase(src: Bytes, p: Phrase, steps: Int) -> Phrase
+{
+    if steps == 0 || Phrase_done(p)
+    {
+        p
+    }
+    else
+    {
+        if steps > 64
+        {
+            read_phrase(src, read_phrase(src, p, steps / 2), steps - steps / 2)
+        }
+        else
+        {
+            read_phrase(src, advance(src, p), steps - 1)
+        }
+    }
+}
+
+fn emit(src: Bytes, out: Buffer, i: Int, end: Int) -> Buffer needs { State }
+{
+    let mid = i + (end - i) / 2;
+    let b = at(src, i);
+    if i == end
+    {
+        out
+    }
+    else
+    {
+        if end - i > 64
+        {
+            emit(src, emit(src, out, i, mid), mid, end)
+        }
+        else
+        {
+            if b == 32 && at(src, i - 1) == 32
+            {
+                emit(src, out, i + 1, end)
+            }
+            else
+            {
+                emit(
+                    src,
+                    buffer_push(
+                        out,
+                        if b == 32
+                        {
+                            95
+                        }
+                        else
+                        {
+                            b
+                        }
+                    ),
+                    i + 1,
+                    end
+                )
+            }
+        }
+    }
+}
+
+fn fill(out: Buffer, n: Int) -> Buffer needs { State }
+{
+    if n == 0
+    {
+        out
+    }
+    else
+    {
+        if n > 64
+        {
+            fill(fill(out, n / 2), n - n / 2)
+        }
+        else
+        {
+            fill(buffer_push(out, 32), n - 1)
+        }
+    }
+}
+
+fn step(src: Bytes, out: Buffer, i: Int, p: Phrase) -> Int needs { State }
+{
+    let end = Phrase_end(p);
+    let ok = end > 0;
+    let written = if ok
+    {
+        fill(emit(src, out, i + 2, end - 1), Phrase_padding(p))
+    }
+    else
+    {
+        buffer_push(out, at(src, i))
+    };
+    if ok
+    {
+        end
+    }
+    else
+    {
+        i + 1
+    }
+}
+
+fn block(src: Bytes, out: Buffer, i: Int, end: Int) -> Int needs { State }
+{
+    let mid = i + (end - i) / 2;
+    if i >= end
+    {
+        i
+    }
+    else
+    {
+        if end - i > 64
+        {
+            block(src, out, block(src, out, i, mid), end)
+        }
+        else
+        {
+            block(src, out, rewrite_at(src, out, i), end)
+        }
+    }
+}
+
+fn rewrite_at(src: Bytes, out: Buffer, i: Int) -> Int needs { State }
+{
+    let p = if at(src, i) == 34 && at(src, i + 1) == 124
+    {
+        read_phrase(src, Phrase(i + 2, 3, true, false), byte_len(src) - i)
+    }
+    else
+    {
+        Phrase(-1, 0, false, true)
+    };
+    step(src, out, i, p)
+}
+
+fn rewrite(src: Bytes) -> Bytes needs { State }
+{
+    let out = buffer_new();
+    let end = block(src, out, 0, byte_len(src));
+    buffer_freeze(out)
+}

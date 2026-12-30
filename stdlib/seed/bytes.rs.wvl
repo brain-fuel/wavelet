@@ -1,0 +1,37 @@
+module seed.bytes
+
+export
+    read_bytes,
+    raw_line
+
+fn read_bytes(out: Buffer) -> Bytes needs { Input, State }
+{
+    let next = read_chunk(16384);
+    if byte_len(next) == 0
+    {
+        buffer_freeze(out)
+    }
+    else
+    {
+        read_bytes(buffer_append(out, next))
+    }
+}
+
+fn raw_line(input: Bytes, start: Int, stop: Int) -> Text
+{
+    let cr = stop > start && byte_at(input, stop - 1) == 13;
+    decode_utf8(
+        byte_slice(
+            input,
+            start,
+            if cr
+            {
+                stop - 1
+            }
+            else
+            {
+                stop
+            }
+        )
+    )
+}

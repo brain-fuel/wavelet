@@ -1,0 +1,5 @@
+def same(x: _, y: _) -> _:
+    return x == y
+
+def main(input: Int) -> _:
+    return same(input, 42)

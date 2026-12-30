@@ -1,0 +1,26 @@
+module compiler.driver
+
+import compiler.syntax (
+    Module,
+    start
+)
+import compiler.read (
+    read_word
+)
+import compiler.visitor (
+    make_visitor
+)
+import compiler.current (
+    current
+)
+import compiler.apply (
+    visit_current
+)
+
+export
+    main
+
+(defn main [] -> Int
+  (let [source (read_word (start) "π🌊")
+        visitor (make_visitor 40)]
+    (visit_current visitor (current source))))

@@ -1,0 +1,362 @@
+module ResolveScope
+
+import Syntax (
+    Node,
+    Children,
+    empty
+)
+
+export
+    Site,
+    Table,
+    Fault,
+    Scope,
+    place,
+    at_node,
+    blank,
+    fail_at,
+    insert,
+    value,
+    ty,
+    key,
+    bad,
+    child,
+    shape,
+    declare,
+    absent,
+    exportable,
+    input_name,
+    operation
+// Sites are source-relative, including slots in nested patterns.
+// External symbols have a synthetic file name and a zero line.
+struct Site
+{
+    path: Text,
+    kind: Text,
+    name: Text,
+    line: Int,
+    column: Int
+}
+
+type Table = Map<Text,
+    Site>
+
+struct Fault
+{
+    code: Text,
+    use_site: Site,
+    previous: Site
+}
+
+struct Scope
+{
+    names: Table,
+    error: Fault
+}
+
+fn child(n: Node, i: Int) -> Node
+{
+    Children_get(Node_children(n), i)
+}
+
+fn shape(n: Node) -> Int
+{
+    Children_len(Node_children(n))
+}
+
+fn place(path: Text, kind: Text, name: Text, n: Node) -> Site
+{
+    Site(path, kind, name, Node_line(n), Node_column(n))
+}
+
+fn at_node(path: Text, role: Text, n: Node) -> Site
+{
+    place(path, role, Node_value(n), n)
+}
+
+fn absent() -> Site
+{
+    Site("", "", "", 0, 0)
+}
+
+fn blank() -> Scope
+{
+    Scope(Table_empty(), Fault("", absent(), absent()))
+}
+
+fn bad(s: Scope) -> Bool
+{
+    Fault_code(Scope_error(s)) != ""
+}
+
+fn fail_at(s: Scope, code: Text, here: Site, prev: Site) -> Scope
+{
+    if bad(s)
+    {
+        s
+    }
+    else
+    {
+        Scope(Scope_names(s), Fault(code, here, prev))
+    }
+}
+
+fn key(space: Text, name: Text) -> Text
+{
+    text_concat(space, name)
+}
+
+fn value(name: Text) -> Text
+{
+    key("v:", name)
+}
+
+fn ty(name: Text) -> Text
+{
+    key("t:", name)
+}
+
+fn insert(s: Scope, id: Text, target: Site, point: Site) -> Scope
+{
+    let names = Scope_names(s);
+    if bad(s)
+    {
+        s
+    }
+    else
+    {
+        if Table_has(names, id)
+        {
+            let_collision(s, target, point, Table_get(names, id))
+        }
+        else
+        {
+            with_Scope_names(s, Table_put(names, id, target))
+        }
+    }
+}
+
+fn let_collision(s: Scope, target: Site, point: Site, prev: Site) -> Scope
+{
+    let category = if Site_path(target) == Site_path(prev)
+    {
+        "duplicate"
+    }
+    else
+    {
+        "ambiguous"
+    };
+    fail_at(s, category, point, prev)
+}
+
+fn generated(s: Scope, group: Site, member: Text, kind: Text, origin: Node, point: Site) -> Scope
+{
+    insert(s, value(member), place(Site_path(group), kind, member, origin), point)
+}
+
+fn fields(s: Scope, group: Site, n: Node, i: Int, point: Site) -> Scope
+{
+    if i == shape(n) || bad(s)
+    {
+        s
+    }
+    else
+    {
+        accessors(s, group, n, i, point, child(n, i))
+    }
+}
+
+fn accessors(s: Scope, group: Site, n: Node, i: Int, point: Site, field: Node) -> Scope
+{
+    let member = key(key(Site_name(group), "_"), Node_value(field));
+    let getter = generated(s, group, member, "get", field, point);
+    let setter = generated(getter, group, key("with_", member), "set", field, point);
+    fields(setter, group, n, i + 1, point)
+}
+
+fn variants(s: Scope, group: Site, n: Node, i: Int, point: Site) -> Scope
+{
+    if i == shape(n) || bad(s)
+    {
+        s
+    }
+    else
+    {
+        variants(
+            generated(s, group, Node_value(child(n, i)), "constructor", child(n, i), point),
+            group,
+            n,
+            i + 1,
+            point
+        )
+    }
+}
+
+fn operation(s: Scope, group: Site, n: Node, name: Text, point: Site) -> Scope
+{
+    generated(s, group, key(key(Site_name(group), "_"), name), "collection", n, point)
+}
+
+fn collection(s: Scope, group: Site, n: Node, kind: Text, point: Site) -> Scope
+{
+    let a = operation(
+        s,
+        group,
+        n,
+        if kind == "Iter"
+        {
+            "begin"
+        }
+        else
+        {
+            "empty"
+        },
+        point
+    );
+    let b = operation(
+        a,
+        group,
+        n,
+        if kind == "Iter"
+        {
+            "next"
+        }
+        else
+        {
+            "len"
+        },
+        point
+    );
+    let c = operation(
+        b,
+        group,
+        n,
+        if kind == "Vec"
+        {
+            "push"
+        }
+        else
+        {
+            if kind == "Iter"
+            {
+                "done"
+            }
+            else
+            {
+                "has"
+            }
+        },
+        point
+    );
+    let d = operation(
+        c,
+        group,
+        n,
+        if kind == "Vec"
+        {
+            "set"
+        }
+        else
+        {
+            if kind == "Iter"
+            {
+                "item"
+            }
+            else
+            {
+                "remove"
+            }
+        },
+        point
+    );
+    if kind == "Iter"
+    {
+        d
+    }
+    else
+    {
+        if kind == "Set"
+        {
+            operation(d, group, n, "insert", point)
+        }
+        else
+        {
+            operation(
+                if kind == "Vec"
+                {
+                    d
+                }
+                else
+                {
+                    operation(d, group, n, "put", point)
+                },
+                group,
+                n,
+                "get",
+                point
+            )
+        }
+    }
+}
+
+fn data_type(s: Scope, site: Site, n: Node, point: Site) -> Scope
+{
+    let matcher = generated(s, site, key("match_", Node_value(n)), "match", n, point);
+    if Node_tag(n) == "enum"
+    {
+        variants(matcher, site, n, 0, point)
+    }
+    else
+    {
+        fields(generated(matcher, site, Node_value(n), "constructor", n, point), site, n, 0, point)
+    }
+}
+
+fn input_name(n: Node) -> Text
+{
+    if Node_tag(n) == "type" && Node_tag(child(n, 0)) == "collection"
+    {
+        Node_value(child(n, 0))
+    }
+    else
+    {
+        Node_tag(n)
+    }
+}
+
+fn exportable(n: Node) -> Bool
+{
+    let tag = Node_tag(n);
+    tag == "fn" || tag == "type" || tag == "enum" || tag == "struct"
+}
+
+fn declare(s: Scope, path: Text, n: Node, point: Site) -> Scope
+{
+    let tag = Node_tag(n);
+    let role = input_name(n);
+    let site = at_node(path, role, n);
+    let id = if tag == "fn"
+    {
+        value(Node_value(n))
+    }
+    else
+    {
+        ty(Node_value(n))
+    };
+    let next = insert(s, id, site, point);
+    if tag == "struct" || tag == "enum"
+    {
+        data_type(next, site, n, point)
+    }
+    else
+    {
+        if tag == "type" && role != "type"
+        {
+            collection(next, site, n, role, point)
+        }
+        else
+        {
+            next
+        }
+    }
+}

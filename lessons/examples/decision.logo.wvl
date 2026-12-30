@@ -1,0 +1,10 @@
+repeat 24 [
+  ifelse repcount % 2 = 0 [
+    color pink
+  ] [
+    color blue
+  ]
+  forward 120
+  back 120
+  right 15
+]

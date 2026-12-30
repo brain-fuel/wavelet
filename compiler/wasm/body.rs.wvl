@@ -1,0 +1,344 @@
+module WasmBody
+
+import IRData (
+    Block,
+    Ops,
+    Op,
+    Regs,
+    Roots,
+    Root
+)
+import TypeData (
+    FlagsByName,
+    Names
+)
+import WasmProfile (
+    Procedure,
+    Frame,
+    operator,
+    linked
+)
+import WasmBytes (
+    put,
+    duo,
+    trio,
+    uint,
+    constant,
+    call_index,
+    load,
+    store_local,
+    trap_if,
+    sized
+)
+
+export
+    body
+
+// Accumulate negative digits so MIN has a representation at every step.
+fn decimal(value: Text, i: Int, n: Int) -> Int
+{
+    if i == text_len(value)
+    {
+        n
+    }
+    else
+    {
+        decimal(value, i + 1, n * 10 - (char_code(text_at(value, i)) - 48))
+    }
+}
+
+fn number(value: Text) -> Int
+{
+    if char_code(text_at(value, 0)) == 45
+    {
+        decimal(value, 1, 0)
+    }
+    else
+    {
+        -decimal(value, 0, 0)
+    }
+}
+
+fn runtime_call(out: Buffer, frame: Frame, key: Text) -> Buffer needs { State }
+{
+    let label = linked(Frame_procedure(frame), key);
+    if label == ""
+    {
+        constant(call_index(out, 0), 0)
+    }
+    else
+    {
+        call_index(out, FlagsByName_get(Frame_functions(frame), label))
+    }
+}
+
+fn comparison(out: Buffer, opcode: Int) -> Buffer needs { State }
+{
+    if opcode >= 127
+    {
+        put(out, opcode)
+    }
+    else
+    {
+        duo(out, opcode, 173)
+    }
+}
+// All arguments sit on the Wasm operand stack by the time we select the
+// operation. A unary negation has already pushed zero as its left operand.
+fn apply_op(out: Buffer, frame: Frame, op: Op) -> Buffer needs { State }
+{
+    let k = Op_code(op);
+    let value = Op_value(op);
+    let base = Frame_base(frame);
+    if k == "var"
+    {
+        load(out, FlagsByName_get(Frame_locals(frame), value))
+    }
+    else
+    {
+        if k == "const.Int"
+        {
+            constant(out, number(value))
+        }
+        else
+        {
+            if k == "const.Bool"
+            {
+                constant(
+                    out,
+                    if value == "true"
+                    {
+                        1
+                    }
+                    else
+                    {
+                        0
+                    }
+                )
+            }
+            else
+            {
+                if k == "inc"
+                {
+                    call_index(constant(out, 1), base)
+                }
+                else
+                {
+                    if k == "dec"
+                    {
+                        call_index(constant(out, 1), base + 1)
+                    }
+                    else
+                    {
+                        if k == "+"
+                        {
+                            call_index(out, base)
+                        }
+                        else
+                        {
+                            if k == "-" || k == "neg"
+                            {
+                                call_index(out, base + 1)
+                            }
+                            else
+                            {
+                                if k == "*"
+                                {
+                                    call_index(out, base + 2)
+                                }
+                                else
+                                {
+                                    if k == "not" || k == "zero"
+                                    {
+                                        duo(out, 80, 173)
+                                    }
+                                    else
+                                    {
+                                        if k == "nonzero"
+                                        {
+                                            trio(out, 80, 69, 173)
+                                        }
+                                        else
+                                        {
+                                            if operator(k) != 0
+                                            {
+                                                comparison(out, operator(k))
+                                            }
+                                            else
+                                            {
+                                                runtime_call(out, frame, value)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn register(out: Buffer, frame: Frame, r: Int) -> Buffer needs { State }
+{
+    let code = Block_code(Procedure_block(Frame_procedure(frame)));
+    expression(out, frame, Ops_get(code, r))
+}
+
+fn arguments(out: Buffer, frame: Frame, regs: Regs, i: Int) -> Buffer needs { State }
+{
+    if i == Regs_len(regs)
+    {
+        out
+    }
+    else
+    {
+        arguments(register(out, frame, Regs_get(regs, i)), frame, regs, i + 1)
+    }
+}
+
+fn branch(out: Buffer, frame: Frame, k: Text, regs: Regs) -> Buffer needs { State }
+{
+    let predicate = register(out, frame, Regs_get(regs, 0));
+    let start = trio(predicate, 167, 4, 126);
+    let yes = if k == "or"
+    {
+        constant(start, 1)
+    }
+    else
+    {
+        register(start, frame, Regs_get(regs, 1))
+    };
+    let other = put(yes, 5);
+    let index = if k == "if"
+    {
+        2
+    }
+    else
+    {
+        1
+    };
+    let no = if k == "and"
+    {
+        constant(other, 0)
+    }
+    else
+    {
+        register(other, frame, Regs_get(regs, index))
+    };
+    put(no, 11)
+}
+
+fn expression(out: Buffer, frame: Frame, op: Op) -> Buffer needs { State }
+{
+    let k = Op_code(op);
+    let regs = Op_inputs(op);
+    let initial = if k == "neg"
+    {
+        constant(out, 0)
+    }
+    else
+    {
+        out
+    };
+    if k == "if" || k == "or" || k == "and"
+    {
+        branch(initial, frame, k, regs)
+    }
+    else
+    {
+        apply_op(arguments(initial, frame, regs, 0), frame, op)
+    }
+}
+
+fn variables(keys: Names, i: Int, locals: FlagsByName) -> FlagsByName
+{
+    if i == Names_len(keys)
+    {
+        locals
+    }
+    else
+    {
+        variables(keys, i + 1, FlagsByName_put(locals, Names_get(keys, i), i))
+    }
+}
+
+fn guards(out: Buffer, types: Names, i: Int) -> Buffer needs { State }
+{
+    if i == Names_len(types)
+    {
+        out
+    }
+    else
+    {
+        guards(guard(out, Names_get(types, i), i), types, i + 1)
+    }
+}
+
+fn guard(out: Buffer, ty: Text, i: Int) -> Buffer needs { State }
+{
+    let limit = if ty == "Bool"
+    {
+        1
+    }
+    else
+    {
+        0
+    };
+    if ty == "Int"
+    {
+        out
+    }
+    else
+    {
+        trap_if(put(constant(load(out, i), limit), 86))
+    }
+}
+
+fn roots(out: Buffer, frame: Frame, seq: Roots, i: Int, slot: Int) -> Buffer needs { State }
+{
+    if i == Roots_len(seq)
+    {
+        put(load(out, FlagsByName_get(Frame_locals(frame), "result")), 11)
+    }
+    else
+    {
+        execute_root(out, frame, seq, i, slot, Roots_get(seq, i))
+    }
+}
+
+fn execute_root(out: Buffer, frame: Frame, seq: Roots, i: Int, slot: Int, root: Root) -> Buffer
+    needs { State }
+{
+    let value = register(out, frame, Root_register(root));
+    let kind = Root_action(root);
+    let key = if kind == "body"
+    {
+        "result"
+    }
+    else
+    {
+        Root_name(root)
+    };
+    let assigned = with_Frame_locals(frame, FlagsByName_put(Frame_locals(frame), key, slot));
+    if kind == "requires" || kind == "ensures"
+    {
+        roots(trap_if(put(value, 80)), frame, seq, i + 1, slot)
+    }
+    else
+    {
+        roots(store_local(value, slot), assigned, seq, i + 1, slot + 1)
+    }
+}
+
+fn body(out: Buffer, p: Procedure, table: FlagsByName, base: Int) -> Buffer needs { State }
+{
+    let block = Procedure_block(p);
+    let seq = Block_roots(block);
+    let keys = Block_params(block);
+    let frame = Frame(p, table, base, variables(keys, 0, FlagsByName_empty()));
+    let locals = put(uint(put(buffer_new(), 1), Roots_len(seq)), 126);
+    let start = guards(locals, Procedure_signature(p), 0);
+    sized(out, buffer_freeze(roots(start, frame, seq, 0, Names_len(keys))))
+}

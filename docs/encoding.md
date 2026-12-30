@@ -1,0 +1,38 @@
+# Reading a map from bytes
+
+A map layer can arrive as a ZIP file containing a shapefile. Give Wavelet the bytes and set limits before decoding. The readers make no network requests and never open or extract files.
+
+## Try the checks
+
+From the project root, run each command. A passing check prints `42`.
+
+```
+wvl exec ArchiveChecks.main stdlib/encoding/byte_view.rs.wvl stdlib/encoding/archive.rs.wvl tests/encoding/archive.rs.wvl
+wvl exec ShapefileChecks.main stdlib/encoding/byte_view.rs.wvl stdlib/encoding/shapefile.rs.wvl tests/encoding/shapefile.rs.wvl
+```
+
+The archive checks cover stored files, three DEFLATE block types, CRC failures, unsafe and duplicate names, and a stream that expands beyond its declared length. The geometry checks include a polygon with a hole, broken part offsets, an open ring and exhausted budgets.
+
+## Open the archive
+
+`ByteView.view(bytes)` creates a window covering the full input. Call `Archive.unpack(v, maxEntries, maxBytes)` with limits on the number of files and their **combined uncompressed size**. It needs `{State}` to construct output bytes. Use `Archive.stored` with the same arguments to reject compressed files entirely. Bound the size of the incoming bytes separately. Decoding is synchronous and uses additional memory for the output and lookup tables.
+
+Check `Index_error(index)` before using the result. An empty message means success. Any error discards the entire list, including earlier valid files. Find an entry by its exact `Entry_name` in `Index_members(index)`. Pass its `Entry_data` directly to the shapefile reader.
+
+This ZIP32 profile accepts contiguous local records in central directory order, stored members and [DEFLATE](https://www.rfc-editor.org/rfc/rfc1951) with fixed or dynamic Huffman codes or raw blocks. The reader checks local and central headers, payload lengths, backreferences and CRC‑32. It rejects encryption, data descriptors, split archives, archive comments, ZIP64 size markers and unsupported flags. Member names may contain ASCII letters, digits, dots, underscores, hyphens and path separators (`/`). Names are limited to 512 bytes. Empty components and components ending in a dot are rejected. File names are identifiers only. A valid CRC gives no assurance about who supplied a file.
+
+## Inspect the layer
+
+`Shapefile.validate(v, maxRecords, maxPoints)` returns counts for the entire layer. Check `Summary_error` first. On failure, `Summary_offset` gives the byte offset reached by the scan. On success, `Summary_records`, `Summary_parts` and `Summary_points` describe the layer.
+
+To walk the geometry one record at a time, use these steps.
+
+1. Call `header(v)` and check `Header_error`.
+2. Start at byte offset 100 with record number 1. Call `record(h, offset, number, remainingPoints)` and check `Record_error`. A null shape has zero parts.
+3. For each zero-based index below `Record_parts(r)`, call `part(r, index)`. Each returned window contains `View_length(window) / 16` vertices. Keep parts separate so a hole never acquires a line connecting it to its shell.
+4. Call `point(window, index)` and check `Point_valid`. The X and Y fields preserve the original binary64 bits in signed integers. For coordinates already in longitude and latitude, `microdegrees(Point_x(p))` gives millionths of a degree. A result outside ±180000000 signals an invalid longitude. Check latitude against ±90000000 separately.
+5. Subtract `Record_points(r)` from the remaining budget, increment the record number and advance to `Record_next(r)`. Stop at the end of the input or at the record limit.
+
+The reader implements the XY PolyLine and Polygon layouts from the [ESRI Shapefile Technical Description](https://www.esri.com/content/dam/esrisites/sitecore-archive/Files/Pdfs/library/whitepapers/pdfs/shapefile.pdf). It checks finite coordinates, enclosing bounds, part lengths, offsets and polygon closure. It preserves source order. Winding, topology, attribute tables, indexes, projection files and coordinate transformation remain outside this reader.
+
+As an integration check, the [Natural Earth 110m land archive](https://naturalearth.s3.amazonaws.com/110m_physical/ne_110m_land.zip) decoded into seven members. Its `ne_110m_land.shp` layer contained 127 records, 128 parts and 5,143 vertices. The bundled checks use small local fixtures and work offline.

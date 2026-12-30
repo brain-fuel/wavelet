@@ -1,0 +1,8 @@
+fn main(n: Int) -> Int
+    ensures
+    {
+        result >= -2 && result <= 2
+    }
+{
+    n % 3
+}

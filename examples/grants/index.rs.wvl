@@ -1,0 +1,53 @@
+module build.index
+grants
+
+import build.paths (
+    filename
+)
+import build.read (
+    source_bytes
+)
+import build.start (
+    preamble
+)
+import build.runner (
+    test_tree
+)
+import build.report (
+    save
+)
+
+export
+    main
+
+fn collect(tree: Directory, i: Int, out: Buffer) -> Bytes needs { Files, Streams, State }
+{
+    if i == source_count(tree)
+    {
+        buffer_freeze(out)
+    }
+    else
+    {
+        append_file(tree, i, out)
+    }
+}
+
+fn append_file(tree: Directory, i: Int, out: Buffer) -> Bytes needs { Files, Streams, State }
+{
+    let path = filename(tree, i);
+    let content = source_bytes(tree, path);
+    let row = buffer_append(out, utf8(text_concat(path, "\n")));
+    let next = buffer_append(row, content);
+    collect(tree, i + 1, next)
+}
+
+fn main() -> Int needs { Files, Streams, Process, State }
+{
+    let tree = directory("sources");
+    let out = buffer_append(buffer_new(), preamble());
+    let data = collect(tree, 0, out);
+    let revoked = revoke_directory(tree);
+    let child = test_tree(data);
+    let size = save(child);
+    child_status(child)
+}

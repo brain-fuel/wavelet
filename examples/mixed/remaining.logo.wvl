@@ -1,0 +1,5 @@
+to remaining :due -> Int needs Clock
+  requires :due >= 0
+  ensures :result >= 0
+  output delay current :due
+end

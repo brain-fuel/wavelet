@@ -1,0 +1,240 @@
+module Counter
+
+import Browser (
+    Float64,
+    f,
+    sin,
+    div,
+    mul,
+    add
+)
+import DOM (
+    Canvas,
+    find,
+    getInt,
+    canvas,
+    fit,
+    begin,
+    moveTo,
+    lineTo,
+    closePath,
+    fill,
+    circle
+)
+import UI (
+    Html,
+    Props,
+    child,
+    props,
+    attr,
+    style,
+    number,
+    one,
+    pair,
+    three,
+    h,
+    leaf,
+    button,
+    decimal,
+    replace,
+    replaceFocused
+)
+
+export
+    Model,
+    Message,
+    update,
+    view,
+    main,
+    event
+
+// A pure model, update and view. The two entry points keep browser access
+// at the boundary. A data attribute carries the count between messages.
+struct Model
+{
+    count: Int
+}
+
+enum Message
+{
+    More,
+    Less,
+    Reset
+}
+
+fn update(m: Model, msg: Message) -> Model
+{
+    let n = Model_count(m);
+    cases(
+        msg,
+        More(), Model(
+            if n >= 999
+            {
+                999
+            }
+            else
+            {
+                n + 1
+            }
+        ),
+        Less(), Model(
+            if n <= 0
+            {
+                0
+            }
+            else
+            {
+                n - 1
+            }
+        ),
+        Reset(), Model(0)
+    )
+}
+
+fn typography(size: Text, weight: Text, color: Text) -> Props
+{
+    let p = style(style(props(), "font-size", size), "font-weight", weight);
+    style(style(p, "color", color), "margin", "0")
+}
+
+fn title() -> Html
+{
+    let eyebrow = style(typography("12px", "700", "#036d78"), "letter-spacing", "0.16em");
+    let heading = style(
+        typography("clamp(26px,6vw,38px)", "750", "#133842"),
+        "letter-spacing",
+        "-0.04em"
+    );
+    h(
+        "header",
+        style(props(), "line-height", "1.5"),
+        pair(leaf("p", eyebrow, "WAVELET"), leaf("h1", heading, "Count the waves"))
+    )
+}
+
+fn action(ink: Text, color: Text, title: Text) -> Props
+{
+    let a = attr(props(), "aria-label", title);
+    let b = style(style(a, "background", color), "color", ink);
+    let c = style(style(b, "border", "0"), "border-radius", "50%");
+    let d = style(style(c, "height", "58px"), "width", "58px");
+    style(style(d, "font", "500 32px/1 system-ui"), "cursor", "pointer")
+}
+
+fn controls(m: Model) -> Html
+{
+    let p = style(style(props(), "display", "flex"), "align-items", "center");
+    let row = style(style(p, "justify-content", "space-between"), "gap", "8px");
+    let minus = button("less", action("#035664", "#d6f4ed", "Subtract one"), "−");
+    let plus = button("more", action("white", "#036975", "Add one"), "+");
+    let digits = style(
+        typography("clamp(44px,12vw,80px)", "700", "#133842"),
+        "font-variant-numeric",
+        "tabular-nums"
+    );
+    let info = attr(attr(digits, "id", "count"), "aria-live", "polite");
+    let value = leaf("output", number(info, "data-count", Model_count(m)), decimal(Model_count(m)));
+    h("div", row, three(minus, value, plus))
+}
+
+fn reset() -> Html
+{
+    let p = style(style(props(), "font", "600 16px system-ui"), "color", "#155663");
+    let b = style(style(p, "background", "transparent"), "border", "1px solid #a6cfcf");
+    let c = style(style(b, "padding", "11px 24px"), "border-radius", "24px");
+    button("reset", style(c, "cursor", "pointer"), "Start over")
+}
+
+fn card() -> Props
+{
+    let p = style(style(props(), "display", "grid"), "gap", "24px");
+    let a = style(style(p, "background", "white"), "border-radius", "32px");
+    let b = style(style(a, "overflow", "hidden"), "box-sizing", "border-box");
+    let c = style(style(b, "width", "min(92vw,450px)"), "box-shadow", "0 18px 60px #285e7024");
+    style(c, "text-align", "center")
+}
+
+fn scenery() -> Html
+{
+    let p = attr(attr(props(), "id", "coast"), "aria-hidden", "true");
+    let size = style(style(p, "width", "100%"), "height", "auto");
+    let sky = style(size, "background", "linear-gradient(#b3e5ef,#fff6da)");
+    leaf("canvas", style(sky, "display", "block"), "")
+}
+
+fn view(m: Model) -> Html
+{
+    let p = style(style(props(), "display", "grid"), "place-items", "center");
+    let a = style(style(p, "min-height", "100vh"), "font-family", "system-ui,sans-serif");
+    let bg = style(a, "background", "linear-gradient(165deg,#e6f9f2 10%,#bde9ed 94%)");
+    let foot = h("div", style(props(), "padding-bottom", "32px"), one(reset()));
+    let row = h("div", style(props(), "padding", "0 clamp(14px,6vw,40px)"), one(controls(m)));
+    let content = child(three(scenery(), title(), row), foot);
+    h("section", bg, one(h("div", card(), content)))
+}
+
+// The canvas keeps a constant aspect ratio. The counter shifts the crests.
+fn crest(c: Canvas, x: Int, y: Int, phase: Int, span: Int) -> Bool
+{
+    let angle = div(f(x + phase), f(span));
+    let height = add(f(y), mul(f(8), sin(angle)));
+    if x > 450
+    {
+        true
+    }
+    else
+    {
+        lineTo(c, f(x), height) && crest(c, x + 3, y, phase, span)
+    }
+}
+
+fn wave(c: Canvas, y: Int, phase: Int, span: Int, ink: Text) -> Bool
+{
+    begin(c) && moveTo(c, f(0), f(120)) && crest(c, 0, y, phase, span) && lineTo(c, f(450), f(120))
+        && closePath(c) && fill(c, ink)
+}
+
+fn paint(m: Model) -> Bool
+{
+    let c = canvas(find("coast"));
+    let shift = Model_count(m) * 10;
+    fit(c, f(450), f(120), f(2)) && begin(c) && circle(c, f(305), f(61), f(35))
+        && fill(c, "#fff5c7") && begin(c) && circle(c, f(305), f(61), f(29)) && fill(c, "#ffc35d")
+        && wave(c, 73, shift, 21, "#6dcdd4") && wave(c, 87, 30 - shift, 30, "#249baa")
+        && wave(c, 101, shift + 46, 22, "#056474")
+}
+
+fn main() -> Bool
+{
+    let initial = Model(0);
+    replace(find("app"), view(initial)) && paint(initial)
+}
+
+fn event(kind: Text, id: Text, x: Float64, y: Float64, value: Text) -> Bool
+{
+    let model = Model(getInt(find("count"), "data-count", 0));
+    let msg = if id == "more"
+    {
+        More()
+    }
+    else
+    {
+        if id == "less"
+        {
+            Less()
+        }
+        else
+        {
+            Reset()
+        }
+    };
+    let next = update(model, msg);
+    if kind == "click" && (id == "more" || id == "less" || id == "reset")
+    {
+        replaceFocused(find("app"), view(next), id) && paint(next)
+    }
+    else
+    {
+        false
+    }
+}

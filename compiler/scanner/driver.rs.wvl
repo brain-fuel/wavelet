@@ -1,0 +1,274 @@
+module Scanner
+
+import Octets (
+    read_source,
+    gap
+)
+import Symbols (
+    Table,
+    Names,
+    empty_table
+)
+import TokenTree (
+    Token,
+    Tokens,
+    Tree,
+    Problems,
+    blank_tree,
+    join_tree,
+    build_tree,
+    persist,
+    verify_tree
+)
+import Lexer (
+    StateRow,
+    Levels,
+    Lexed,
+    start_line,
+    close_layout
+)
+
+export
+    main,
+    rs,
+    py,
+    ml,
+    logo,
+    ex,
+    lisp,
+    Report
+
+struct Report
+{
+    root: Tree,
+    names: Names,
+    diagnostics: Problems,
+    discarded: Int,
+    released: Int
+}
+
+struct Scan
+{
+    row: StateRow,
+    diagnostics: Problems,
+    discarded: Int,
+    tree: Tree
+}
+
+fn verified(value: Bool) -> Bool
+    requires
+    {
+        value
+    }
+{
+    value
+}
+
+fn materialize(store: Arena, tree: Tree) -> Bool needs { State }
+{
+    let writer = arena_write(store);
+    let root = persist(tree, writer);
+    let done = arena_end(writer);
+    verified(verify_tree(tree, done, root))
+}
+
+fn line(src: Bytes, style: Int, s: Scan, end: Int, next: Int, store: Arena) -> Scan needs { State }
+{
+    let prior = Scan_row(s);
+    let mark = arena_mark(store);
+    let offset = arena_len(store);
+    let out = start_line(style, src, prior, end);
+    let ts = Lexed_tokens(out);
+    let failed = Lexed_fault(out) != 0;
+    let part = build_tree(ts, 0, Tokens_len(ts));
+    let checked = if blank_tree(part)
+    {
+        true
+    }
+    else
+    {
+        materialize(store, part)
+    };
+    let delta = arena_len(store) - offset;
+    let closed = if failed
+    {
+        arena_rewind(store, mark)
+    }
+    else
+    {
+        arena_commit(store, mark)
+    };
+    let ok = verified(
+        checked && arena_len(closed) == offset + (
+            if failed
+            {
+                0
+            }
+            else
+            {
+                delta
+            }
+        )
+    );
+    let actual = if failed
+    {
+        prior
+    }
+    else
+    {
+        StateRow(next, 0, Lexed_levels(out), Lexed_table(out))
+    };
+    let row = StateRow(
+        next,
+        StateRow_row(prior) + 1,
+        StateRow_levels(actual),
+        StateRow_table(actual)
+    );
+    let errors = Scan_diagnostics(s);
+    let updated = if failed
+    {
+        Problems_push(errors, Tokens_get(ts, Tokens_len(ts) - 1))
+    }
+    else
+    {
+        errors
+    };
+    let discarded = Scan_discarded(s) + (
+        if failed
+        {
+            delta
+        }
+        else
+        {
+            0
+        }
+    );
+    Scan(
+        row,
+        updated,
+        discarded,
+        if failed
+        {
+            Scan_tree(s)
+        }
+        else
+        {
+            join_tree(Scan_tree(s), part)
+        }
+    )
+}
+
+fn step(src: Bytes, style: Int, lo: Int, hi: Int, s: Scan, store: Arena) -> Scan needs { State }
+{
+    let width = gap(src, lo);
+    let active = width > 0 && lo >= StateRow_offset(Scan_row(s));
+    let after = if active
+    {
+        line(src, style, s, lo, lo + width, store)
+    }
+    else
+    {
+        s
+    };
+    if lo + 1 == hi
+    {
+        after
+    }
+    else
+    {
+        step(src, style, lo + 1, hi, after, store)
+    }
+}
+
+fn split(src: Bytes, style: Int, lo: Int, hi: Int, s: Scan, store: Arena) -> Scan needs { State }
+{
+    let mid = lo + (hi - lo) / 2;
+    let left = visit(src, style, lo, mid, s, store);
+    let reset = with_Scan_tree(left, Nothing());
+    let right = visit(src, style, mid, hi, reset, store);
+    with_Scan_tree(right, join_tree(Scan_tree(left), Scan_tree(right)))
+}
+
+fn visit(src: Bytes, style: Int, lo: Int, hi: Int, s: Scan, store: Arena) -> Scan needs { State }
+{
+    if lo == hi
+    {
+        s
+    }
+    else
+    {
+        if hi - lo <= 64
+        {
+            step(src, style, lo, hi, s, store)
+        }
+        else
+        {
+            split(src, style, lo, hi, s, store)
+        }
+    }
+}
+
+fn scan(style: Int) -> Report needs { Input, State }
+{
+    let src = read_source(buffer_new());
+    let store = arena_new(1048576);
+    let initial = StateRow(0, 1, Levels_push(Levels_empty(), 0), empty_table());
+    let s = Scan(initial, Problems_empty(), 0, Nothing());
+    let size = byte_len(src);
+    let visited = visit(src, style, 0, size, s, store);
+    let last = if StateRow_offset(Scan_row(visited)) < size
+    {
+        line(src, style, visited, size, size, store)
+    }
+    else
+    {
+        visited
+    };
+    let row = Scan_row(last);
+    let trailing = close_layout(row, src);
+    let tail = build_tree(trailing, 0, Tokens_len(trailing));
+    let check = materialize(store, tail);
+    let root = join_tree(Scan_tree(last), tail);
+    Report(
+        root,
+        Table_names(StateRow_table(row)),
+        Scan_diagnostics(last),
+        Scan_discarded(last),
+        arena_release(store)
+    )
+}
+
+fn main() -> Report needs { Input, State }
+{
+    scan(1)
+}
+
+fn rs() -> Report needs { Input, State }
+{
+    scan(1)
+}
+
+fn py() -> Report needs { Input, State }
+{
+    scan(2)
+}
+
+fn ml() -> Report needs { Input, State }
+{
+    scan(3)
+}
+
+fn logo() -> Report needs { Input, State }
+{
+    scan(4)
+}
+
+fn ex() -> Report needs { Input, State }
+{
+    scan(5)
+}
+
+fn lisp() -> Report needs { Input, State }
+{
+    scan(6)
+}

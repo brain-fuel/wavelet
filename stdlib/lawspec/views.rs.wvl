@@ -1,0 +1,843 @@
+module LawViews
+
+import LawReader (
+    Spec
+)
+import LawPortable (
+    program
+)
+import Parser (
+    Report,
+    Errors,
+    parse_source
+)
+import Syntax (
+    Node,
+    Children
+)
+
+export
+    project,
+    render,
+    supported
+
+// ref:DEC-wavelet-lawspec
+// A change of view must not redraw samples or reinterpret a law. Project the
+// checked scalar program, preserving the original function IDs and tree shape.
+struct Signature
+{
+    names: Text,
+    types: Text,
+    index: Int
+}
+
+fn supported(d: Text) -> Bool
+{
+    d == "rs" || d == "py" || d == "ml" || d == "logo" || d == "ex" || d == "lisp"
+}
+
+fn cat(a: Text, b: Text) -> Text
+{
+    text_concat(a, b)
+}
+
+fn join(a: Text, b: Text, c: Text) -> Text
+{
+    cat(a, cat(b, c))
+}
+
+fn group(s: Text) -> Text
+{
+    join("(", s, ")")
+}
+
+fn spaced(x: Text, y: Text) -> Text
+{
+    if x == ""
+    {
+        y
+    }
+    else
+    {
+        if y == ""
+        {
+            x
+        }
+        else
+        {
+            join(x, " ", y)
+        }
+    }
+}
+
+fn size(n: Node) -> Int
+{
+    Children_len(Node_children(n))
+}
+
+fn at(n: Node, i: Int) -> Node
+{
+    Children_get(Node_children(n), i)
+}
+
+fn operator(d: Text, name: Text) -> Text
+{
+    if d == "rs" || d == "ml"
+    {
+        if name == "and"
+        {
+            "&&"
+        }
+        else
+        {
+            if name == "or"
+            {
+                "||"
+            }
+            else
+            {
+                name
+            }
+        }
+    }
+    else
+    {
+        if name == "==" && d == "lisp"
+        {
+            "="
+        }
+        else
+        {
+            name
+        }
+    }
+}
+
+fn strength(op: Text) -> Int
+{
+    if op == "or"
+    {
+        2
+    }
+    else
+    {
+        if op == "and"
+        {
+            3
+        }
+        else
+        {
+            if op == "==" || op == "!="
+            {
+                4
+            }
+            else
+            {
+                if op == "<" || op == ">" || op == "<=" || op == ">="
+                {
+                    5
+                }
+                else
+                {
+                    if op == "+" || op == "-"
+                    {
+                        6
+                    }
+                    else
+                    {
+                        if op == "*" || op == "/" || op == "%"
+                        {
+                            7
+                        }
+                        else
+                        {
+                            0
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn infix(d: Text, n: Node, min: Int, level: Int) -> Text
+{
+    let left = expr(d, at(n, 0), level);
+    let right = expr(d, at(n, 1), level + 1);
+    let op = operator(d, Node_tag(n));
+    let body = join(left, join(" ", op, " "), right);
+    if level == 0 || left == "" || right == ""
+    {
+        ""
+    }
+    else
+    {
+        if level < min
+        {
+            group(body)
+        }
+        else
+        {
+            body
+        }
+    }
+}
+
+fn conditional(d: Text, n: Node, min: Int) -> Text
+{
+    let test = expr(d, at(n, 0), 1);
+    let yes = expr(d, at(n, 1), 1);
+    let no = expr(d, at(n, 2), 0);
+    let body = branch(d, test, yes, no);
+    if test == "" || yes == "" || no == ""
+    {
+        ""
+    }
+    else
+    {
+        if min > 0
+        {
+            group(body)
+        }
+        else
+        {
+            body
+        }
+    }
+}
+
+fn branch(d: Text, test: Text, yes: Text, no: Text) -> Text
+{
+    let head = cat("if ", test);
+    if d == "py"
+    {
+        join(yes, join(" if ", test, " else "), no)
+    }
+    else
+    {
+        if d == "ml"
+        {
+            join(head, join(" then ", yes, " else "), no)
+        }
+        else
+        {
+            if d == "logo"
+            {
+                join(cat("ifelse ", test), join(" [", yes, "] ["), cat(no, "]"))
+            }
+            else
+            {
+                if d == "ex"
+                {
+                    join(head, join(" do ", yes, " else "), cat(no, " end"))
+                }
+                else
+                {
+                    join(head, join(" { ", yes, " } else { "), cat(no, " }"))
+                }
+            }
+        }
+    }
+}
+
+fn argument(d: Text, x: Node) -> Text
+{
+    let level = if d == "ml" || d == "logo"
+    {
+        9
+    }
+    else
+    {
+        0
+    };
+    expr(d, x, level)
+}
+
+fn args(d: Text, n: Node, i: Int, sep: Text, acc: Text) -> Text
+{
+    if i == size(n)
+    {
+        acc
+    }
+    else
+    {
+        append(d, n, i, sep, acc, argument(d, at(n, i)))
+    }
+}
+
+fn append(d: Text, n: Node, i: Int, sep: Text, acc: Text, arg: Text) -> Text
+{
+    let prefix = if acc == ""
+    {
+        ""
+    }
+    else
+    {
+        cat(acc, sep)
+    };
+    if arg == ""
+    {
+        ""
+    }
+    else
+    {
+        args(d, n, i + 1, sep, cat(prefix, arg))
+    }
+}
+
+fn call(d: Text, n: Node, min: Int) -> Text
+{
+    let name = Node_value(n);
+    let space = d == "ml" || d == "logo";
+    let values = args(
+        d,
+        n,
+        0,
+        if space
+        {
+            " "
+        }
+        else
+        {
+            ", "
+        },
+        ""
+    );
+    let empty = if d == "ml"
+    {
+        " ()"
+    }
+    else
+    {
+        ""
+    };
+    let body = if size(n) == 0
+    {
+        cat(name, empty)
+    }
+    else
+    {
+        spaced(name, values)
+    };
+    if values == "" && size(n) > 0
+    {
+        ""
+    }
+    else
+    {
+        if !space
+        {
+            cat(name, group(values))
+        }
+        else
+        {
+            if min >= 9
+            {
+                group(body)
+            }
+            else
+            {
+                body
+            }
+        }
+    }
+}
+
+fn prefix(n: Node) -> Text
+{
+    let tag = Node_tag(n);
+    let head = if tag == "call"
+    {
+        Node_value(n)
+    }
+    else
+    {
+        if tag == "neg"
+        {
+            "-"
+        }
+        else
+        {
+            operator("lisp", tag)
+        }
+    };
+    let values = args("lisp", n, 0, " ", "");
+    if size(n) > 0 && values == ""
+    {
+        ""
+    }
+    else
+    {
+        group(
+            if values == ""
+            {
+                head
+            }
+            else
+            {
+                spaced(head, values)
+            }
+        )
+    }
+}
+
+fn negate(d: Text, n: Node, min: Int) -> Text
+{
+    let x = expr(d, at(n, 0), 8);
+    let op = if Node_tag(n) == "neg"
+    {
+        "-"
+    }
+    else
+    {
+        "not "
+    };
+    if x == ""
+    {
+        ""
+    }
+    else
+    {
+        if min > 8
+        {
+            group(cat(op, x))
+        }
+        else
+        {
+            cat(op, x)
+        }
+    }
+}
+
+fn literal(d: Text, v: Text) -> Text
+{
+    let b = v == "True" || v == "true";
+    if b || v == "False" || v == "false"
+    {
+        if d == "py"
+        {
+            if b
+            {
+                "True"
+            }
+            else
+            {
+                "False"
+            }
+        }
+        else
+        {
+            if b
+            {
+                "true"
+            }
+            else
+            {
+                "false"
+            }
+        }
+    }
+    else
+    {
+        if text_len(v) > 0 && char_code(text_at(v, 0)) >= 48 && char_code(text_at(v, 0)) <= 57
+        {
+            v
+        }
+        else
+        {
+            ""
+        }
+    }
+}
+
+fn expr(d: Text, n: Node, min: Int) -> Text
+{
+    let tag = Node_tag(n);
+    let name = Node_value(n);
+    if tag == "literal"
+    {
+        literal(d, name)
+    }
+    else
+    {
+        if tag == "var"
+        {
+            if d == "logo"
+            {
+                cat(":", name)
+            }
+            else
+            {
+                name
+            }
+        }
+        else
+        {
+            if d == "lisp"
+            {
+                prefix(n)
+            }
+            else
+            {
+                if tag == "call"
+                {
+                    call(d, n, min)
+                }
+                else
+                {
+                    if tag == "if"
+                    {
+                        conditional(d, n, min)
+                    }
+                    else
+                    {
+                        if tag == "neg" || tag == "not"
+                        {
+                            negate(d, n, min)
+                        }
+                        else
+                        {
+                            if size(n) == 2
+                            {
+                                infix(d, n, min, strength(tag))
+                            }
+                            else
+                            {
+                                ""
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn fields(d: Text, n: Node, sig: Signature) -> Signature
+{
+    let i = Signature_index(sig);
+    if i >= size(n) || Node_tag(at(n, i)) != "field"
+    {
+        sig
+    }
+    else
+    {
+        field(d, n, sig, at(n, i))
+    }
+}
+
+fn field(d: Text, n: Node, sig: Signature, p: Node) -> Signature
+{
+    let ty = Node_value(at(p, 0));
+    let name = Node_value(p);
+    let logo = join(
+        ":",
+        name,
+        if ty == "Int"
+        {
+            ""
+        }
+        else
+        {
+            cat(" as ", ty)
+        }
+    );
+    let param = if d == "logo"
+    {
+        logo
+    }
+    else
+    {
+        join(name, ": ", ty)
+    };
+    let previous = Signature_names(sig);
+    let comma = if previous == ""
+    {
+        ""
+    }
+    else
+    {
+        ", "
+    };
+    let next = if d == "ml"
+    {
+        cat(previous, cat(" ", name))
+    }
+    else
+    {
+        if d == "logo" || d == "lisp"
+        {
+            spaced(previous, param)
+        }
+        else
+        {
+            join(previous, comma, param)
+        }
+    };
+    let types = join(Signature_types(sig), ty, " -> ");
+    fields(d, n, Signature(next, types, Signature_index(sig) + 1))
+}
+
+fn header(d: Text, name: Text, sig: Signature, ty: Text) -> Text
+{
+    let params = Signature_names(sig);
+    let result = cat(" -> ", ty);
+    let typed = join(name, group(params), result);
+    if d == "rs"
+    {
+        join("fn ", typed, "\n{\n")
+    }
+    else
+    {
+        if d == "py"
+        {
+            join("def ", typed, ":\n")
+        }
+        else
+        {
+            if d == "ex"
+            {
+                join("def ", typed, " do\n")
+            }
+            else
+            {
+                if d == "logo"
+                {
+                    join("to ", spaced(name, params), cat(result, "\n"))
+                }
+                else
+                {
+                    if d == "lisp"
+                    {
+                        join(cat("(defn ", name), join(" [", params, "]"), cat(result, "\n"))
+                    }
+                    else
+                    {
+                        join(
+                            join(name, " : ", Signature_types(sig)),
+                            cat(ty, "\n"),
+                            join(name, params, " =\n")
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn binding(d: Text, name: Text, value: Text, first: Bool) -> Text
+{
+    let assign = join(name, " = ", value);
+    if d == "rs"
+    {
+        join("    let ", assign, ";\n")
+    }
+    else
+    {
+        if d == "py"
+        {
+            join("    ", assign, "\n")
+        }
+        else
+        {
+            if d == "ml"
+            {
+                join("  let ", assign, " in\n")
+            }
+            else
+            {
+                if d == "logo"
+                {
+                    join("  make \"", spaced(name, value), "\n")
+                }
+                else
+                {
+                    if d == "lisp"
+                    {
+                        cat(
+                            if first
+                            {
+                                "  (let ["
+                            }
+                            else
+                            {
+                                "\n        "
+                            },
+                            spaced(name, value)
+                        )
+                    }
+                    else
+                    {
+                        join("  ", assign, "\n")
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn body(d: Text, value: Text, local: Bool) -> Text
+{
+    if d == "rs"
+    {
+        join("    ", value, "\n}\n")
+    }
+    else
+    {
+        if d == "py"
+        {
+            join("    return ", value, "\n")
+        }
+        else
+        {
+            if d == "ml"
+            {
+                join("  ", value, "\n")
+            }
+            else
+            {
+                if d == "logo"
+                {
+                    join("  output ", value, "\nend\n")
+                }
+                else
+                {
+                    if d == "lisp"
+                    {
+                        if local
+                        {
+                            join("]\n    ", value, "))\n")
+                        }
+                        else
+                        {
+                            join("  ", value, ")\n")
+                        }
+                    }
+                    else
+                    {
+                        join("  ", value, "\nend\n")
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn block(d: Text, n: Node, i: Int, local: Bool, out: Text) -> Text
+{
+    if i >= size(n) || size(at(n, i)) != 1
+    {
+        ""
+    }
+    else
+    {
+        line(d, n, i, local, out, at(n, i), expr(d, at(at(n, i), 0), 0))
+    }
+}
+
+fn line(d: Text, n: Node, i: Int, local: Bool, out: Text, item: Node, value: Text) -> Text
+{
+    if value == ""
+    {
+        ""
+    }
+    else
+    {
+        if Node_tag(item) == "let"
+        {
+            block(d, n, i + 1, true, cat(out, binding(d, Node_value(item), value, !local)))
+        }
+        else
+        {
+            if Node_tag(item) == "body" && i + 1 == size(n)
+            {
+                cat(out, body(d, value, local))
+            }
+            else
+            {
+                ""
+            }
+        }
+    }
+}
+
+fn declaration(d: Text, n: Node) -> Text
+{
+    let sig = fields(d, n, Signature("", "", 0));
+    let i = Signature_index(sig);
+    if Node_tag(n) != "fn" || i >= size(n) || Node_tag(at(n, i)) != "result"
+    {
+        ""
+    }
+    else
+    {
+        block(d, n, i + 1, false, header(d, Node_value(n), sig, Node_value(at(n, i))))
+    }
+}
+
+fn file(d: Text, nodes: Children, i: Int, acc: Text) -> Text
+{
+    if i == Children_len(nodes)
+    {
+        acc
+    }
+    else
+    {
+        more(d, nodes, i, acc, declaration(d, Children_get(nodes, i)))
+    }
+}
+
+fn more(d: Text, nodes: Children, i: Int, acc: Text, part: Text) -> Text
+{
+    if part == ""
+    {
+        ""
+    }
+    else
+    {
+        file(
+            d,
+            nodes,
+            i + 1,
+            join(
+                acc,
+                if i == 0
+                {
+                    ""
+                }
+                else
+                {
+                    "\n"
+                },
+                part
+            )
+        )
+    }
+}
+
+// The input to render is the scalar source returned by LawPortable.program.
+// Reject unsupported nodes rather than quietly dropping a contract or effect.
+fn render(source: Text, dialect: Text) -> Text
+{
+    let parsed = parse_source(utf8(source));
+    if !supported(dialect) || Errors_len(Report_errors(parsed)) != 0
+    {
+        ""
+    }
+    else
+    {
+        file(dialect, Report_declarations(parsed), 0, "")
+    }
+}
+
+fn project(s: Spec, dialect: Text, seed: Int, count: Int) -> Text
+{
+    if !supported(dialect)
+    {
+        ""
+    }
+    else
+    {
+        render(program(s, seed, count), dialect)
+    }
+}

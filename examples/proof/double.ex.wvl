@@ -1,0 +1,4 @@
+law double_flip(x: Bool) do
+  ((not (not x)) == x)
+  by goal
+end

@@ -1,0 +1,367 @@
+module ViewDecl
+
+import Stream (
+    Pos,
+    Read,
+    here,
+    peek,
+    next,
+    expect,
+    name,
+    fail,
+    stuck,
+    kind,
+    node,
+    rest,
+    tree,
+    leaf,
+    style,
+    rich,
+    range,
+    soft,
+    stem
+)
+import Syntax (
+    Node,
+    Children,
+    attach,
+    one,
+    empty
+)
+import ViewExpr (
+    expression,
+    pattern
+)
+
+export
+    infix_decl
+
+fn fields(c: Pos, out: Node) -> Read
+{
+    let ty = expect(name(c), ":");
+    let part = tree(c, "field", here(c), one(leaf(ty, "type")));
+    let after = name(ty);
+    let more = attach(out, part);
+    if peek(after, ",")
+    {
+        fields(next(after), more)
+    }
+    else
+    {
+        Read(expect(after, ")"), more)
+    }
+}
+
+fn effects(c: Pos, out: Node) -> Read
+{
+    let updated = attach(out, leaf(c, "effect"));
+    let at = name(c);
+    if peek(at, ",")
+    {
+        effects(next(at), updated)
+    }
+    else
+    {
+        Read(
+            if style(c) == 1
+            {
+                expect(at, "}")
+            }
+            else
+            {
+                at
+            },
+            updated
+        )
+    }
+}
+
+fn needs_list(c: Pos, out: Node) -> Read
+{
+    let at = if style(c) == 1
+    {
+        expect(next(c), "{")
+    }
+    else
+    {
+        next(c)
+    };
+    if !peek(c, "needs")
+    {
+        Read(c, out)
+    }
+    else
+    {
+        if style(c) == 1 && peek(at, "}")
+        {
+            Read(next(at), out)
+        }
+        else
+        {
+            effects(at, out)
+        }
+    }
+}
+
+fn normal_header(c: Pos) -> Read
+{
+    let id = expect(
+        c,
+        if style(c) == 1
+        {
+            "fn"
+        }
+        else
+        {
+            "def"
+        }
+    );
+    let header = tree(c, "fn", here(id), empty());
+    let at = expect(name(id), "(");
+    let params = if peek(at, ")")
+    {
+        Read(next(at), header)
+    }
+    else
+    {
+        fields(at, header)
+    };
+    let result = expect(rest(params), "->");
+    let needs = needs_list(name(result), attach(node(params), leaf(result, "result")));
+    let q = rest(needs);
+    let start = if style(c) == 2
+    {
+        expect(expect(expect(q, ":"), "<newline>"), "<indent>")
+    }
+    else
+    {
+        if style(c) == 5
+        {
+            expect(expect(q, "do"), "<newline>")
+        }
+        else
+        {
+            q
+        }
+    };
+    Read(start, node(needs))
+}
+
+fn ml_fields(c: Pos, types: Children, i: Int, out: Node) -> Read
+{
+    if i == Children_len(types)
+    {
+        Read(soft(expect(c, "="), "<newline>"), out)
+    }
+    else
+    {
+        ml_fields(
+            name(c),
+            types,
+            i + 1,
+            attach(out, tree(c, "field", here(c), one(Children_get(types, i))))
+        )
+    }
+}
+
+fn ml_head(c: Pos, id: Pos, types: Children) -> Read
+{
+    let after = name(c);
+    let out = tree(id, "fn", here(id), one(leaf(c, "result")));
+    if peek(after, "->")
+    {
+        ml_head(next(after), id, Children_push(types, leaf(c, "type")))
+    }
+    else
+    {
+        equation(needs_list(after, out), types, id)
+    }
+}
+
+fn equation(p: Read, types: Children, id: Pos) -> Read
+{
+    let second = expect(rest(p), "<newline>");
+    let base = if rich(id) && here(second) == stem(here(id))
+    {
+        here(second)
+    }
+    else
+    {
+        here(id)
+    };
+    ml_fields(expect(second, base), types, 0, node(p))
+}
+
+fn header(c: Pos) -> Read
+{
+    if style(c) == 3
+    {
+        ml_head(expect(name(c), ":"), c, empty())
+    }
+    else
+    {
+        normal_header(c)
+    }
+}
+
+fn binding(c: Pos, out: Node) -> Read
+{
+    let id = if style(c) == 1 || style(c) == 3
+    {
+        next(c)
+    }
+    else
+    {
+        c
+    };
+    let p = expression(expect(name(id), "="));
+    let updated = attach(out, tree(c, "let", here(id), one(node(p))));
+    let q = rest(p);
+    let end = if style(c) == 1
+    {
+        expect(q, ";")
+    }
+    else
+    {
+        if style(c) == 3
+        {
+            soft(expect(q, "in"), "<newline>")
+        }
+        else
+        {
+            expect(q, "<newline>")
+        }
+    };
+    bindings(end, updated)
+}
+
+fn bindings(c: Pos, out: Node) -> Read
+{
+    let local = if style(c) == 1 || style(c) == 3
+    {
+        peek(c, "let")
+    }
+    else
+    {
+        kind(c) == 1 && peek(next(c), "=")
+    };
+    if local
+    {
+        binding(c, out)
+    }
+    else
+    {
+        Read(c, out)
+    }
+}
+
+fn contract(c: Pos, out: Node) -> Read
+{
+    let first = if style(c) == 1
+    {
+        expect(next(c), "{")
+    }
+    else
+    {
+        next(c)
+    };
+    let p = expression(first);
+    let updated = attach(out, tree(c, here(c), "", one(node(p))));
+    contracts(
+        expect(
+            rest(p),
+            if style(c) == 1
+            {
+                "}"
+            }
+            else
+            {
+                "<newline>"
+            }
+        ),
+        updated
+    )
+}
+
+fn contracts(c: Pos, out: Node) -> Read
+{
+    if peek(c, "requires") || peek(c, "ensures")
+    {
+        contract(c, out)
+    }
+    else
+    {
+        bindings(
+            if style(c) == 1
+            {
+                expect(c, "{")
+            }
+            else
+            {
+                c
+            },
+            out
+        )
+    }
+}
+
+fn body(c: Pos, out: Node) -> Read
+{
+    let matched = style(c) == 2 && rich(c) && peek(c, "match");
+    let begin = if style(c) == 2 && !matched
+    {
+        expect(c, "return")
+    }
+    else
+    {
+        c
+    };
+    let p = if matched
+    {
+        pattern(begin)
+    }
+    else
+    {
+        expression(begin)
+    };
+    let more = attach(out, tree(begin, "body", "", one(node(p))));
+    let q = rest(p);
+    let end = if style(c) == 1
+    {
+        expect(q, "}")
+    }
+    else
+    {
+        if matched
+        {
+            q
+        }
+        else
+        {
+            expect(q, "<newline>")
+        }
+    };
+    let last = if style(c) == 2
+    {
+        expect(end, "<dedent>")
+    }
+    else
+    {
+        if style(c) == 5
+        {
+            expect(expect(end, "end"), "<newline>")
+        }
+        else
+        {
+            end
+        }
+    };
+    Read(last, more)
+}
+
+fn infix_decl(c: Pos) -> Read
+{
+    let start = header(c);
+    let block = contracts(rest(start), node(start));
+    body(rest(block), node(block))
+}

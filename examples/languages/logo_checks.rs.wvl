@@ -1,0 +1,116 @@
+module LittleLogoChecks
+
+import Grammar (
+    Rules,
+    success
+)
+import LittleLogo (
+    language,
+    readProgram,
+    programTree,
+    run,
+    execute,
+    Program,
+    Statement,
+    Command,
+    Drawing,
+    Lines,
+    Segment,
+    okay,
+    reason,
+    errorLine,
+    errorColumn
+)
+
+export
+    main
+
+fn square(g: Rules) -> Bool
+{
+    let p = readProgram(
+        g,
+        "to square :size\nrepeat 4 [ forward :size right 360/4 ]\nend\nsquare 50 square 100"
+    );
+    let tree = programTree(p);
+    let d = execute(p, 100);
+    let lines = Drawing_lines(d);
+    let taught = cases(
+        Statement_command(Program_get(tree, 0)),
+        Teach(name, param, body), name == "square" && param == "size" && Program_len(body) == 1,
+        _, false
+    );
+    success(p) && taught && Program_len(tree) == 3 && okay(d) && Lines_len(lines) == 8
+        && Drawing_x(d) == 0 && Drawing_y(d) == 0 && Drawing_heading(d) == 0
+        && Segment_y1(Lines_get(lines, 0)) == 50000000
+        && Segment_x1(Lines_get(lines, 5)) == 100000000
+}
+
+fn expressions(g: Rules) -> Bool
+{
+    let d = run(g, "right 2*(90-45) forward 60 - 3 * (2 + 3) - 3 left 90 forward 8/2/2");
+    let nested = run(
+        g,
+        "to stride :size forward :size end to pair :size stride :size stride :size+1 end pair 4"
+    );
+    okay(d) && Drawing_x(d) == 42000000 && Drawing_y(d) == 2000000 && Drawing_heading(d) == 0
+        && okay(nested) && Drawing_y(nested) == 9000000
+}
+
+fn errors(g: Rules) -> Bool
+{
+    let unknown = run(g, "forward 1\n  mystery 2");
+    let broken = run(g, "repeat 4 [\n forward 30");
+    let divide = run(g, "forward 3/0");
+    let stopped = execute(readProgram(g, "to again :x again :x end again 5"), 12);
+    !okay(unknown) && reason(unknown) == "unknown word mystery" && errorLine(unknown) == 2
+        && errorColumn(unknown) == 3 && Lines_len(Drawing_lines(unknown)) == 1 && !okay(broken)
+        && errorLine(broken) == 2 && Lines_len(Drawing_lines(broken)) == 0
+        && reason(divide) == "cannot divide by zero" && errorColumn(divide) == 11
+        && reason(stopped) == "step limit reached" && Drawing_remaining(stopped) == 0
+        && reason(run(g, "repeat 1-3 [forward 10]")) == "negative repeat count"
+        && reason(run(g, "forward :n")) == "unknown parameter :n"
+        && !okay(run(g, "forward 1000000 * 2"))
+}
+
+fn flower(g: Rules) -> Bool
+{
+    let lesson =
+        "to square :size\n repeat 4 [forward :size right 90]\nend\nrepeat 36 [square 100 right 10]";
+    let d = run(g, lesson);
+    okay(d) && Lines_len(Drawing_lines(d)) == 144 && Drawing_heading(d) == 0 && Drawing_x(d) == 0
+        && Drawing_y(d) == 0
+}
+
+fn main() -> Int
+{
+    let g = language();
+    if !square(g)
+    {
+        1
+    }
+    else
+    {
+        if !expressions(g)
+        {
+            2
+        }
+        else
+        {
+            if !errors(g)
+            {
+                3
+            }
+            else
+            {
+                if !flower(g)
+                {
+                    4
+                }
+                else
+                {
+                    42
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,20 @@
+module Client
+
+import Counter (
+    Task,
+    Answer,
+    writable
+)
+import Sample (
+    sample
+)
+
+export
+    program,
+    main
+
+(defn program [] -> Task
+  (sample))
+
+(defn main [] -> Answer
+  (writable (program)))

@@ -1,0 +1,14 @@
+module JoinTask
+
+import Counter (
+    Task,
+    Resume,
+    and_then
+)
+
+export
+    join_task
+
+to join_task :work as Task :tail as Resume -> Task
+  output and_then :work :tail
+end

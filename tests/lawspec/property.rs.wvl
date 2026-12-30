@@ -1,0 +1,184 @@
+module PropertyTests
+
+import LawProperty (
+    Plan,
+    Failure,
+    Outcome,
+    Result,
+    run,
+    check,
+    defaults,
+    sampled,
+    replay,
+    diagnostic
+)
+
+export
+    main,
+    failureMessage
+
+// Deliberately narrow defect at the third generated value for seed 42.
+fn gap(x: Int) -> Bool
+{
+    x != 961371815
+}
+
+fn signedGap(x: Int) -> Bool
+{
+    x != -1226992407
+}
+
+fn except(omitted: Int, x: Int) -> Bool
+{
+    x != omitted
+}
+
+fn valid(x: Int) -> Bool
+{
+    x / 2 * 2 + x % 2 == x
+}
+
+fn witness(r: Result, i: Int, x: Int, y: Int) -> Bool
+{
+    cases(
+        Result_outcome(r),
+        Falsified(f), Result_checked(r) == i && Failure_trial(f) == i && Failure_original(f) == x
+            && Failure_reduced(f) == y && Failure_probes(f) >= 0 && Failure_probes(f) <= 33,
+        _, false
+    )
+}
+
+fn sequences() -> Bool
+{
+    let r = check("gap", 42, 3, gap);
+    let earlier = check("negative", 42, 3, signedGap);
+    let short = check("gap", 42, 2, gap);
+    let otherSeed = check("gap", 43, 3, gap);
+    let altered = with_Result_plan(r, defaults(43, 3));
+    witness(r, 11, 961371815, 961371815) && witness(earlier, 10, -1226992407, -1226992407)
+        && witness(check("first", 42, 1, except(42)), 9, 42, 42) && sampled(short)
+        && Result_checked(short) == 10 && sampled(otherSeed) && replay(r, gap)
+        && replay(earlier, signedGap) && !replay(r, valid) && !replay(altered, gap)
+        && !replay(short, gap) && diagnostic(r) == diagnostic(check("gap", 42, 3, gap))
+}
+// Check every portable boundary in order with a captured parameter.
+fn edge(i: Int, x: Int) -> Bool
+{
+    let r = check("edge", 42, 1, except(x));
+    witness(r, i, x, x) && replay(r, except(x))
+}
+
+fn edges() -> Bool
+{
+    edge(1, -2147483648) && edge(2, 2147483647) && edge(3, -1) && edge(4, 0) && edge(5, 1)
+        && edge(6, -2147483647) && edge(7, 2147483646) && edge(8, 2)
+}
+
+fn positive(x: Int) -> Bool
+{
+    x < 17
+}
+
+fn negative(x: Int) -> Bool
+{
+    x > -73
+}
+
+fn punctured(x: Int) -> Bool
+{
+    x % 2 != 0 || x > -10
+}
+
+fn rejectsAll(x: Int) -> Bool
+{
+    false
+}
+
+fn shrinking() -> Bool
+{
+    let up = check("limit", 1, 10, positive);
+    let down = check("floor", 1, 10, negative);
+    let holes = check("holes", 1, 2, punctured);
+    let left = run("left", Plan(1, 2, -31, -10), rejectsAll);
+    let right = run("right", Plan(1, 2, 8, 31), rejectsAll);
+    let always = check("all", 3, 1, rejectsAll);
+    witness(up, 2, 2147483647, 17) && replay(up, positive) && witness(down, 1, -2147483648, -73)
+        && replay(down, negative)
+        && cases(
+        Result_outcome(holes),
+        Falsified(f), !punctured(Failure_reduced(f)) && punctured(Failure_reduced(f) + 1),
+        _, false
+    ) && witness(left, 1, -31, -10) && witness(right, 1, 8, 8) && witness(always, 1, -2147483648, 0)
+        && replay(always, rejectsAll)
+}
+
+fn limited(x: Int) -> Bool
+{
+    x >= -90 && x <= -12
+}
+
+fn one(x: Int) -> Bool
+{
+    x == 99
+}
+
+fn limits() -> Bool
+{
+    let full = check("identity", 2147483646, 512, valid);
+    let tiny = run("singleton", Plan(1, 2, 99, 99), one);
+    let region = run("bounds", Plan(12345, 512, -90, -12), limited);
+    sampled(full) && Result_checked(full) == 520 && sampled(tiny) && sampled(region)
+        && diagnostic(tiny) == "singleton — sampled trials=10 seed=1 count=2 range=99..99"
+}
+
+fn invalid(p: Plan) -> Bool
+{
+    let r = run("bad", p, rejectsAll);
+    !sampled(r) && Result_checked(r) == 0 && !replay(r, rejectsAll)
+        && cases(Result_outcome(r), InvalidPlan(why), why != "", _, false)
+}
+
+fn rejected() -> Bool
+{
+    invalid(defaults(0, 1)) && invalid(defaults(2147483647, 1)) && invalid(defaults(1, 0))
+        && invalid(defaults(1, 513)) && invalid(Plan(1, 1, 2, 1))
+        && invalid(Plan(1, 1, -2147483649, 0)) && invalid(Plan(1, 1, 0, 2147483648))
+}
+
+fn failureMessage() -> Text
+{
+    diagnostic(check("floor", 1, 10, negative))
+}
+
+fn main() -> Int
+{
+    if !sequences() || !edges()
+    {
+        1
+    }
+    else
+    {
+        if !shrinking()
+        {
+            2
+        }
+        else
+        {
+            if !limits()
+            {
+                3
+            }
+            else
+            {
+                if !rejected()
+                {
+                    4
+                }
+                else
+                {
+                    42
+                }
+            }
+        }
+    }
+}

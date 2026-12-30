@@ -1,0 +1,23 @@
+fn Source(start: Sender) -> Process
+{
+    let private = channel();
+    let grant = send_receiver(start, private);
+    send(private, 42)
+}
+
+fn Listener(port: Receiver) -> Process
+{
+    let link = receive_receiver(port);
+    let value = receive(link);
+    emit(observed, value)
+}
+
+fn main() -> Process
+{
+    let start = channel();
+    let port = channel();
+    let a = spawn(Source(start));
+    let relay = spawn(ForwardPort(start, port));
+    let listener = spawn(Listener(port));
+    expect(observed, 42)
+}

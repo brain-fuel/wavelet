@@ -1,0 +1,12 @@
+module Start
+
+import Counter (
+    Task,
+    pick
+)
+
+export
+    start
+
+def start() -> Task:
+    return pick(2, 5)

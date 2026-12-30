@@ -1,0 +1,28 @@
+module UnaryProofs
+grants
+
+import LawSolver (
+    verifyText
+)
+import UnaryLaws (
+    source,
+    guarded,
+    impossible,
+    unsafe,
+    broken
+)
+
+export
+    main
+
+fn main() -> Bool needs { Process }
+{
+    let all = verifyText(source());
+    let good = verifyText(guarded());
+    let none = verifyText(impossible());
+    let unsafeResult = verifyText(unsafe());
+    let expected =
+        "same predicate — proved\nvalid flags — proved\nflags round trip — proved\non valid tags — proved\n";
+    all == expected && good == "bound — proved\n" && none == "bound — inconsistent\n"
+        && unsafeResult == "bound — possible undefined operation\n"
+}

@@ -1,0 +1,117 @@
+module Functions
+
+import Reader (
+    Cursor,
+    next,
+    expect,
+    name,
+    fail,
+    stuck,
+    here,
+    peek
+)
+import Syntax (
+    Node,
+    Children,
+    Parse,
+    leaf,
+    tree,
+    node,
+    rest,
+    attach,
+    one,
+    empty
+)
+import Header (
+    fields,
+    names
+)
+import Expression (
+    expression
+)
+
+export
+    function
+
+fn effects(c: Cursor, out: Node) -> Parse
+{
+    let start = expect(next(c), "{");
+    let list = if peek(start, "}")
+    {
+        Parse(start, out)
+    }
+    else
+    {
+        names(start, "effect", out)
+    };
+    Parse(expect(rest(list), "}"), node(list))
+}
+
+fn signature(c: Cursor) -> Parse
+{
+    let id = expect(c, "fn");
+    let header = tree(c, "fn", here(id), empty());
+    let params = fields(expect(name(id), "("), ")", header);
+    let result = expect(rest(params), "->");
+    let out = attach(node(params), leaf(result, "result"));
+    let after = name(result);
+    if peek(after, "needs")
+    {
+        effects(after, out)
+    }
+    else
+    {
+        Parse(after, out)
+    }
+}
+
+fn contracts(c: Cursor, out: Node) -> Parse
+{
+    if peek(c, "requires") || peek(c, "ensures")
+    {
+        contract(c, out)
+    }
+    else
+    {
+        Parse(expect(c, "{"), out)
+    }
+}
+
+fn contract(c: Cursor, out: Node) -> Parse
+{
+    let goal = expression(expect(next(c), "{"));
+    let updated = attach(out, tree(c, here(c), "", one(node(goal))));
+    contracts(expect(rest(goal), "}"), updated)
+}
+
+fn binding(c: Cursor, out: Node) -> Parse
+{
+    let id = next(c);
+    let value = expression(expect(name(id), "="));
+    let updated = attach(out, tree(c, "let", here(id), one(node(value))));
+    bindings(expect(rest(value), ";"), updated)
+}
+
+fn bindings(c: Cursor, out: Node) -> Parse
+{
+    if peek(c, "let")
+    {
+        binding(c, out)
+    }
+    else
+    {
+        Parse(c, out)
+    }
+}
+
+fn function(c: Cursor) -> Parse
+{
+    let head = signature(c);
+    let start = contracts(rest(head), node(head));
+    let block = bindings(rest(start), node(start));
+    let body = expression(rest(block));
+    Parse(
+        expect(rest(body), "}"),
+        attach(node(block), tree(rest(block), "body", "", one(node(body))))
+    )
+}

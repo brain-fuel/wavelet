@@ -1,0 +1,23 @@
+Counter : Receiver -> Process
+Counter inbox =
+  let a = (receive_request (inbox)) in
+  let x = (amount (a)) in
+  let ra = (reply_to (a)) in
+  let check_a = (ensure ((x > 0))) in
+  let first = (send (ra) (x)) in
+  let b = (receive_request (inbox)) in
+  let y = (amount (b)) in
+  let rb = (reply_to (b)) in
+  let check_b = (ensure ((y > 0))) in
+  let total = (x + y) in
+  let second = (send (rb) (total)) in
+  (emit (total) (total))
+
+main : Process
+main =
+  let inbox = (mailbox (1)) in
+  let worker = (spawn ((Counter (inbox)))) in
+  let alice = (spawn ((Ask (inbox) (7)))) in
+  let bob = (spawn ((Ask (inbox) (11)))) in
+  let law = (expect (total) (18)) in
+  (count (response) (2))

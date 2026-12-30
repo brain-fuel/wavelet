@@ -1,0 +1,40 @@
+module trees
+
+import resources (
+    Ticket,
+    use_once
+)
+
+export
+    Op,
+    Pair,
+    interpret,
+    get
+
+enum Op
+{
+    Add(value: Int),
+    Skip
+}
+
+struct Pair
+{
+    left: Op,
+    right: Op
+}
+
+fn interpret(tree: Pair) -> Int
+{
+    cases(
+        tree,
+        Pair(Skip(), Skip()), 0,
+        Pair(Add(i), Skip()), i,
+        Pair(Skip(), Add(i)), i,
+        Pair(Add(i), Add(j)), use_once(i, j)
+    )
+}
+
+fn get(tree: Op, ticket: Ticket) -> Int
+{
+    cases(tree, Skip(), consume(ticket), Add(i), consume(ticket) + i)
+}

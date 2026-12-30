@@ -1,0 +1,4 @@
+to main -> Bytes
+  make "word symbol_word 66051 4
+  output pack_uint :word 4 false
+end

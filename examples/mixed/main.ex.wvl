@@ -1,0 +1,5 @@
+# Print the number of whole or partial minutes until the deadline.
+def main(due: Int) -> Unit needs Clock, Console do
+  requires due >= 0
+  due |> remaining() |> minutes() |> print()
+end

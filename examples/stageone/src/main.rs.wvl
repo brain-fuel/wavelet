@@ -1,0 +1,18 @@
+module Demo
+
+import Demo.Numbers (
+    Score,
+    score
+)
+import Demo.Labels (
+    bonus
+)
+
+export
+    main
+
+fn main() -> Int
+{
+    let result = score(7, 5);
+    Score_points(result) + bonus("Wavelet")
+}

@@ -1,0 +1,62 @@
+// Scalar paths of the portable library import adapter.
+fn checked_sum(x: Int, y: Int) -> Int
+{
+    let value = x + y;
+    if value > 2147483647 || value < -2147483648
+    {
+        4294967296
+    }
+    else
+    {
+        value
+    }
+}
+
+fn utf8_count(data: Int, size: Int) -> Int
+{
+    let low = data % 256;
+    if size == 0
+    {
+        0
+    }
+    else
+    {
+        let_count(low) + utf8_count(data / 256, size - 1)
+    }
+}
+
+fn let_count(byte: Int) -> Int
+{
+    if byte >= 128 && byte < 192
+    {
+        0
+    }
+    else
+    {
+        1
+    }
+}
+
+fn nibble(ascii: Int) -> Int
+{
+    if ascii < 58
+    {
+        ascii - 48
+    }
+    else
+    {
+        ascii - 87
+    }
+}
+
+fn decimal_digits(data: Int, size: Int, value: Int) -> Int
+{
+    if size == 0
+    {
+        value
+    }
+    else
+    {
+        decimal_digits(data / 256, size - 1, value * 10 + data % 256 - 48)
+    }
+}

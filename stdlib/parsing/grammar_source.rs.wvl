@@ -1,0 +1,627 @@
+module GrammarSource
+
+import Grammar (
+    Rules,
+    Expr,
+    Parse,
+    Node,
+    grammar,
+    rule,
+    lit,
+    ref,
+    satisfy,
+    oneOf,
+    seq,
+    alt,
+    many,
+    some,
+    optional,
+    empty,
+    between,
+    separated1,
+    parse,
+    success,
+    expected,
+    offset,
+    line,
+    column,
+    root,
+    node,
+    label,
+    spelling,
+    count,
+    child
+)
+
+export
+    Definition,
+    compile,
+    valid,
+    rules,
+    diagnostic,
+    errorOffset,
+    errorLine,
+    errorColumn
+
+// A grammar declaration contains rules and tokens. Both read literally.
+// Write whitespace explicitly in a production. The start rule is TOP if
+// defined, otherwise the first declaration. Actions are labels on branches.
+struct Definition
+{
+    grammar: Rules,
+    diagnostic: Text,
+    at: Int,
+    row: Int,
+    column: Int
+}
+
+type Declared = Set<Text>
+
+struct Book
+{
+    names: Declared,
+    problem: Text,
+    at: Int
+}
+
+struct Interval
+{
+    low: Int,
+    high: Int
+}
+
+type Intervals = Vec<Interval>
+
+fn valid(d: Definition) -> Bool
+{
+    Definition_diagnostic(d) == ""
+}
+
+fn rules(d: Definition) -> Rules
+    requires
+    {
+        valid(d)
+    }
+{
+    Definition_grammar(d)
+}
+
+fn diagnostic(d: Definition) -> Text
+{
+    Definition_diagnostic(d)
+}
+
+fn errorOffset(d: Definition) -> Int
+{
+    Definition_at(d)
+}
+
+fn errorLine(d: Definition) -> Int
+{
+    Definition_row(d)
+}
+
+fn errorColumn(d: Definition) -> Int
+{
+    Definition_column(d)
+}
+
+fn digit(c: Char) -> Bool
+{
+    char_code(c) >= 48 && char_code(c) <= 57
+}
+
+fn initial(c: Char) -> Bool
+{
+    let n = char_code(c);
+    (n >= 65 && n <= 90) || (n >= 97 && n <= 122) || n == 95
+}
+
+fn wordChar(c: Char) -> Bool
+{
+    initial(c) || digit(c)
+}
+
+fn space(c: Char) -> Bool
+{
+    let n = char_code(c);
+    n == 32 || n == 9 || n == 10 || n == 13
+}
+
+fn anyChar(c: Char) -> Bool
+{
+    true
+}
+
+fn onLine(c: Char) -> Bool
+{
+    char_code(c) != 10 && char_code(c) != 13
+}
+
+fn ordinary(delimiter: Int, c: Char) -> Bool
+{
+    onLine(c) && char_code(c) != 92 && char_code(c) != delimiter
+}
+
+fn classChar(c: Char) -> Bool
+{
+    ordinary(93, c) && char_code(c) != 45 && char_code(c) != 94
+}
+
+fn escaped() -> Expr
+{
+    seq(lit(char_text(char_of(92))), oneOf("ntr\\'\"[]-^"))
+}
+
+fn quoted(delimiter: Int) -> Expr
+{
+    let q = lit(char_text(char_of(delimiter)));
+    between(q, many(alt(satisfy("literal character", ordinary(delimiter)), escaped())), q)
+}
+
+fn gap() -> Expr
+{
+    let comment = seq(lit("#"), many(satisfy("comment", onLine)));
+    many(alt(satisfy("whitespace", space), comment))
+}
+
+fn lex(s: Text) -> Expr
+{
+    seq(lit(s), gap())
+}
+
+fn idToken() -> Expr
+{
+    seq(ref("id"), gap())
+}
+
+// The metalanguage itself is defined with the same chart combinators.
+fn declarations() -> Rules
+{
+    let g0 = grammar("file");
+    let block = between(seq(lex("grammar"), idToken()), seq(lex("{"), ref("body")), lex("}"));
+    let g1 = rule(g0, "file", "file", seq(gap(), alt(block, ref("body"))));
+    let g2 = rule(g1, "body", "body", some(ref("declaration")));
+    let keyword = seq(alt(lit("rule"), lit("token")), seq(satisfy("space", space), gap()));
+    let branches = separated1(ref("branch"), lex("|"));
+    let body = between(lex("{"), branches, lex("}"));
+    let g3 = rule(
+        g2,
+        "declaration",
+        "declaration",
+        seq(keyword, seq(idToken(), seq(body, optional(lex(";")))))
+    );
+    let g4 = rule(g3, "branch", "branch", seq(ref("sequence"), optional(seq(lex("=>"), idToken()))));
+    let g5 = rule(g4, "sequence", "sequence", some(ref("term")));
+    let g6 = rule(g5, "term", "term", seq(ref("atom"), seq(optional(ref("quantifier")), gap())));
+    let g7 = rule(g6, "quantifier", "quantifier", oneOf("+*?"));
+    rule(
+        g7,
+        "id",
+        "id",
+        seq(satisfy("identifier", initial), many(satisfy("name character", wordChar)))
+    )
+}
+
+fn syntax() -> Rules
+{
+    let g0 = declarations();
+    let g1 = rule(g0, "atom", "reference", between(lit("<"), ref("id"), lit(">")));
+    let g2 = rule(g1, "atom", "literal", alt(quoted(39), quoted(34)));
+    let g3 = rule(
+        g2,
+        "atom",
+        "group",
+        between(lex("("), separated1(ref("sequence"), lex("|")), lit(")"))
+    );
+    let g4 = rule(g3, "atom", "wildcard", lit("."));
+    let g5 = rule(g4, "atom", "class", seq(lit(char_text(char_of(92))), oneOf("dswDSW")));
+    let g6 = rule(g5, "atom", "positive", between(lit("["), some(ref("element")), lit("]")));
+    let g7 = rule(g6, "atom", "negative", between(lit("[^"), some(ref("element")), lit("]")));
+    let g8 = rule(g7, "element", "range", between(ref("bound"), lit("-"), ref("bound")));
+    let g9 = rule(g8, "element", "single", ref("bound"));
+    rule(g9, "bound", "bound", alt(satisfy("character", classChar), escaped()))
+}
+
+fn escapedValue(c: Char) -> Char
+{
+    let n = char_code(c);
+    if n == 110
+    {
+        char_of(10)
+    }
+    else
+    {
+        if n == 116
+        {
+            char_of(9)
+        }
+        else
+        {
+            if n == 114
+            {
+                char_of(13)
+            }
+            else
+            {
+                c
+            }
+        }
+    }
+}
+
+fn unquote(s: Text, i: Int, resultText: Text) -> Text
+{
+    if i + 1 == text_len(s)
+    {
+        resultText
+    }
+    else
+    {
+        if char_code(text_at(s, i)) == 92
+        {
+            unquote(s, i + 2, text_concat(resultText, char_text(escapedValue(text_at(s, i + 1)))))
+        }
+        else
+        {
+            unquote(s, i + 1, text_concat(resultText, char_text(text_at(s, i))))
+        }
+    }
+}
+
+fn boundary(p: Parse, n: Int, i: Int) -> Int
+{
+    let s = spelling(p, child(p, n, i));
+    char_code(
+        if text_len(s) == 1
+        {
+            text_at(s, 0)
+        }
+        else
+        {
+            escapedValue(text_at(s, 1))
+        }
+    )
+}
+
+fn interval(p: Parse, n: Int) -> Interval
+{
+    let low = boundary(p, n, 0);
+    Interval(
+        low,
+        if count(p, n) == 1
+        {
+            low
+        }
+        else
+        {
+            boundary(p, n, 1)
+        }
+    )
+}
+
+fn nameOf(p: Parse, n: Int) -> Text
+{
+    spelling(p, child(p, n, 0))
+}
+
+fn issue(book: Book, p: Parse, n: Int, description: Text) -> Book
+{
+    Book(Book_names(book), description, Node_start(node(p, n)))
+}
+
+fn collect(p: Parse, body: Int, i: Int, book: Book) -> Book
+{
+    if i == count(p, body) || Book_problem(book) != ""
+    {
+        book
+    }
+    else
+    {
+        collect(p, body, i + 1, declareName(p, child(p, body, i), book))
+    }
+}
+
+fn declareName(p: Parse, n: Int, book: Book) -> Book
+{
+    let name = nameOf(p, n);
+    let names = Book_names(book);
+    if Declared_has(names, name)
+    {
+        issue(book, p, child(p, n, 0), text_concat("duplicate rule ", name))
+    }
+    else
+    {
+        Book(Declared_insert(names, name), "", 0)
+    }
+}
+
+fn reversedRange(intervalValue: Interval) -> Bool
+{
+    Interval_low(intervalValue) > Interval_high(intervalValue)
+}
+
+fn inspect(p: Parse, n: Int, book: Book) -> Book
+{
+    let kind = label(p, n);
+    if kind == "reference" && !Declared_has(Book_names(book), nameOf(p, n))
+    {
+        issue(book, p, n, text_concat("undefined rule ", nameOf(p, n)))
+    }
+    else
+    {
+        if kind == "range" && reversedRange(interval(p, n))
+        {
+            issue(book, p, n, "descending range")
+        }
+        else
+        {
+            inspectChildren(p, n, 0, book)
+        }
+    }
+}
+
+fn inspectChildren(p: Parse, n: Int, i: Int, book: Book) -> Book
+{
+    if i == count(p, n) || Book_problem(book) != ""
+    {
+        book
+    }
+    else
+    {
+        inspectChildren(p, n, i + 1, inspect(p, child(p, n, i), book))
+    }
+}
+
+fn intervals(p: Parse, n: Int, i: Int, out: Intervals) -> Intervals
+{
+    if i == count(p, n)
+    {
+        out
+    }
+    else
+    {
+        intervals(p, n, i + 1, Intervals_push(out, interval(p, child(p, n, i))))
+    }
+}
+
+fn includes(bounds: Intervals, i: Int, x: Int) -> Bool
+{
+    i < Intervals_len(bounds)
+        && (
+        (
+            x >= Interval_low(Intervals_get(bounds, i))
+                && x <= Interval_high(Intervals_get(bounds, i))
+        ) || includes(bounds, i + 1, x)
+    )
+}
+
+fn classTest(bounds: Intervals, negative: Bool, c: Char) -> Bool
+{
+    includes(bounds, 0, char_code(c)) != negative
+}
+
+fn predefined(id: Int, c: Char) -> Bool
+{
+    if id == 100
+    {
+        digit(c)
+    }
+    else
+    {
+        if id == 115
+        {
+            space(c)
+        }
+        else
+        {
+            if id == 119
+            {
+                wordChar(c)
+            }
+            else
+            {
+                if id == 68
+                {
+                    !digit(c)
+                }
+                else
+                {
+                    if id == 83
+                    {
+                        !space(c)
+                    }
+                    else
+                    {
+                        !wordChar(c)
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn modified(e: Expr, q: Text) -> Expr
+{
+    if q == "+"
+    {
+        some(e)
+    }
+    else
+    {
+        if q == "*"
+        {
+            many(e)
+        }
+        else
+        {
+            optional(e)
+        }
+    }
+}
+
+fn atom(p: Parse, n: Int) -> Expr
+{
+    let kind = label(p, n);
+    let text = spelling(p, n);
+    if kind == "reference"
+    {
+        ref(nameOf(p, n))
+    }
+    else
+    {
+        if kind == "literal"
+        {
+            lit(unquote(text, 1, ""))
+        }
+        else
+        {
+            if kind == "group"
+            {
+                alternatives(p, n, 1, sequence(p, child(p, n, 0), 0, empty()))
+            }
+            else
+            {
+                if kind == "wildcard"
+                {
+                    satisfy("any character", anyChar)
+                }
+                else
+                {
+                    if kind == "class"
+                    {
+                        satisfy(text, predefined(char_code(text_at(text, 1))))
+                    }
+                    else
+                    {
+                        satisfy(
+                            text,
+                            classTest(intervals(p, n, 0, Intervals_empty()), kind == "negative")
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn term(p: Parse, n: Int) -> Expr
+{
+    let e = atom(p, child(p, n, 0));
+    if count(p, n) == 1
+    {
+        e
+    }
+    else
+    {
+        modified(e, spelling(p, child(p, n, 1)))
+    }
+}
+
+fn sequence(p: Parse, n: Int, i: Int, out: Expr) -> Expr
+{
+    if i == count(p, n)
+    {
+        out
+    }
+    else
+    {
+        sequence(p, n, i + 1, seq(out, term(p, child(p, n, i))))
+    }
+}
+
+fn alternatives(p: Parse, n: Int, i: Int, out: Expr) -> Expr
+{
+    if i == count(p, n)
+    {
+        out
+    }
+    else
+    {
+        alternatives(p, n, i + 1, alt(out, sequence(p, child(p, n, i), 0, empty())))
+    }
+}
+
+fn branch(p: Parse, n: Int, lhs: Text, g: Rules) -> Rules
+{
+    let action = if count(p, n) == 1
+    {
+        lhs
+    }
+    else
+    {
+        spelling(p, child(p, n, 1))
+    };
+    rule(g, lhs, action, sequence(p, child(p, n, 0), 0, empty()))
+}
+
+fn branches(p: Parse, n: Int, i: Int, g: Rules) -> Rules
+{
+    if i == count(p, n)
+    {
+        g
+    }
+    else
+    {
+        branches(p, n, i + 1, branch(p, child(p, n, i), nameOf(p, n), g))
+    }
+}
+
+fn definitions(p: Parse, body: Int, i: Int, g: Rules) -> Rules
+{
+    if i == count(p, body)
+    {
+        g
+    }
+    else
+    {
+        definitions(p, body, i + 1, branches(p, child(p, body, i), 1, g))
+    }
+}
+
+fn problem(p: Parse, message: Text) -> Definition
+{
+    Definition(grammar("invalid"), message, offset(p), line(p), column(p))
+}
+
+fn checked(p: Parse, body: Int) -> Definition
+{
+    let names = collect(p, body, 0, Book(Declared_empty(), "", 0));
+    let book = if Book_problem(names) == ""
+    {
+        inspect(p, body, names)
+    }
+    else
+    {
+        names
+    };
+    let start = if Declared_has(Book_names(book), "TOP")
+    {
+        "TOP"
+    }
+    else
+    {
+        nameOf(p, child(p, body, 0))
+    };
+    if Book_problem(book) != ""
+    {
+        problem(with_Parse_offset(p, Book_at(book)), Book_problem(book))
+    }
+    else
+    {
+        Definition(definitions(p, body, 0, grammar(start)), "", 0, 0, 0)
+    }
+}
+
+fn compile(source: Text) -> Definition
+{
+    let p = parse(syntax(), source);
+    if success(p)
+    {
+        checked(p, child(p, root(p), count(p, root(p)) - 1))
+    }
+    else
+    {
+        problem(p, text_concat("expected ", expected(p)))
+    }
+}

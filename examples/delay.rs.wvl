@@ -1,0 +1,46 @@
+fn delay(now_s: Int, due: Int) -> Int
+    requires
+    {
+        now_s >= 0
+    }
+    requires
+    {
+        due >= 0
+    }
+    ensures
+    {
+        result >= 0
+    }
+    ensures
+    {
+        result <= due
+    }
+{
+    let remaining = due - now_s;
+    if remaining > 0
+    {
+        remaining
+    }
+    else
+    {
+        0
+    }
+}
+
+fn main(due: Int) -> Unit needs { Clock, Console }
+    requires
+    {
+        due >= 0
+    }
+{
+    let t = now();
+    let safe = if t >= 0
+    {
+        t
+    }
+    else
+    {
+        0
+    };
+    print(delay(safe, due))
+}

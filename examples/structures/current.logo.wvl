@@ -1,0 +1,13 @@
+module compiler.current
+
+import compiler.syntax (
+    Module,
+    Token
+)
+
+export
+    current
+
+to current :source as Module -> Token
+  output Module_current :source
+end

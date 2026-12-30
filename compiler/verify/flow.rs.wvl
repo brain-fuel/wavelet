@@ -1,0 +1,368 @@
+module FlowProof
+
+import SMT (
+    Words,
+    Table,
+    Expr,
+    Trees,
+    Param,
+    Params,
+    Goals,
+    cat,
+    unary,
+    binary,
+    contains,
+    consistency
+)
+import IRProof (
+    Proof,
+    Indices,
+    Ins,
+    Code,
+    Block,
+    Blocks,
+    symbol,
+    prove,
+    check_all,
+    formulas,
+    term,
+    initial_loc
+)
+import Depends (
+    Exit,
+    Exits,
+    Dependencies,
+    compare_paths
+)
+
+export
+    Failures,
+    Spec,
+    generate
+
+type Failures = Map<Text,
+    Expr>
+
+struct Spec
+{
+    pre: Trees,
+    post: Trees,
+    invariants: Trees,
+    modifies: Words,
+    depends: Dependencies,
+    failures: Failures
+}
+
+struct Inputs
+{
+    symbols: Params,
+    old: Table,
+    facts: Words
+}
+
+struct Context
+{
+    spec: Spec,
+    blocks: Blocks,
+    old: Table
+}
+
+struct Step
+{
+    proof: Proof,
+    exits: Exits
+}
+
+struct Frame
+{
+    code: Code,
+    pc: Int,
+    regs: Words,
+    env: Table,
+    path: Words
+}
+
+fn inputs(s: Inputs, params: Params, i: Int) -> Inputs
+{
+    if i == Params_len(params)
+    {
+        s
+    }
+    else
+    {
+        more(s, params, i, Params_get(params, i))
+    }
+}
+
+fn more(s: Inputs, params: Params, i: Int, param: Param) -> Inputs
+{
+    let name = Param_label(param);
+    let sort = Param_sort(param);
+    let flag = sort == "Bool";
+    let stack = sort == "Stack n Whole";
+    let key = if flag
+    {
+        name
+    }
+    else
+    {
+        cat(
+            name,
+            if stack
+            {
+                ".length"
+            }
+            else
+            {
+                ".balance"
+            }
+        )
+    };
+    let x = symbol(i);
+    let facts = if flag
+    {
+        Inputs_facts(s)
+    }
+    else
+    {
+        Words_push(Inputs_facts(s), binary(">=", x, "0"))
+    };
+    let n = binary("-", x, "0");
+    let path = if stack
+    {
+        Words_push(Words_push(facts, binary(">=", n, "0")), binary("=", n, n))
+    }
+    else
+    {
+        facts
+    };
+    let syms = Params_push(
+        Inputs_symbols(s),
+        Param(
+            key,
+            if flag
+            {
+                "Bool"
+            }
+            else
+            {
+                "Int"
+            }
+        )
+    );
+    inputs(Inputs(syms, Table_put(Inputs_old(s), key, x), path), params, i + 1)
+}
+
+fn generate(spec: Spec, blocks: Blocks, params: Params) -> Goals
+{
+    let init = inputs(Inputs(Params_empty(), Table_empty(), Words_empty()), params, 0);
+    let old = Inputs_old(init);
+    let c = Context(spec, blocks, old);
+    let path = formulas(Spec_pre(spec), old, Table_empty(), 0, Inputs_facts(init));
+    let loc = initial_loc(blocks);
+    let p = prove(Proof("flow", Inputs_symbols(init), Goals_empty()), loc, consistency(), path, "");
+    let out = enter(c, Step(invariants(c, p, loc, path, old), Exits_empty()), 0, old, path);
+    Proof_goals(compare_paths(Step_proof(out), old, Step_exits(out), Spec_depends(spec)))
+}
+
+fn invariants(c: Context, p: Proof, loc: Text, path: Words, env: Table) -> Proof
+{
+    check_all(p, loc, "invariant", path, Spec_invariants(Context_spec(c)), env, Context_old(c), 0)
+}
+
+fn modifies(c: Context, p: Proof, loc: Text, path: Words, key: Text) -> Proof
+{
+    let allowed = contains(Spec_modifies(Context_spec(c)), key, 0);
+    prove(
+        p,
+        loc,
+        cat("modifies ", key),
+        path,
+        if allowed
+        {
+            "true"
+        }
+        else
+        {
+            "false"
+        }
+    )
+}
+
+fn update(c: Context, p: Proof, loc: Text, path: Words, key: Text, value: Text) -> Proof
+{
+    let permitted = modifies(c, p, loc, path, key);
+    prove(permitted, loc, cat("bounds ", key), path, binary(">=", value, "0"))
+}
+
+fn enter(c: Context, s: Step, target: Int, env: Table, path: Words) -> Step
+{
+    let block = Blocks_get(Context_blocks(c), target);
+    run(c, s, Frame(Block_code(block), 0, Block_params(block), env, path))
+}
+
+fn run(c: Context, s: Step, f: Frame) -> Step
+{
+    let ins = Code_get(Frame_code(f), Frame_pc(f));
+    let op = Ins_op(ins);
+    if op == "return"
+    {
+        finish(c, s, f, Ins_loc(ins))
+    }
+    else
+    {
+        if op == "fail"
+        {
+            failure(c, s, f, ins)
+        }
+        else
+        {
+            if op == "jump"
+            {
+                enter(c, s, Ins_yes(ins), Frame_env(f), Frame_path(f))
+            }
+            else
+            {
+                if op == "branch"
+                {
+                    split(c, s, f, ins, Table_get(Frame_env(f), Ins_value(ins)))
+                }
+                else
+                {
+                    if op == "transfer"
+                    {
+                        transfer(c, s, f, ins)
+                    }
+                    else
+                    {
+                        instruction(c, s, f, ins)
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn finish(c: Context, s: Step, f: Frame, loc: Text) -> Step
+{
+    let p = check_all(
+        Step_proof(s),
+        loc,
+        "ensures",
+        Frame_path(f),
+        Spec_post(Context_spec(c)),
+        Frame_env(f),
+        Context_old(c),
+        0
+    );
+    Step(p, Exits_push(Step_exits(s), Exit(Frame_env(f), Frame_path(f), loc)))
+}
+
+fn failure(c: Context, s: Step, f: Frame, ins: Ins) -> Step
+{
+    let allowed = Spec_failures(Context_spec(c));
+    let msg = Ins_value(ins);
+    let pred = if Failures_has(allowed, msg)
+    {
+        term(Failures_get(allowed, msg), Context_old(c), Table_empty())
+    }
+    else
+    {
+        "false"
+    };
+    with_Step_proof(
+        s,
+        prove(Step_proof(s), Ins_loc(ins), cat("failure ", msg), Frame_path(f), pred)
+    )
+}
+
+fn split(c: Context, s: Step, f: Frame, ins: Ins, test: Text) -> Step
+{
+    let yes = enter(c, s, Ins_yes(ins), Frame_env(f), Words_push(Frame_path(f), test));
+    enter(c, yes, Ins_no(ins), Frame_env(f), Words_push(Frame_path(f), unary("not", test)))
+}
+
+fn account(f: Frame, ins: Ins, i: Int) -> Text
+{
+    cat(Words_get(Frame_regs(f), Indices_get(Ins_args(ins), i)), ".balance")
+}
+
+fn transfer(c: Context, s: Step, f: Frame, ins: Ins) -> Step
+{
+    let src = account(f, ins, 0);
+    let dst = account(f, ins, 1);
+    let amount = Ins_value(ins);
+    let loc = Ins_loc(ins);
+    let before = Frame_env(f);
+    let test = binary(">=", Table_get(before, src), amount);
+    let path = Words_push(Frame_path(f), test);
+    let debit = binary("-", Table_get(before, src), amount);
+    let credit = binary("+", Table_get(before, dst), amount);
+    let p = update(c, Step_proof(s), loc, path, src, debit);
+    let q = update(c, p, loc, path, dst, credit);
+    let after = Table_put(Table_put(before, src, debit), dst, credit);
+    let next = with_Step_proof(s, invariants(c, q, loc, path, after));
+    let yes = enter(c, next, Ins_yes(ins), after, path);
+    enter(c, yes, Ins_no(ins), before, Words_push(Frame_path(f), unary("not", test)))
+}
+
+fn instruction(c: Context, s: Step, f: Frame, ins: Ins) -> Step
+{
+    let op = Ins_op(ins);
+    let owner = Ins_value(ins);
+    let regs = if op == "drop" || op == "size"
+    {
+        Frame_regs(f)
+    }
+    else
+    {
+        Words_push(Frame_regs(f), owner)
+    };
+    let next = Frame(Frame_code(f), Frame_pc(f) + 1, regs, Frame_env(f), Frame_path(f));
+    let p = if op == "write"
+    {
+        modifies(c, Step_proof(s), Ins_loc(ins), Frame_path(f), cat(owner, ".write"))
+    }
+    else
+    {
+        Step_proof(s)
+    };
+    if op == "push" || op == "pop" || op == "print_pop"
+    {
+        resize(c, s, next, ins)
+    }
+    else
+    {
+        run(c, with_Step_proof(s, p), next)
+    }
+}
+
+fn resize(c: Context, s: Step, f: Frame, ins: Ins) -> Step
+{
+    let loc = Ins_loc(ins);
+    let path = Frame_path(f);
+    let key = cat(Ins_value(ins), ".length");
+    let value = binary(
+        if Ins_op(ins) == "push"
+        {
+            "+"
+        }
+        else
+        {
+            "-"
+        },
+        Table_get(Frame_env(f), key),
+        "1"
+    );
+    let p = if Ins_op(ins) == "print_pop"
+    {
+        modifies(c, Step_proof(s), loc, path, "Console")
+    }
+    else
+    {
+        Step_proof(s)
+    };
+    let q = update(c, p, loc, path, key, value);
+    let env = Table_put(Frame_env(f), key, value);
+    run(c, with_Step_proof(s, invariants(c, q, loc, path, env)), with_Frame_env(f, env))
+}

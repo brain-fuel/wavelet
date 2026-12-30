@@ -1,0 +1,4 @@
+main : Process
+main =
+  let event = emit (observed) (42) in
+  expect (observed) (42)

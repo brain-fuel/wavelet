@@ -1,0 +1,207 @@
+// Phases are leading whitespace (0), code (1), trailing comment (2),
+// comment-only (3), and Python indentation containing a tab (4).
+fn end_line(style: Int, i: Int, line: Int, col: Int, phase: Int, gap: Int) -> Int needs { Console }
+{
+    let add = style != 1 && style != 6 && (phase == 1 || phase == 2);
+    let marked = if add
+    {
+        send_span(4, i, i, line, col)
+    }
+    else
+    {
+        0
+    };
+    if gap == 0
+    {
+        close_file(
+            i,
+            if col == 1
+            {
+                line
+            }
+            else
+            {
+                line + 1
+            }
+        )
+    }
+    else
+    {
+        scan_next(style, i + gap, line + 1, 1, 0)
+    }
+}
+
+fn consume(style: Int, i: Int, line: Int, col: Int, tag: Int, stop: Int) -> Int needs { Console }
+{
+    let sent = send_span(tag, i, stop, line, col);
+    scan_next(style, stop, line, col + (stop - i), 1)
+}
+
+fn consume_number(style: Int, i: Int, line: Int, col: Int, stop: Int) -> Int needs { Console }
+{
+    if stop < 0
+    {
+        lex_error(105, i, i + 1, line, col)
+    }
+    else
+    {
+        consume(style, i, line, col, 2, stop)
+    }
+}
+
+fn token_at(style: Int, i: Int, line: Int, col: Int, width: Int) -> Int needs { Console }
+{
+    let b = source_byte(i);
+    if word_head(b)
+    {
+        consume(
+            style,
+            i,
+            line,
+            col,
+            if style == 6
+            {
+                8
+            }
+            else
+            {
+                1
+            },
+            word_end(i + 1, style == 6)
+        )
+    }
+    else
+    {
+        if decimal_digit(b)
+        {
+            consume_number(style, i, line, col, integer_end(i, i, 0))
+        }
+        else
+        {
+            if operator_pair(b, source_byte(i + 1))
+            {
+                consume(style, i, line, col, 3, i + 2)
+            }
+            else
+            {
+                if punctuation(b)
+                {
+                    consume(style, i, line, col, 3, i + 1)
+                }
+                else
+                {
+                    lex_error(102, i, i + width, line, col)
+                }
+            }
+        }
+    }
+}
+
+fn begin_token(style: Int, i: Int, line: Int, col: Int, phase: Int, width: Int) -> Int needs { Console }
+{
+    let layout = if phase == 4
+    {
+        lex_error(103, i, i, line, col)
+    }
+    else
+    {
+        if style == 2 && phase == 0
+        {
+            indentation(i, line, col)
+        }
+        else
+        {
+            0
+        }
+    };
+    if layout == 0
+    {
+        token_at(style, i, line, col, width)
+    }
+    else
+    {
+        layout
+    }
+}
+
+fn read_one(style: Int, i: Int, line: Int, col: Int, phase: Int, width: Int) -> Int needs { Console }
+{
+    let b = source_byte(i);
+    if width == 0
+    {
+        lex_error(101, i, i + 1, line, col)
+    }
+    else
+    {
+        if phase == 2 || phase == 3
+        {
+            scan_next(style, i + width, line, col + 1, phase)
+        }
+        else
+        {
+            if ascii_blank(b)
+            {
+                scan_next(
+                    style,
+                    i + 1,
+                    line,
+                    col + 1,
+                    if phase == 0 && style == 2 && b == 9
+                    {
+                        4
+                    }
+                    else
+                    {
+                        phase
+                    }
+                )
+            }
+            else
+            {
+                if comment_start(style, b, source_byte(i + 1))
+                {
+                    scan_next(
+                        style,
+                        i + 1,
+                        line,
+                        col + 1,
+                        if phase == 1
+                        {
+                            2
+                        }
+                        else
+                        {
+                            3
+                        }
+                    )
+                }
+                else
+                {
+                    begin_token(style, i, line, col, phase, width)
+                }
+            }
+        }
+    }
+}
+
+fn scan_next(style: Int, i: Int, line: Int, col: Int, phase: Int) -> Int needs { Console }
+{
+    let gap = line_break(i);
+    if gap > 0 || source_byte(i) < 0
+    {
+        end_line(style, i, line, col, phase, gap)
+    }
+    else
+    {
+        read_one(style, i, line, col, phase, character_width(i))
+    }
+}
+
+fn main(style: Int) -> Int needs { Console }
+    requires
+    {
+        style >= 1 && style <= 6
+    }
+{
+    scan_next(style, 0, 1, 1, 0)
+}

@@ -1,0 +1,21 @@
+def Counter(inbox: Receiver) -> Process:
+    a = receive_request(inbox)
+    x = amount(a)
+    ra = reply_to(a)
+    check_a = ensure((x > 0))
+    first = send(ra, x)
+    b = receive_request(inbox)
+    y = amount(b)
+    rb = reply_to(b)
+    check_b = ensure((y > 0))
+    total = (x + y)
+    second = send(rb, total)
+    return emit(total, total)
+
+def main() -> Process:
+    inbox = mailbox(1)
+    worker = spawn(Counter(inbox))
+    alice = spawn(Ask(inbox, 7))
+    bob = spawn(Ask(inbox, 11))
+    law = expect(total, 18)
+    return count(response, 2)

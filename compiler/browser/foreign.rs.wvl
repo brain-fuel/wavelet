@@ -1,0 +1,402 @@
+module WebImports
+
+import Grammar (
+    Rules,
+    Parse,
+    parse,
+    success,
+    root,
+    spelling,
+    count,
+    child,
+    line,
+    column,
+    expected
+)
+import GrammarSource (
+    Definition,
+    compile,
+    valid,
+    rules,
+    diagnostic
+)
+import BrowserProfile (
+    Profile,
+    register
+)
+import TypeData (
+    Args,
+    NameSet,
+    named
+)
+import BuildFiles (
+    Inputs,
+    Blobs
+)
+import InterfaceIndex (
+    cat,
+    join,
+    decimal
+)
+import DOMTarget (
+    emit
+)
+import GLTarget (
+    emit_gl
+)
+import PackedTarget (
+    emitPacked
+)
+import AssetTarget (
+    emitAssets
+)
+
+export
+    Linked,
+    prepare,
+    materialize
+
+// Package signatures use the same grammar engine that user languages do.
+// Only tokens consumed by name, package and scalar may reach the emitter.
+struct Binding
+{
+    symbol: Text,
+    statement: Text
+}
+
+type Bindings = Vec<Binding>
+
+struct Package
+{
+    header: Text,
+    imports: Text,
+    bindings: Bindings
+}
+
+type Packages = Vec<Package>
+
+struct Linked
+{
+    profile: Profile,
+    sources: Blobs,
+    header: Text,
+    problem: Text,
+    imports: Text,
+    packages: Packages
+}
+
+struct UnitSource
+{
+    output: Linked,
+    exports: Text,
+    body: Text,
+    floats: Bool,
+    bindings: Bindings
+}
+
+struct Params
+{
+    types: Args,
+    signature: Text,
+    variables: Text,
+    floats: Bool
+}
+
+fn syntax() -> Definition
+{
+    let top =
+        "grammar Foreign { rule TOP { 'foreign' \\s+ <name> \\s+ '\"' <package> '\"' \\s* '{' \\s* (<binding> \\s*)+ '}' \\s* } ";
+    let tokens =
+        "token name { [a-zA-Z_] [a-zA-Z0-9_]* } token package { [a-zA-Z0-9@] ([a-zA-Z0-9_@./:] | '-')* } ";
+    let signature_line =
+        "rule binding { 'fn' \\s+ <name> \\s* '(' \\s* (<scalar> (\\s* ',' \\s* <scalar>)*)? \\s* ')' \\s* '->' \\s* <scalar> } ";
+    let types =
+        "token scalar { 'Int' | 'Bool' | 'Float64' | 'F64Buffer' | 'U8Buffer' | 'Text' | 'Bytes' } }";
+    compile(join(top, tokens, cat(signature_line, types)))
+}
+
+fn browserType(t: Text) -> Bool
+{
+    t == "Float64" || t == "F64Buffer" || t == "U8Buffer"
+}
+
+fn qualified(t: Text) -> Text
+{
+    if browserType(t)
+    {
+        cat("Browser.", t)
+    }
+    else
+    {
+        t
+    }
+}
+
+fn piece(p: Parse, n: Int, i: Int) -> Text
+{
+    spelling(p, child(p, n, i))
+}
+
+fn append(s: Text, t: Text) -> Text
+{
+    if s == ""
+    {
+        t
+    }
+    else
+    {
+        join(s, ",", t)
+    }
+}
+
+fn parameter(a: Params, key: Text, t: Text) -> Params
+{
+    let types = Args_push(Params_types(a), named(qualified(t)));
+    let decl = append(Params_signature(a), join(key, ": ", t));
+    Params(types, decl, append(Params_variables(a), key), Params_floats(a) || browserType(t))
+}
+
+fn params(p: Parse, n: Int, i: Int, a: Params) -> Params
+{
+    if i + 1 == count(p, n)
+    {
+        a
+    }
+    else
+    {
+        params(p, n, i + 1, parameter(a, cat("x", decimal(i)), piece(p, n, i)))
+    }
+}
+
+fn binding(s: UnitSource, p: Parse, n: Int, id: Text) -> UnitSource
+{
+    let k = piece(p, n, 0);
+    let t = piece(p, n, count(p, n) - 1);
+    let args = params(p, n, 1, Params(Args_empty(), "", "", false));
+    let host = join("external_", id, cat("_", k));
+    let link = Linked_profile(UnitSource_output(s));
+    let profile = register(link, host, Params_types(args), qualified(t));
+    let decl = join(join("fn ", k, "("), Params_signature(args), cat(") -> ", t));
+    let body = join(decl, join(" { ", host, "("), cat(Params_variables(args), ") }\n"));
+    let expr = join(
+        join("B.", host, "=foreign("),
+        join("$pkg", id, cat(".", k)),
+        join(",\"", t, "\");\n")
+    );
+    let out = UnitSource_output(s);
+    let next = with_Linked_profile(out, profile);
+    let refs = Bindings_push(UnitSource_bindings(s), Binding(host, expr));
+    UnitSource(
+        next,
+        append(UnitSource_exports(s), k),
+        cat(UnitSource_body(s), body),
+        UnitSource_floats(s) || Params_floats(args) || browserType(t),
+        refs
+    )
+}
+
+fn bindings(s: UnitSource, p: Parse, n: Int, i: Int, id: Text) -> UnitSource
+{
+    if i == count(p, n)
+    {
+        s
+    }
+    else
+    {
+        bindings(binding(s, p, child(p, n, i), id), p, n, i + 1, id)
+    }
+}
+
+fn source(out: Linked, raw: Bytes) -> Linked
+{
+    with_Linked_sources(out, Blobs_push(Linked_sources(out), raw))
+}
+
+fn rewrite(s: Linked, p: Parse, n: Int, id: Text) -> Linked
+{
+    let name = piece(p, n, 0);
+    let pkg = piece(p, n, 1);
+    let local = join("const $pkg", id, "=");
+    let directive = if pkg == "wavelet:dom"
+    {
+        join(local, emit(), ";\n")
+    }
+    else
+    {
+        if pkg == "wavelet:webgl2"
+        {
+            join(local, emit_gl(), ";\n")
+        }
+        else
+        {
+            if pkg == "wavelet:assets"
+            {
+                join(local, emitAssets(), ";\n")
+            }
+            else
+            {
+                if pkg == "wavelet:packed"
+                {
+                    join(local, emitPacked(), ";\n")
+                }
+                else
+                {
+                    ""
+                }
+            }
+        }
+    };
+    let external = join(join("import * as $pkg", id, " from \""), pkg, "\";\n");
+    let group = bindings(UnitSource(s, "", "", false, Bindings_empty()), p, n, 2, id);
+    let pkginfo = Package(
+        directive,
+        if directive == ""
+        {
+            external
+        }
+        else
+        {
+            ""
+        },
+        UnitSource_bindings(group)
+    );
+    let linked = with_Linked_packages(
+        UnitSource_output(group),
+        Packages_push(Linked_packages(s), pkginfo)
+    );
+    let imports = if UnitSource_floats(group)
+    {
+        "import Browser (Float64, F64Buffer, U8Buffer)\n"
+    }
+    else
+    {
+        ""
+    };
+    let head = join(
+        join("module ", name, "\n"),
+        imports,
+        join("export ", UnitSource_exports(group), "\n")
+    );
+    source(linked, utf8(cat(head, UnitSource_body(group))))
+}
+
+fn checked(s: Linked, p: Parse, id: Text) -> Linked
+{
+    let location = join(decimal(line(p)), ":", decimal(column(p)));
+    if success(p)
+    {
+        rewrite(s, p, root(p), id)
+    }
+    else
+    {
+        with_Linked_problem(s, join("foreign declaration ", location, cat(": ", expected(p))))
+    }
+}
+
+fn foreign_file(s: Linked, raw: Bytes, id: Text, d: Definition) -> Linked
+{
+    if !valid(d)
+    {
+        with_Linked_problem(s, cat("invalid package grammar: ", diagnostic(d)))
+    }
+    else
+    {
+        checked(s, parse(rules(d), decode_utf8(raw)), id)
+    }
+}
+
+fn bind_source(s: Linked, raw: Bytes, id: Text) -> Linked
+{
+    if byte_len(raw) >= 8
+        && text_slice(text_concat(decode_utf8(raw), "        "), 0, 8) == "foreign "
+    {
+        foreign_file(s, raw, id, syntax())
+    }
+    else
+    {
+        source(s, raw)
+    }
+}
+
+fn scan(s: Linked, blobs: Blobs, i: Int) -> Linked
+{
+    if i == Blobs_len(blobs) || Linked_problem(s) != ""
+    {
+        s
+    }
+    else
+    {
+        scan(bind_source(s, Blobs_get(blobs, i), decimal(i)), blobs, i + 1)
+    }
+}
+
+fn prepare(profile: Profile, inputs: Inputs) -> Linked
+{
+    scan(Linked(profile, Blobs_empty(), "", "", "", Packages_empty()), Inputs_sources(inputs), 0)
+}
+
+// Keep the original package numbers, even if earlier packages disappear.
+// A foreign declaration contributes a host import only for a live binding.
+fn selectBindings(xs: Bindings, all: Bool, used: NameSet, i: Int, out: Text) -> Text
+{
+    if i == Bindings_len(xs)
+    {
+        out
+    }
+    else
+    {
+        selectBinding(xs, all, used, i, out, Bindings_get(xs, i))
+    }
+}
+
+fn selectBinding(xs: Bindings, all: Bool, used: NameSet, i: Int, out: Text, b: Binding) -> Text
+{
+    let keep = all || NameSet_has(used, Binding_symbol(b));
+    selectBindings(
+        xs,
+        all,
+        used,
+        i + 1,
+        if keep
+        {
+            cat(out, Binding_statement(b))
+        }
+        else
+        {
+            out
+        }
+    )
+}
+
+fn assemble(s: Linked, all: Bool, used: NameSet, i: Int, p: Package) -> Linked
+{
+    let body = selectBindings(Package_bindings(p), all, used, 0, "");
+    let header = join(Linked_header(s), Package_header(p), body);
+    let imports = cat(Linked_imports(s), Package_imports(p));
+    let next = with_Linked_header(with_Linked_imports(s, imports), header);
+    materialize(
+        if body == ""
+        {
+            s
+        }
+        else
+        {
+            next
+        },
+        all,
+        used,
+        i + 1
+    )
+}
+
+fn materialize(s: Linked, all: Bool, used: NameSet, i: Int) -> Linked
+{
+    if i == Packages_len(Linked_packages(s))
+    {
+        s
+    }
+    else
+    {
+        assemble(s, all, used, i, Packages_get(Linked_packages(s), i))
+    }
+}

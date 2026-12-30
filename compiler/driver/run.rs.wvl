@@ -1,0 +1,430 @@
+module RunSources
+
+import TypeData (
+    Names,
+    contains
+)
+import BuildFiles (
+    cat,
+    join
+)
+import BuildLinks (
+    entry_ok,
+    item
+)
+import Reader (
+    first,
+    peek
+)
+import Header (
+    declaration
+)
+import Syntax (
+    Node,
+    node
+)
+import Parser (
+    Report,
+    parse_source
+)
+import ResolveScope (
+    Table
+)
+import ResolveImports (
+    Source,
+    declarations,
+    unit_name
+)
+
+export
+    ReadSource,
+    ListSources,
+    Invocation,
+    command
+
+// Keep filesystem access in the seed. The command and the compiler read
+// the same snapshot, even if the file changes while resolving imports.
+type ReadSource = fn(Text) -> Bytes
+
+type ListSources = fn(Names, Bool) -> Names
+
+type Index = Map<Text,
+    Text>
+
+struct Invocation
+{
+    args: Names,
+    problem: Text
+}
+
+struct Options
+{
+    paths: Names,
+    entry: Text,
+    legacy: Bool
+}
+
+struct Scan
+{
+    files: Names,
+    modules: Names,
+    imports: Names,
+    entries: Names
+}
+
+struct Catalog
+{
+    siblings: Index,
+    standard: Index
+}
+
+fn sourcePath(s: Text) -> Bool
+{
+    let n = text_len(s);
+    n > 7 && text_slice(s, 0, 1) != "-" && text_slice(s, n - 7, n) == ".rs.wvl"
+}
+
+// Leave other dialects, target profiles, CLI arguments and codebase
+// references with the reference runner.
+fn options(args: Names, i: Int, o: Options) -> Options
+{
+    if i >= Names_len(args)
+    {
+        o
+    }
+    else
+    {
+        option(args, i, o, Names_get(args, i))
+    }
+}
+
+fn option(args: Names, i: Int, o: Options, s: Text) -> Options
+{
+    let value = if i + 1 < Names_len(args)
+    {
+        Names_get(args, i + 1)
+    }
+    else
+    {
+        ""
+    };
+    if s == "--target" && value == "js"
+    {
+        options(args, i + 2, o)
+    }
+    else
+    {
+        if s == "--entry" && value != "" && Options_entry(o) == ""
+        {
+            options(args, i + 2, with_Options_entry(o, value))
+        }
+        else
+        {
+            if sourcePath(s)
+            {
+                options(args, i + 1, with_Options_paths(o, Names_push(Options_paths(o), s)))
+            }
+            else
+            {
+                with_Options_legacy(o, true)
+            }
+        }
+    }
+}
+
+// Read just the module declaration of a potential dependency. An unrelated
+// file with an invalid function body must never prevent this program running.
+fn moduleName(b: Bytes) -> Text
+{
+    let c = first(b);
+    if peek(c, "module")
+    {
+        Node_value(node(declaration(c)))
+    }
+    else
+    {
+        ""
+    }
+}
+
+fn indexFile(table: Index, name: Text, path: Text) -> Index
+{
+    if name == ""
+    {
+        table
+    }
+    else
+    {
+        Index_put(
+            table,
+            name,
+            if Index_has(table, name)
+            {
+                ""
+            }
+            else
+            {
+                path
+            }
+        )
+    }
+}
+
+fn indexRange(xs: Names, start: Int, end: Int, loadSource: ReadSource, table: Index) -> Index
+{
+    let middle = start + (end - start) / 2;
+    if start >= end
+    {
+        table
+    }
+    else
+    {
+        if end - start == 1
+        {
+            indexFile(table, moduleName(loadSource(Names_get(xs, start))), Names_get(xs, start))
+        }
+        else
+        {
+            indexRange(
+                xs,
+                middle,
+                end,
+                loadSource,
+                indexRange(xs, start, middle, loadSource, table)
+            )
+        }
+    }
+}
+
+fn index(xs: Names, loadSource: ReadSource) -> Index
+{
+    indexRange(xs, 0, Names_len(xs), loadSource, Index_empty())
+}
+
+fn inspectNode(s: Scan, src: Source, n: Node, explicit: Bool) -> Scan
+{
+    let main = cat(unit_name(src), ".main");
+    if Node_tag(n) == "import"
+    {
+        with_Scan_imports(s, Names_push(Scan_imports(s), Node_value(n)))
+    }
+    else
+    {
+        if explicit && Node_tag(n) == "fn" && entry_ok(src, main, n)
+        {
+            with_Scan_entries(s, Names_push(Scan_entries(s), main))
+        }
+        else
+        {
+            s
+        }
+    }
+}
+
+fn inspect(s: Scan, src: Source, i: Int, explicit: Bool) -> Scan
+{
+    if i >= declarations(src)
+    {
+        s
+    }
+    else
+    {
+        inspect(inspectNode(s, src, item(src, i), explicit), src, i + 1, explicit)
+    }
+}
+
+fn add(s: Scan, path: Text, b: Bytes, explicit: Bool) -> Scan
+{
+    let src = Source(path, "", Report_declarations(parse_source(b)), Table_empty());
+    let files = Names_push(Scan_files(s), path);
+    let modules = Names_push(Scan_modules(s), unit_name(src));
+    inspect(Scan(files, modules, Scan_imports(s), Scan_entries(s)), src, 0, explicit)
+}
+
+fn roots(s: Scan, paths: Names, i: Int, loadSource: ReadSource) -> Scan
+{
+    if i >= Names_len(paths)
+    {
+        s
+    }
+    else
+    {
+        roots(
+            add(s, Names_get(paths, i), loadSource(Names_get(paths, i)), true),
+            paths,
+            i + 1,
+            loadSource
+        )
+    }
+}
+
+fn append(args: Names, files: Names, i: Int) -> Names
+{
+    if i >= Names_len(files)
+    {
+        args
+    }
+    else
+    {
+        append(Names_push(args, Names_get(files, i)), files, i + 1)
+    }
+}
+
+fn execute(s: Scan, entry: Text) -> Invocation
+{
+    let head = Names_push(Names_push(Names_empty(), "exec"), entry);
+    Invocation(append(head, Scan_files(s), 0), "")
+}
+
+fn fail(message: Text) -> Invocation
+{
+    Invocation(Names_empty(), message)
+}
+
+fn link(s: Scan, entry: Text, loadSource: ReadSource, c: Catalog, i: Int) -> Invocation
+{
+    if Names_len(Scan_files(s)) > 256
+    {
+        fail("expected at most 256 modules")
+    }
+    else
+    {
+        if i >= Names_len(Scan_imports(s))
+        {
+            execute(s, entry)
+        }
+        else
+        {
+            dependency(s, entry, loadSource, c, i, Names_get(Scan_imports(s), i))
+        }
+    }
+}
+
+fn dependency(s: Scan, entry: Text, loadSource: ReadSource, c: Catalog, i: Int, name: Text) -> Invocation
+{
+    let table = if Index_has(Catalog_siblings(c), name)
+    {
+        Catalog_siblings(c)
+    }
+    else
+    {
+        Catalog_standard(c)
+    };
+    // The normal resolver diagnoses missing modules with the import location.
+    if contains(Scan_modules(s), name, 0) || !Index_has(table, name)
+    {
+        link(s, entry, loadSource, c, i + 1)
+    }
+    else
+    {
+        include(s, entry, loadSource, c, i, name, Index_get(table, name))
+    }
+}
+
+fn include(s: Scan, entry: Text, loadSource: ReadSource, c: Catalog, i: Int, name: Text, path: Text)
+    -> Invocation
+{
+    if path == ""
+    {
+        fail(join("ambiguous module ", name, ". Pass the desired file explicitly"))
+    }
+    else
+    {
+        link(add(s, path, loadSource(path), false), entry, loadSource, c, i + 1)
+    }
+}
+
+fn resolve(s: Scan, entry: Text, loadSource: ReadSource, list: ListSources) -> Invocation
+{
+    let paths = Scan_files(s);
+    if Names_len(Scan_imports(s)) == 0
+    {
+        execute(s, entry)
+    }
+    else
+    {
+        link(
+            s,
+            entry,
+            loadSource,
+            Catalog(index(list(paths, false), loadSource), index(list(paths, true), loadSource)),
+            0
+        )
+    }
+}
+
+fn choose(s: Scan, entry: Text, loadSource: ReadSource, list: ListSources) -> Invocation
+{
+    let matches = Scan_entries(s);
+    let firstName = Names_get(Scan_modules(s), 0);
+    let fallback = cat(firstName, ".main");
+    if entry != ""
+    {
+        resolve(
+            s,
+            if entry == "main"
+            {
+                fallback
+            }
+            else
+            {
+                entry
+            },
+            loadSource,
+            list
+        )
+    }
+    else
+    {
+        if Names_len(matches) > 1
+        {
+            fail("multiple exported main functions. Use --entry Module.main")
+        }
+        else
+        {
+            resolve(
+                s,
+                if Names_len(matches) == 1
+                {
+                    Names_get(matches, 0)
+                }
+                else
+                {
+                    fallback
+                },
+                loadSource,
+                list
+            )
+        }
+    }
+}
+
+fn command(args: Names, loadSource: ReadSource, list: ListSources) -> Invocation
+{
+    let o = options(args, 1, Options(Names_empty(), "", false));
+    let paths = Options_paths(o);
+    let empty = Names_empty();
+    let start = Scan(empty, empty, empty, empty);
+    if Options_legacy(o) || Names_len(paths) == 0
+    {
+        Invocation(args, "")
+    }
+    else
+    {
+        if Names_len(paths) > 256
+        {
+            fail("expected at most 256 modules")
+        }
+        else
+        {
+            if moduleName(loadSource(Names_get(paths, 0))) == ""
+            {
+                Invocation(args, "")
+            }
+            else
+            {
+                choose(roots(start, paths, 0, loadSource), Options_entry(o), loadSource, list)
+            }
+        }
+    }
+}

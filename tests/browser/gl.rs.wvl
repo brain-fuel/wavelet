@@ -1,0 +1,94 @@
+module TriangleCheck
+
+import Browser (
+    U8Buffer,
+    u8New,
+    u8Get
+)
+import DOM (
+    find,
+    setText
+)
+import UI (
+    Html,
+    h,
+    leaf,
+    attr,
+    style,
+    number,
+    props,
+    three,
+    replace
+)
+import WebGL2 (
+    Context,
+    context,
+    ready,
+    readRGBA,
+    texture,
+    uploadImage,
+    uploadRGBA,
+    releaseTexture,
+    dispose
+)
+import Triangle (
+    draw
+)
+
+export
+    main
+
+// Build with wvl page TriangleCheck, the Browser, DOM, UI, and GL modules,
+// and examples/browser/triangle.rs.wvl. Read before the browser presents.
+fn page() -> Html
+{
+    let content = style(style(props(), "max-width", "512px"), "margin", "8vh auto");
+    let panel = style(style(content, "font", "16px system-ui"), "padding", "16px");
+    let size = number(number(props(), "width", 512), "height", 384);
+    let canvas = attr(
+        attr(style(size, "width", "100%"), "id", "sample"),
+        "aria-label",
+        "An orange triangle on black"
+    );
+    let title = leaf("h1", props(), "WebGL 2 triangle");
+    let output = leaf(
+        "p",
+        attr(attr(props(), "id", "result"), "role", "status"),
+        "Checking pixels…"
+    );
+    h("section", panel, three(title, leaf("canvas", canvas, ""), output))
+}
+
+fn pixel(data: U8Buffer, r: Int, g: Int, b: Int) -> Bool
+{
+    u8Get(data, 0) == r && u8Get(data, 1) == g && u8Get(data, 2) == b && u8Get(data, 3) == 255
+}
+
+fn inspect(c: Context) -> Bool
+{
+    let center = readRGBA(c, 256, 192, 1, 1);
+    let corner = readRGBA(c, 0, 0, 1, 1);
+    let t = texture(c, 0, false);
+    let image = uploadImage(t, "sample", false);
+    let bytes = uploadRGBA(t, 1, 1, u8New(4), false);
+    let released = releaseTexture(t);
+    let closed = dispose(c);
+    image && bytes && released && closed && !ready(c) && pixel(center, 255, 128, 0)
+        && pixel(corner, 0, 0, 0)
+}
+
+fn main() -> Bool
+{
+    let mounted = replace(find("app"), page());
+    let rendered = mounted && !draw("absent") && draw("sample");
+    let passed = rendered && inspect(context("sample", false, false));
+    let label = if passed
+    {
+        "Pixel and texture checks passed."
+    }
+    else
+    {
+        "WebGL 2 unavailable or pixel checks failed."
+    };
+    setText(find("result"), label) && passed
+}

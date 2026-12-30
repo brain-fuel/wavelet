@@ -1,0 +1,12 @@
+module build.start
+grants
+
+export
+    preamble
+
+preamble : Bytes needs Streams
+preamble =
+  let source = reader ("header") in
+  let data = read_all_bytes source in
+  let closed = close_reader source in
+  data

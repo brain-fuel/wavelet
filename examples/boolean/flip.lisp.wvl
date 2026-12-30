@@ -1,0 +1,5 @@
+(defn flip [value: Bool] -> Bool
+  (not value))
+
+(defn main [value: Bool] -> Bool
+  (flip (flip value)))

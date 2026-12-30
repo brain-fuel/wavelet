@@ -1,0 +1,156 @@
+module NativeCode
+
+export
+    Pieces,
+    Image,
+    Reloc,
+    Relocs,
+    empty_image,
+    bytes_out,
+    raw,
+    octet,
+    pair,
+    trio,
+    word32,
+    word64,
+    target,
+    join_image
+
+struct Reloc
+{
+    site: Int,
+    name: Text
+}
+
+type Relocs = Vec<Reloc>
+type Pieces = Vec<Bytes>
+
+struct Image
+{
+    arm: Bool,
+    data: Pieces,
+    size: Int,
+    refs: Relocs
+}
+
+fn empty_image(arm: Bool) -> Image needs { State }
+{
+    Image(arm, Pieces_empty(), 0, Relocs_empty())
+}
+
+fn flatten(xs: Pieces, start: Int, stop: Int, buf: Buffer) -> Buffer needs { State }
+{
+    let mid = start + (stop - start) / 2;
+    if start == stop
+    {
+        buf
+    }
+    else
+    {
+        if start + 1 == stop
+        {
+            buffer_append(buf, Pieces_get(xs, start))
+        }
+        else
+        {
+            flatten(xs, mid, stop, flatten(xs, start, mid, buf))
+        }
+    }
+}
+
+fn bytes_out(img: Image) -> Bytes needs { State }
+{
+    let data = Image_data(img);
+    buffer_freeze(flatten(data, 0, Pieces_len(data), buffer_new()))
+}
+
+fn raw(img: Image, data: Bytes) -> Image needs { State }
+{
+    Image(
+        Image_arm(img),
+        Pieces_push(Image_data(img), data),
+        Image_size(img) + byte_len(data),
+        Image_refs(img)
+    )
+}
+
+fn octet(img: Image, b: Int) -> Image needs { State }
+{
+    raw(img, pack_uint(to_uint(b), 1, true))
+}
+
+fn pair(img: Image, a: Int, b: Int) -> Image needs { State }
+{
+    octet(octet(img, a), b)
+}
+
+fn trio(img: Image, a: Int, b: Int, c: Int) -> Image needs { State }
+{
+    octet(pair(img, a, b), c)
+}
+
+fn word32(img: Image, n: Int) -> Image needs { State }
+{
+    let signed = if n >= 2147483648
+    {
+        n - 4294967296
+    }
+    else
+    {
+        n
+    };
+    raw(img, pack_int(signed, 4, true))
+}
+
+fn word64(img: Image, n: Int) -> Image needs { State }
+{
+    raw(img, pack_int(n, 8, true))
+}
+
+fn target(img: Image, label: Text) -> Image needs { State }
+{
+    let arm = Image_arm(img);
+    let site = if arm
+    {
+        img
+    }
+    else
+    {
+        octet(img, 232)
+    };
+    let refs = Relocs_push(Image_refs(img), Reloc(Image_size(site), label));
+    word32(
+        with_Image_refs(site, refs),
+        if arm
+        {
+            2483027968
+        }
+        else
+        {
+            0
+        }
+    )
+}
+
+fn rebase(refs: Relocs, i: Int, offset: Int, out: Relocs) -> Relocs
+{
+    if i == Relocs_len(refs)
+    {
+        out
+    }
+    else
+    {
+        rebase(refs, i + 1, offset, Relocs_push(out, moved(Relocs_get(refs, i), offset)))
+    }
+}
+
+fn moved(r: Reloc, offset: Int) -> Reloc
+{
+    Reloc(Reloc_site(r) + offset, Reloc_name(r))
+}
+
+fn join_image(out: Image, tail: Image) -> Image needs { State }
+{
+    let refs = rebase(Image_refs(tail), 0, Image_size(out), Image_refs(out));
+    raw(with_Image_refs(out, refs), bytes_out(tail))
+}

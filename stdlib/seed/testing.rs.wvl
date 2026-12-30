@@ -1,0 +1,32 @@
+module seed.testing
+
+import seed.bool (
+    implies
+)
+import seed.integer (
+    between
+)
+import seed.option (
+    Option,
+    default_int
+)
+import std.diagnostics (
+    Result,
+    Diagnostic,
+    map_ok
+)
+
+export
+    laws
+
+fn successor(x: Int) -> Int
+{
+    x + 1
+}
+
+fn laws(n: Int) -> Bool
+{
+    let valid = default_int(Some(n), 0) == n && default_int(Missing(), n) == n;
+    let mapped = cases(map_ok(Ok(n), successor), Ok(v), v == n + 1, Err(error), false);
+    valid && mapped && implies(n >= 0, between(n, 0, n))
+}

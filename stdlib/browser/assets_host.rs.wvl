@@ -1,0 +1,33 @@
+foreign AssetHost "wavelet:assets"
+{
+    fn assetStart(Text, Text, Text, Int, Int, Int, Int, Int) -> Int
+    fn assetCurrent(Text) -> Int
+    fn assetStatus(Text, Int) -> Text
+    fn assetProblem(Text, Int) -> Text
+    fn assetCode(Text, Int) -> Int
+    fn assetAttempts(Text, Int) -> Int
+    fn assetCached(Text, Int) -> Bool
+    fn assetText(Text, Int) -> Text
+    fn assetBytes(Text, Int) -> Bytes
+    fn assetPixels(Text, Int) -> Bytes
+    fn assetSize(Text, Int) -> Int
+    fn assetWidth(Text, Int) -> Int
+    fn assetHeight(Text, Int) -> Int
+    fn assetDraw(
+        Text,
+        Int,
+        Text,
+        Float64,
+        Float64,
+        Float64,
+        Float64,
+        Float64,
+        Float64,
+        Float64,
+        Float64
+    ) -> Bool
+    fn assetCancel(Text, Int) -> Bool
+    fn assetRelease(Text, Int) -> Bool
+    fn assetRetry(Text, Int) -> Int
+    fn assetClear() -> Bool
+}

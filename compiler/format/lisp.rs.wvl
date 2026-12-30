@@ -1,0 +1,583 @@
+module FormatLisp
+
+import FormatTokens (
+    Tokens,
+    tokens,
+    raw,
+    row,
+    col,
+    comment,
+    pad,
+    cat,
+    join
+)
+
+export
+    layout
+
+// Each form remembers its flat rendering and original line boundaries.
+// Boundaries matter for semicolon comments and line-oriented module headers.
+type Forms = Vec<Form>
+
+struct Form
+{
+    mark: Text,
+    close: Text,
+    parts: Forms,
+    flat: Text,
+    hard: Bool,
+    note: Bool,
+    first: Int,
+    last: Int
+}
+
+struct Parsed
+{
+    value: Form,
+    next: Int
+}
+
+struct Group
+{
+    parts: Forms,
+    next: Int,
+    flat: Text,
+    hard: Bool
+}
+
+struct Page
+{
+    body: Text,
+    column: Int
+}
+
+struct Context
+{
+    role: Text,
+    base: Int,
+    reserve: Int
+}
+
+struct Cursor
+{
+    page: Page,
+    pos: Int,
+    ordinal: Int
+}
+
+fn mark(xs: Forms, i: Int) -> Text
+{
+    if i < 0 || i >= Forms_len(xs)
+    {
+        ""
+    }
+    else
+    {
+        Form_mark(Forms_get(xs, i))
+    }
+}
+
+fn gap(previous: Text, s: Text) -> Text
+{
+    if previous == "" || previous == "." || s == "." || s == ":" || s == ","
+    {
+        ""
+    }
+    else
+    {
+        " "
+    }
+}
+
+fn closer(s: Text) -> Text
+{
+    if s == "("
+    {
+        ")"
+    }
+    else
+    {
+        if s == "["
+        {
+            "]"
+        }
+        else
+        {
+            ""
+        }
+    }
+}
+
+// The reader distinguishes pick[T] from pick [T] by adjacency.
+// A vector containing typed parameters is never a type application.
+fn generic(t: Tokens, i: Int) -> Bool
+{
+    raw(t, i + 1) == "[" && row(t, i) == row(t, i + 1)
+        && col(t, i) + text_len(raw(t, i)) == col(t, i + 1) && raw(t, i + 2) != "]"
+        && !comment(t, i + 2)
+        && (
+        raw(t, i + 3) == "]"
+            || (raw(t, i) == "Stack" && raw(t, i + 3) == "+" && raw(t, i + 5) == "]")
+    )
+}
+
+fn atom(t: Tokens, i: Int, s: Text) -> Parsed
+{
+    let note = comment(t, i);
+    let value = Form(s, "", Forms_empty(), s, note, note, row(t, i), row(t, i));
+    if !note && generic(t, i)
+    {
+        suffix(value, group(t, i + 1, "]"))
+    }
+    else
+    {
+        Parsed(value, i + 1)
+    }
+}
+
+fn suffix(name: Form, arg: Parsed) -> Parsed
+{
+    let part = Parsed_value(arg);
+    let value = with_Form_flat(name, cat(Form_flat(name), Form_flat(part)));
+    Parsed(with_Form_last(value, Form_last(part)), Parsed_next(arg))
+}
+
+fn parse(t: Tokens, i: Int) -> Parsed
+{
+    let s = raw(t, i);
+    let end = closer(s);
+    if end == ""
+    {
+        atom(t, i, s)
+    }
+    else
+    {
+        group(t, i, end)
+    }
+}
+
+fn group(t: Tokens, i: Int, end: Text) -> Parsed
+{
+    let start = Group(Forms_empty(), i + 1, "", false);
+    let g = collect(t, start, end, Tokens_size(t));
+    let j = Group_next(g);
+    let stop = if raw(t, j) == end
+    {
+        end
+    }
+    else
+    {
+        ""
+    };
+    let flat = join(raw(t, i), Group_flat(g), stop);
+    let head = mark(Group_parts(g), 0);
+    let hard = Group_hard(g) || head == "let" || head == "match";
+    let item = Form(raw(t, i), stop, Group_parts(g), flat, hard, false, row(t, i), row(t, j));
+    Parsed(
+        item,
+        if stop == ""
+        {
+            j
+        }
+        else
+        {
+            j + 1
+        }
+    )
+}
+
+fn add(g: Group, next: Parsed) -> Group
+{
+    let f = Parsed_value(next);
+    let xs = Group_parts(g);
+    let space = gap(mark(xs, Forms_len(xs) - 1), Form_mark(f));
+    let flat = join(Group_flat(g), space, Form_flat(f));
+    Group(Forms_push(xs, f), Parsed_next(next), flat, Group_hard(g) || Form_hard(f))
+}
+
+fn collect(t: Tokens, g: Group, end: Text, limit: Int) -> Group
+{
+    let i = Group_next(g);
+    if i >= limit || raw(t, i) == end
+    {
+        g
+    }
+    else
+    {
+        if limit - i > 64
+        {
+            collect(t, collect(t, g, end, i + (limit - i) / 2), end, limit)
+        }
+        else
+        {
+            collect(t, add(g, parse(t, i)), end, limit)
+        }
+    }
+}
+
+fn write(p: Page, s: Text) -> Page
+{
+    Page(cat(Page_body(p), s), Page_column(p) + text_len(s))
+}
+
+fn line(p: Page, n: Int) -> Page
+{
+    Page(join(Page_body(p), "\n", pad(n)), n)
+}
+
+fn declaration(head: Text) -> Bool
+{
+    head == "defn" || head == "flow" || head == "law"
+}
+
+fn render(p: Page, f: Form, role: Text, reserve: Int) -> Page
+{
+    let xs = Form_parts(f);
+    let head = if Form_mark(f) == "("
+    {
+        mark(xs, 0)
+    }
+    else
+    {
+        role
+    };
+    let fits = Page_column(p) + text_len(Form_flat(f)) + reserve <= 80;
+    let bindings = role == "pairs" && Forms_len(xs) > 2;
+    if Forms_len(xs) == 0 || (fits && !bindings && !Form_hard(f) && !declaration(head))
+    {
+        write(p, Form_flat(f))
+    }
+    else
+    {
+        expanded(p, f, Context(head, Page_column(p), reserve + 1))
+    }
+}
+
+fn expanded(p: Page, f: Form, c: Context) -> Page
+{
+    let xs = Form_parts(f);
+    let start = Cursor(write(p, Form_mark(f)), 0, 0);
+    let page = Cursor_page(items(xs, c, start, Forms_len(xs)));
+    let note = Form_note(Forms_get(xs, Forms_len(xs) - 1));
+    let end = if note
+    {
+        line(page, Context_base(c))
+    }
+    else
+    {
+        page
+    };
+    write(end, Form_close(f))
+}
+
+fn indent(c: Context) -> Int
+{
+    let k = Context_role(c);
+    let aligned = k == "pairs" || k == "params" || k == "vector";
+    Context_base(c) + (
+        if aligned
+        {
+            1
+        }
+        else
+        {
+            2
+        }
+    )
+}
+
+fn childRole(c: Context, f: Form, n: Int) -> Text
+{
+    let k = Context_role(c);
+    if Form_mark(f) != "["
+    {
+        ""
+    }
+    else
+    {
+        if k == "let" && n == 1
+        {
+            "pairs"
+        }
+        else
+        {
+            if declaration(k) && n == 2
+            {
+                "params"
+            }
+            else
+            {
+                "vector"
+            }
+        }
+    }
+}
+
+fn split(k: Text, n: Int) -> Bool
+{
+    if k == "defn"
+    {
+        n >= 5
+    }
+    else
+    {
+        if k == "law" || k == "flow"
+        {
+            n >= 3
+        }
+        else
+        {
+            if k == "let" || k == "if" || k == "match"
+            {
+                n >= 2
+            }
+            else
+            {
+                if k == "pairs"
+                {
+                    n % 2 == 0
+                }
+                else
+                {
+                    if k == "params"
+                    {
+                        n % 3 == 0
+                    }
+                    else
+                    {
+                        n > 0
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Reserve the arrow and return type before deciding whether a parameter
+// vector fits. A short vector should move as one unit with its result.
+fn resultWidth(xs: Forms, c: Context, i: Int) -> Int
+{
+    if Context_role(c) == "defn" && mark(xs, i + 1) == "->" && i + 2 < Forms_len(xs)
+    {
+        4 + text_len(Form_flat(Forms_get(xs, i + 2)))
+    }
+    else
+    {
+        0
+    }
+}
+
+fn place(xs: Forms, c: Context, state: Cursor, f: Form) -> Page
+{
+    let i = Cursor_pos(state);
+    let n = Cursor_ordinal(state);
+    let p = Cursor_page(state);
+    let k = Context_role(c);
+    let target = indent(c);
+    let prior = Forms_get(xs, i - 1);
+    let same = Form_first(f) == Form_last(prior);
+    let width = text_len(Form_flat(f)) + resultWidth(xs, c, i);
+    let overflow = Page_column(p) + 1 + width > 80;
+    let move = overflow
+        && (
+        n == 2 && declaration(k) || k == "pairs" && n % 2 == 1
+            && target + 2 + text_len(Form_flat(f)) <= 80
+    );
+    if Form_note(f) && same && !Form_note(prior)
+    {
+        write(p, "  ")
+    }
+    else
+    {
+        if Form_note(f) || Form_note(prior)
+        {
+            line(p, target)
+        }
+        else
+        {
+            if move
+            {
+                line(
+                    p,
+                    if k == "pairs"
+                    {
+                        target + 2
+                    }
+                    else
+                    {
+                        target
+                    }
+                )
+            }
+            else
+            {
+                if split(k, n)
+                {
+                    line(p, target)
+                }
+                else
+                {
+                    write(p, gap(Form_mark(prior), Form_mark(f)))
+                }
+            }
+        }
+    }
+}
+
+fn item(xs: Forms, c: Context, state: Cursor, f: Form) -> Cursor
+{
+    let i = Cursor_pos(state);
+    let n = Cursor_ordinal(state);
+    let p = if i == 0
+    {
+        Cursor_page(state)
+    }
+    else
+    {
+        place(xs, c, state, f)
+    };
+    let reserve = if i + 1 == Forms_len(xs)
+    {
+        Context_reserve(c)
+    }
+    else
+    {
+        resultWidth(xs, c, i)
+    };
+    let out = render(p, f, childRole(c, f, n), reserve);
+    Cursor(
+        out,
+        i + 1,
+        if Form_note(f)
+        {
+            n
+        }
+        else
+        {
+            n + 1
+        }
+    )
+}
+
+fn items(xs: Forms, c: Context, s: Cursor, end: Int) -> Cursor
+{
+    let i = Cursor_pos(s);
+    if i >= end
+    {
+        s
+    }
+    else
+    {
+        if end - i > 64
+        {
+            items(xs, c, items(xs, c, s, i + (end - i) / 2), end)
+        }
+        else
+        {
+            items(xs, c, item(xs, c, s, Forms_get(xs, i)), end)
+        }
+    }
+}
+
+// Module headers are line-oriented. Keep each import's list on its
+// header line and put exactly one blank line between definitions.
+fn topGap(p: Page, xs: Forms, i: Int, next: Form) -> Page
+{
+    let previous = Forms_get(xs, i - 1);
+    let trailing = Form_note(previous) && i >= 2
+        && Form_last(Forms_get(xs, i - 2)) == Form_first(previous);
+    let same = Form_first(next) == Form_last(previous);
+    let after = declaration(mark(Form_parts(previous), 0));
+    let before = declaration(mark(Form_parts(next), 0));
+    if same && Form_note(next) && !Form_note(previous)
+    {
+        write(p, "  ")
+    }
+    else
+    {
+        if Form_note(previous) && !trailing
+        {
+            line(p, 0)
+        }
+        else
+        {
+            if after || before
+            {
+                line(line(p, 0), 0)
+            }
+            else
+            {
+                if !same
+                {
+                    line(p, 0)
+                }
+                else
+                {
+                    write(p, gap(Form_mark(previous), Form_mark(next)))
+                }
+            }
+        }
+    }
+}
+
+fn top(xs: Forms, i: Int, end: Int, p: Page) -> Page
+{
+    if i >= end
+    {
+        p
+    }
+    else
+    {
+        if end - i > 64
+        {
+            middle(xs, i, end, p, i + (end - i) / 2)
+        }
+        else
+        {
+            emit(xs, i, end, p, Forms_get(xs, i))
+        }
+    }
+}
+
+fn middle(xs: Forms, i: Int, end: Int, p: Page, m: Int) -> Page
+{
+    top(xs, m, end, top(xs, i, m, p))
+}
+
+fn emit(xs: Forms, i: Int, end: Int, p: Page, f: Form) -> Page
+{
+    let q = if i == 0
+    {
+        p
+    }
+    else
+    {
+        topGap(p, xs, i, f)
+    };
+    let header = Page_column(q) > 0 && !Form_note(f);
+    let page = if header
+    {
+        write(q, Form_flat(f))
+    }
+    else
+    {
+        render(q, f, "", 0)
+    };
+    top(xs, i + 1, end, page)
+}
+
+fn layout(input: Text) -> Text
+{
+    let t = tokens(input, "lisp");
+    let group = collect(t, Group(Forms_empty(), 0, "", false), "", Tokens_size(t));
+    let xs = Group_parts(group);
+    let output = top(xs, 0, Forms_len(xs), Page("", 0));
+    if Forms_len(xs) == 0
+    {
+        ""
+    }
+    else
+    {
+        cat(Page_body(output), "\n")
+    }
+}

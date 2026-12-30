@@ -1,0 +1,254 @@
+module Expression
+
+import Reader (
+    Cursor,
+    next,
+    expect,
+    name,
+    fail,
+    stuck,
+    here,
+    kind,
+    peek
+)
+import Syntax (
+    Node,
+    Children,
+    Parse,
+    leaf,
+    tree,
+    node,
+    rest,
+    attach,
+    one,
+    two,
+    empty
+)
+
+export
+    expression
+
+fn strength(s: Text) -> Int
+{
+    if s == "||" || s == "or"
+    {
+        2
+    }
+    else
+    {
+        if s == "&&" || s == "and"
+        {
+            3
+        }
+        else
+        {
+            if s == "==" || s == "!="
+            {
+                4
+            }
+            else
+            {
+                if s == "<" || s == ">" || s == "<=" || s == ">="
+                {
+                    5
+                }
+                else
+                {
+                    if s == "+" || s == "-"
+                    {
+                        6
+                    }
+                    else
+                    {
+                        if s == "*" || s == "/" || s == "%"
+                        {
+                            7
+                        }
+                        else
+                        {
+                            -1
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn binary(s: Text) -> Text
+{
+    if s == "&&"
+    {
+        "and"
+    }
+    else
+    {
+        if s == "||"
+        {
+            "or"
+        }
+        else
+        {
+            s
+        }
+    }
+}
+
+// The right operand consumes only tighter operators. Equal precedence
+// returns here, preserving left association.
+fn chain(left: Parse, minimum: Int) -> Parse
+{
+    let op = rest(left);
+    let level = strength(here(op));
+    if stuck(op)
+    {
+        left
+    }
+    else
+    {
+        if peek(op, "|>")
+        {
+            Parse(fail(op, "pipelines use the Elixir front end"), node(left))
+        }
+        else
+        {
+            if level < minimum
+            {
+                left
+            }
+            else
+            {
+                pair(left, op, level, minimum)
+            }
+        }
+    }
+}
+
+fn pair(left: Parse, op: Cursor, level: Int, minimum: Int) -> Parse
+{
+    let right = expr(next(op), level + 1);
+    let out = tree(op, binary(here(op)), "", two(node(left), node(right)));
+    chain(Parse(rest(right), out), minimum)
+}
+
+fn arguments(c: Cursor, call: Node) -> Parse
+{
+    let arg = expression(c);
+    let at = rest(arg);
+    let out = attach(call, node(arg));
+    if peek(at, ",")
+    {
+        arguments(next(at), out)
+    }
+    else
+    {
+        Parse(expect(at, ")"), out)
+    }
+}
+
+fn variable(c: Cursor) -> Parse
+{
+    let at = name(c);
+    let call = leaf(c, "call");
+    if !peek(at, "(")
+    {
+        Parse(at, leaf(c, "var"))
+    }
+    else
+    {
+        if peek(next(at), ")")
+        {
+            Parse(next(next(at)), call)
+        }
+        else
+        {
+            arguments(next(at), call)
+        }
+    }
+}
+
+fn conditional(c: Cursor) -> Parse
+{
+    let cond = expression(next(c));
+    let yes = expression(expect(rest(cond), "{"));
+    let after = expect(expect(rest(yes), "}"), "else");
+    let no = expression(expect(after, "{"));
+    let args = Children_push(two(node(cond), node(yes)), node(no));
+    Parse(expect(rest(no), "}"), tree(c, "if", "", args))
+}
+
+fn group(c: Cursor) -> Parse
+{
+    let inside = expression(next(c));
+    Parse(expect(rest(inside), ")"), node(inside))
+}
+
+fn prefix(c: Cursor) -> Parse
+{
+    let operand = expr(next(c), 8);
+    let tag = if here(c) == "-"
+    {
+        "neg"
+    }
+    else
+    {
+        "not"
+    };
+    Parse(rest(operand), tree(c, tag, "", one(node(operand))))
+}
+
+fn literal(c: Cursor) -> Bool
+{
+    let t = here(c);
+    kind(c) == 2 || kind(c) == 4 || t == "true" || t == "false" || t == "True" || t == "False"
+}
+
+fn atom(c: Cursor) -> Parse
+{
+    if stuck(c)
+    {
+        Parse(c, leaf(c, "error"))
+    }
+    else
+    {
+        if literal(c)
+        {
+            Parse(next(c), leaf(c, "literal"))
+        }
+        else
+        {
+            if peek(c, "(")
+            {
+                group(c)
+            }
+            else
+            {
+                if peek(c, "if")
+                {
+                    conditional(c)
+                }
+                else
+                {
+                    if peek(c, "-") || peek(c, "!") || peek(c, "not")
+                    {
+                        prefix(c)
+                    }
+                    else
+                    {
+                        variable(c)
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn expr(c: Cursor, minimum: Int) -> Parse
+{
+    chain(atom(c), minimum)
+}
+
+fn expression(c: Cursor) -> Parse
+{
+    expr(c, 0)
+}

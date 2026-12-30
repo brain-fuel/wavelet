@@ -1,0 +1,265 @@
+module Header
+
+import Reader (
+    Cursor,
+    next,
+    expect,
+    name,
+    fail,
+    stuck,
+    here,
+    kind,
+    peek,
+    row,
+    eof
+)
+import Syntax (
+    Node,
+    Children,
+    Parse,
+    leaf,
+    tree,
+    node,
+    rest,
+    attach,
+    one,
+    empty
+)
+
+export
+    declaration,
+    is_header,
+    fields,
+    names
+
+fn names(c: Cursor, tag: Text, parent: Node) -> Parse
+{
+    let after = name(c);
+    let updated = attach(parent, leaf(c, tag));
+    if peek(after, ",")
+    {
+        names(next(after), tag, updated)
+    }
+    else
+    {
+        Parse(after, updated)
+    }
+}
+
+fn field_list(c: Cursor, end: Text, parent: Node) -> Parse
+{
+    let ty = expect(name(c), ":");
+    let field = tree(c, "field", here(c), one(leaf(ty, "name")));
+    let updated = attach(parent, field);
+    let after = name(ty);
+    if peek(after, ",")
+    {
+        field_list(next(after), end, updated)
+    }
+    else
+    {
+        Parse(expect(after, end), updated)
+    }
+}
+
+fn fields(c: Cursor, end: Text, parent: Node) -> Parse
+{
+    if peek(c, end)
+    {
+        Parse(next(c), parent)
+    }
+    else
+    {
+        field_list(c, end, parent)
+    }
+}
+
+fn variant(c: Cursor) -> Parse
+{
+    let after = name(c);
+    let tag = leaf(c, "case");
+    if peek(after, "(")
+    {
+        fields(next(after), ")", tag)
+    }
+    else
+    {
+        Parse(after, tag)
+    }
+}
+
+fn variants(c: Cursor, parent: Node) -> Parse
+{
+    let arm = variant(c);
+    let after = rest(arm);
+    let updated = attach(parent, node(arm));
+    if peek(after, ",")
+    {
+        variants(next(after), updated)
+    }
+    else
+    {
+        Parse(expect(after, "}"), updated)
+    }
+}
+
+fn path(c: Cursor, tag: Text, prefix: Text) -> Parse
+{
+    let part = text_concat(prefix, here(c));
+    let after = name(c);
+    if peek(after, ".")
+    {
+        path(next(after), tag, text_concat(part, "."))
+    }
+    else
+    {
+        Parse(after, tree(c, tag, part, empty()))
+    }
+}
+
+fn dependency(c: Cursor) -> Parse
+{
+    let target = path(c, "import", "");
+    let args = names(expect(rest(target), "("), "name", node(target));
+    Parse(expect(rest(args), ")"), node(args))
+}
+
+fn signature(c: Cursor, out: Node) -> Parse
+{
+    let start = expect(expect(c, "fn"), "(");
+    let params = if peek(start, ")")
+    {
+        Parse(start, out)
+    }
+    else
+    {
+        names(start, "arg", out)
+    };
+    let result = expect(expect(rest(params), ")"), "->");
+    let ty = attach(node(params), leaf(result, "result"));
+    let after = name(result);
+    if peek(after, "needs") && row(after) == row(c)
+    {
+        names(next(after), "effect", ty)
+    }
+    else
+    {
+        Parse(after, ty)
+    }
+}
+
+fn collection(c: Cursor, out: Node) -> Parse
+{
+    let tag = here(c);
+    let start = if tag == "Vec" || tag == "Set" || tag == "Map" || tag == "Iter"
+    {
+        name(c)
+    }
+    else
+    {
+        fail(c, "collection type")
+    };
+    let args = names(expect(start, "<"), "arg", attach(out, leaf(c, "collection")));
+    Parse(expect(rest(args), ">"), node(args))
+}
+
+fn alias(c: Cursor, out: Node) -> Parse
+{
+    let rhs = expect(name(c), "=");
+    let item = next(rhs);
+    if peek(rhs, "linear") || peek(rhs, "borrow")
+    {
+        Parse(name(item), attach(out, leaf(item, here(rhs))))
+    }
+    else
+    {
+        if peek(rhs, "once")
+        {
+            signature(item, attach(out, leaf(rhs, "once")))
+        }
+        else
+        {
+            if peek(rhs, "fn")
+            {
+                signature(rhs, out)
+            }
+            else
+            {
+                collection(rhs, out)
+            }
+        }
+    }
+}
+
+fn is_header(c: Cursor) -> Bool
+{
+    let tag = here(c);
+    tag == "module" || tag == "import" || tag == "export" || tag == "struct" || tag == "enum"
+        || tag == "type" || tag == "grants"
+}
+
+fn parse_header(c: Cursor) -> Parse
+{
+    let tag = here(c);
+    let id = next(c);
+    let out = leaf(id, tag);
+    if tag == "module"
+    {
+        path(id, tag, "")
+    }
+    else
+    {
+        if tag == "import"
+        {
+            dependency(id)
+        }
+        else
+        {
+            if tag == "export"
+            {
+                names(id, "name", tree(c, tag, "", empty()))
+            }
+            else
+            {
+                if tag == "grants"
+                {
+                    Parse(id, tree(c, tag, "", empty()))
+                }
+                else
+                {
+                    if tag == "struct"
+                    {
+                        fields(expect(name(id), "{"), "}", out)
+                    }
+                    else
+                    {
+                        if tag == "enum"
+                        {
+                            variants(expect(name(id), "{"), out)
+                        }
+                        else
+                        {
+                            alias(id, out)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Structured declarations may span lines. Reject trailing
+// tokens before committing the declaration.
+fn declaration(c: Cursor) -> Parse
+{
+    let out = parse_header(c);
+    let end = rest(out);
+    if !eof(end) && row(end) == Cursor_previous(end)
+    {
+        Parse(fail(end, "end of header"), node(out))
+    }
+    else
+    {
+        out
+    }
+}

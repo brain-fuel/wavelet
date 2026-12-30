@@ -1,0 +1,22 @@
+to invariant :value as Nat -> Bool
+  output (even :value)
+end
+
+to Direct :outbox as Sender :n as Nat -> Process
+  make "sent (send :outbox :n)
+  output (Direct :outbox (succ (succ :n)))
+end
+
+to Routed :outbox as Sender :n as Nat -> Process
+  make "wire (channel)
+  make "writer (spawn (PublishNat :wire :n))
+  make "payload (receive :wire)
+  make "sent (send :outbox :payload)
+  output (Routed :outbox (succ (succ :n)))
+end
+
+to main -> Process
+  make "start (base 0)
+  make "live (progress :ready_receiver :weak_fairness)
+  output (equivalent :Direct :Routed)
+end

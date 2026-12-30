@@ -1,0 +1,113 @@
+// A write records a byte count followed by the little-endian prefix.
+fn radix(count: Int) -> Int
+{
+    if count == 0
+    {
+        1
+    }
+    else
+    {
+        256 * radix(count - 1)
+    }
+}
+
+fn drain(bytes: Int, size: Int, limit: Int, following: Int, fail: Int) -> Int needs { Console }
+{
+    let take = if size < limit
+    {
+        size
+    }
+    else
+    {
+        limit
+    };
+    let base = radix(take);
+    let count = print(take);
+    let chunk = print(bytes % base);
+    if fail == 1
+    {
+        2
+    }
+    else
+    {
+        if take == 0
+        {
+            1
+        }
+        else
+        {
+            if take == size
+            {
+                0
+            }
+            else
+            {
+                drain(bytes / base, size - take, following, size, fail)
+            }
+        }
+    }
+}
+
+fn flush(fail: Int) -> Int needs { Console }
+{
+    let event = print(
+        if fail == 2
+        {
+            -2
+        }
+        else
+        {
+            -1
+        }
+    );
+    if fail == 2
+    {
+        2
+    }
+    else
+    {
+        0
+    }
+}
+
+fn main(bytes: Int, size: Int, first: Int, second: Int, fail: Int) -> Int needs { Console }
+    requires
+    {
+        size >= 0 && size <= 7 && first >= 0 && second >= 0 && bytes >= 0
+    }
+{
+    let written = if size == 0
+    {
+        0
+    }
+    else
+    {
+        drain(bytes, size, first, second, fail)
+    };
+    let status = if written == 0 && size > 0
+    {
+        flush(fail)
+    }
+    else
+    {
+        written
+    };
+    let close = print(
+        if fail == 3
+        {
+            -4
+        }
+        else
+        {
+            -3
+        }
+    );
+    if status == 0 && fail == 3
+    {
+        2
+    }
+    else
+    {
+        status
+    }
+}

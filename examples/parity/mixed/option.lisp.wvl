@@ -1,0 +1,8 @@
+(defn pick[T] [choice: Option[T] fallback: T] -> T
+  (match choice
+    [Some item item]
+    [None fallback]))
+
+(law double-flip [x: Bool]
+  (= (not (not x)) x)
+  (by cases x))

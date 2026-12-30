@@ -1,0 +1,32 @@
+// A new update rule. The service can change code without losing the old count.
+fn main(model: Int, change: Int) -> Int
+    requires
+    {
+        model >= 0 && model <= 100
+    }
+    requires
+    {
+        change >= -1 && change <= 1
+    }
+    ensures
+    {
+        result >= 0 && result <= 100
+    }
+{
+    let next = model + change * 2;
+    if next < 0
+    {
+        0
+    }
+    else
+    {
+        if next > 100
+        {
+            100
+        }
+        else
+        {
+            next
+        }
+    }
+}

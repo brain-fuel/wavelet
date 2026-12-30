@@ -1,0 +1,243 @@
+module TypeApply
+
+import Syntax (
+    Node,
+    Children
+)
+import TypeData (
+    Ty,
+    Args,
+    Names,
+    Globals,
+    Layouts,
+    NameSet,
+    NamesByOp,
+    World,
+    Context,
+    Value,
+    named,
+    linear_ty,
+    transient,
+    fn_ty,
+    result_type,
+    same_args
+)
+import TypeState (
+    bad,
+    fail_at,
+    problem,
+    invalid,
+    need,
+    operand,
+    capture,
+    allow,
+    lookup
+)
+
+export
+    Infer,
+    apply_target,
+    explicit_call,
+    handler_dispatch
+
+type Infer = fn(Context, Node) -> Value
+
+fn arity(n: Node) -> Int
+{
+    Children_len(Node_children(n))
+}
+
+fn suffix(args: Args, i: Int, result: Args) -> Args
+{
+    if i == Args_len(args)
+    {
+        result
+    }
+    else
+    {
+        suffix(args, i + 1, Args_push(result, Args_get(args, i)))
+    }
+}
+
+// A full invocation checks latent effects. A partial records a new function
+// value, preserving those effects and closing over the consumed arguments.
+fn finish(c: Context, n: Node, f: Ty, i: Int, once: Bool, escapes: Bool) -> Value
+{
+    if i == Args_len(Ty_args(f))
+    {
+        Value(allow(c, n, Ty_needs(f), 0), result_type(f))
+    }
+    else
+    {
+        if i == 0
+        {
+            problem(c, n, "partial application needs a value")
+        }
+        else
+        {
+            if escapes
+            {
+                problem(c, n, "escaping borrow or mutable capture")
+            }
+            else
+            {
+                Value(
+                    capture(c, once),
+                    fn_ty(suffix(Ty_args(f), i, Args_empty()), result_type(f), Ty_needs(f), once)
+                )
+            }
+        }
+    }
+}
+
+fn arguments(
+    c: Context,
+    n: Node,
+    f: Ty,
+    i: Int,
+    offset: Int,
+    once: Bool,
+    escapes: Bool,
+    check: Infer
+) -> Value
+{
+    if bad(c)
+    {
+        invalid(c)
+    }
+    else
+    {
+        if i + offset == arity(n)
+        {
+            finish(c, n, f, i, once, escapes)
+        }
+        else
+        {
+            argument(c, n, f, i, offset, once, escapes, check, Args_get(Ty_args(f), i))
+        }
+    }
+}
+
+fn argument(
+    c: Context,
+    n: Node,
+    f: Ty,
+    i: Int,
+    offset: Int,
+    once: Bool,
+    escapes: Bool,
+    check: Infer,
+    t: Ty
+) -> Value
+{
+    let item = operand(n, i + offset);
+    let after = need(check(c, item), item, t);
+    arguments(after, n, f, i + 1, offset, once || linear_ty(t), escapes || transient(t), check)
+}
+
+fn apply_target(target: Value, n: Node, check: Infer) -> Value
+{
+    let c = Value_state(target);
+    let f = Value_ty(target);
+    let k = Node_value(n);
+    let constructor = NameSet_has(World_constructors(Context_world(c)), k)
+        && !Globals_has(Context_locals(c), k);
+    if Ty_kind(f) != "fn"
+    {
+        problem(c, n, "expected function")
+    }
+    else
+    {
+        if constructor && arity(n) != Args_len(Ty_args(f))
+        {
+            problem(c, n, "wrong number of constructor arguments")
+        }
+        else
+        {
+            if arity(n) > Args_len(Ty_args(f))
+            {
+                problem(c, n, "too many arguments")
+            }
+            else
+            {
+                arguments(c, n, f, 0, 0, Ty_once(f), false, check)
+            }
+        }
+    }
+}
+
+fn explicit_call(target: Value, n: Node, check: Infer) -> Value
+{
+    let c = Value_state(target);
+    let f = Value_ty(target);
+    let count = Args_len(Ty_args(f));
+    if Ty_kind(f) != "fn" || ((count > 1) != (Node_value(n) == "bind"))
+    {
+        problem(c, n, "invalid application arity")
+    }
+    else
+    {
+        if count == 0
+        {
+            problem(c, n, "too many arguments")
+        }
+        else
+        {
+            arguments(c, n, f, 0, 1, Ty_once(f), false, check)
+        }
+    }
+}
+
+fn handler(v: Value, n: Node, fields: Args) -> Value
+{
+    let t = Value_ty(v);
+    let c = Value_state(v);
+    if Ty_kind(t) == "fn" && !Ty_once(t) && same_args(Ty_args(t), fields, 0)
+    {
+        Value(allow(c, n, Ty_needs(t), 0), result_type(t))
+    }
+    else
+    {
+        problem(c, n, "invalid case handler")
+    }
+}
+
+fn handlers(c: Context, n: Node, check: Infer, tags: Names, i: Int, t: Ty) -> Value
+{
+    if i == arity(n) || bad(c)
+    {
+        Value(c, t)
+    }
+    else
+    {
+        next_handler(c, n, check, tags, i, t, operand(n, i))
+    }
+}
+
+fn next_handler(c: Context, n: Node, check: Infer, tags: Names, i: Int, t: Ty, h: Node) -> Value
+{
+    let constructor = Globals_get(World_globals(Context_world(c)), Names_get(tags, i - 1));
+    let out = handler(check(c, h), h, Ty_args(constructor));
+    let after = if i == 1
+    {
+        Value_state(out)
+    }
+    else
+    {
+        need(out, h, t)
+    };
+    handlers(after, n, check, tags, i + 1, Value_ty(out))
+}
+
+fn handler_dispatch(c: Context, n: Node, check: Infer, type_name: Text) -> Value
+{
+    let tags = Layouts_get(World_layouts(Context_world(c)), type_name);
+    if arity(n) != Names_len(tags) + 1
+    {
+        problem(c, n, "requires one handler for every constructor")
+    }
+    else
+    {
+        handlers(need(check(c, operand(n, 0)), n, named(type_name)), n, check, tags, 1, named(""))
+    }
+}

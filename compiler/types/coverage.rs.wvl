@@ -1,0 +1,235 @@
+module TypeCoverage
+
+import Syntax (
+    Node,
+    Children,
+    empty,
+    one
+)
+import TypeData (
+    Ty,
+    Args,
+    Names,
+    Globals,
+    Layouts
+)
+
+export
+    useful
+
+type Matrix = Vec<Children>
+
+struct Signature
+{
+    layouts: Layouts,
+    globals: Globals
+}
+
+// Specialize the first column of a pattern matrix. Every constructor
+// replaces its column with its fields. A variable matches any constructor.
+fn first(row: Children) -> Node
+{
+    Children_get(row, 0)
+}
+
+fn wildcard(p: Node) -> Bool
+{
+    Node_tag(p) == "var"
+}
+
+fn append_row(output: Children, row: Children, index: Int) -> Children
+{
+    if index == Children_len(row)
+    {
+        output
+    }
+    else
+    {
+        append_row(Children_push(output, Children_get(row, index)), row, index + 1)
+    }
+}
+
+fn append_types(output: Args, types: Args, index: Int) -> Args
+{
+    if index == Args_len(types)
+    {
+        output
+    }
+    else
+    {
+        append_types(Args_push(output, Args_get(types, index)), types, index + 1)
+    }
+}
+
+fn expand(p: Node, out: Children, count: Int) -> Children
+{
+    if count == 0
+    {
+        out
+    }
+    else
+    {
+        expand(p, Children_push(out, p), count - 1)
+    }
+}
+
+fn specialize(row: Children, count: Int) -> Children
+{
+    let p = first(row);
+    let start = if wildcard(p)
+    {
+        expand(p, empty(), count)
+    }
+    else
+    {
+        Node_children(p)
+    };
+    append_row(start, row, 1)
+}
+
+fn select_rows(rows: Matrix, name: Text, count: Int, out: Matrix, i: Int) -> Matrix
+{
+    if i == Matrix_len(rows)
+    {
+        out
+    }
+    else
+    {
+        select_rows(rows, name, count, keep(out, Matrix_get(rows, i), name, count), i + 1)
+    }
+}
+
+fn keep(out: Matrix, row: Children, name: Text, count: Int) -> Matrix
+{
+    if wildcard(first(row)) || Node_value(first(row)) == name
+    {
+        Matrix_push(out, specialize(row, count))
+    }
+    else
+    {
+        out
+    }
+}
+
+fn mentions(rows: Matrix, name: Text, i: Int) -> Bool
+{
+    if i == Matrix_len(rows)
+    {
+        false
+    }
+    else
+    {
+        (!wildcard(first(Matrix_get(rows, i))) && Node_value(first(Matrix_get(rows, i))) == name)
+            || mentions(rows, name, i + 1)
+    }
+}
+
+fn missing(rows: Matrix, tags: Names, i: Int) -> Bool
+{
+    if i == Names_len(tags)
+    {
+        false
+    }
+    else
+    {
+        !mentions(rows, Names_get(tags, i), 0) || missing(rows, tags, i + 1)
+    }
+}
+
+fn specialize_tag(
+    sig: Signature,
+    types: Args,
+    rows: Matrix,
+    candidate: Children,
+    name: Text,
+    fields: Args
+) -> Bool
+{
+    let count = Args_len(fields);
+    let selected = select_rows(rows, name, count, Matrix_empty(), 0);
+    matrix_useful(sig, append_types(fields, types, 1), selected, specialize(candidate, count))
+}
+
+fn try_tag(sig: Signature, types: Args, rows: Matrix, candidate: Children, name: Text) -> Bool
+{
+    let ctor = Globals_get(Signature_globals(sig), name);
+    specialize_tag(sig, types, rows, candidate, name, Ty_args(ctor))
+}
+
+fn any_tag(sig: Signature, types: Args, rows: Matrix, candidate: Children, tags: Names, i: Int) -> Bool
+{
+    if i == Names_len(tags)
+    {
+        false
+    }
+    else
+    {
+        try_tag(sig, types, rows, candidate, Names_get(tags, i))
+            || any_tag(sig, types, rows, candidate, tags, i + 1)
+    }
+}
+
+fn check_head(sig: Signature, types: Args, rows: Matrix, candidate: Children) -> Bool
+{
+    let layouts = Signature_layouts(sig);
+    let name = Ty_name(Args_get(types, 0));
+    let tags = if Layouts_has(layouts, name)
+    {
+        Layouts_get(layouts, name)
+    }
+    else
+    {
+        Names_empty()
+    };
+    if !wildcard(first(candidate))
+    {
+        try_tag(sig, types, rows, candidate, Node_value(first(candidate)))
+    }
+    else
+    {
+        // Incomplete signatures only need the rows with a wildcard in this
+        // column. Deleting that column also terminates on recursive types.
+        if Names_len(tags) == 0 || missing(rows, tags, 0)
+        {
+            specialize_tag(sig, types, rows, candidate, "", Args_empty())
+        }
+        else
+        {
+            any_tag(sig, types, rows, candidate, tags, 0)
+        }
+    }
+}
+
+fn matrix_useful(sig: Signature, types: Args, rows: Matrix, candidate: Children) -> Bool
+{
+    if Matrix_len(rows) == 0
+    {
+        true
+    }
+    else
+    {
+        Children_len(candidate) != 0 && check_head(sig, types, rows, candidate)
+    }
+}
+
+fn matrix(rows: Children, i: Int, output: Matrix) -> Matrix
+{
+    if i == Children_len(rows)
+    {
+        output
+    }
+    else
+    {
+        matrix(rows, i + 1, Matrix_push(output, one(Children_get(rows, i))))
+    }
+}
+
+fn useful(layouts: Layouts, globals: Globals, ty: Ty, rows: Children, candidate: Node) -> Bool
+{
+    matrix_useful(
+        Signature(layouts, globals),
+        Args_push(Args_empty(), ty),
+        matrix(rows, 0, Matrix_empty()),
+        one(candidate)
+    )
+}

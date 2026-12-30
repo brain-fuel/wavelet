@@ -1,0 +1,132 @@
+module SourceMaps
+
+import FormatTokens (
+    Tokens,
+    tokens,
+    raw,
+    row,
+    col,
+    join,
+    cat
+)
+
+export
+    Location,
+    Locations,
+    definitions,
+    segment
+
+// Browser stack frames map to the start of the original function.
+// Track the same lexical stream as the formatter so strings, comments
+// and declarations continued over several lines stay unambiguous.
+struct Location
+{
+    name: Text,
+    line: Int,
+    column: Int
+}
+
+type Locations = Vec<Location>
+
+fn collect(ts: Tokens, i: Int, end: Int, name: Text, out: Locations) -> Locations
+{
+    let mid = i + (end - i) / 2;
+    if i >= end
+    {
+        out
+    }
+    else
+    {
+        if end - i > 80
+        {
+            collect(ts, mid, end, name, collect(ts, i, mid, name, out))
+        }
+        else
+        {
+            collect(ts, i + 1, end, name, append(ts, i, name, out))
+        }
+    }
+}
+
+fn append(ts: Tokens, i: Int, name: Text, out: Locations) -> Locations
+{
+    if raw(ts, i) == "fn" && raw(ts, i + 2) == "("
+    {
+        Locations_push(
+            out,
+            Location(join(name, ".", raw(ts, i + 1)), row(ts, i) - 1, col(ts, i) - 1)
+        )
+    }
+    else
+    {
+        out
+    }
+}
+
+fn moduleName(ts: Tokens, i: Int) -> Text
+{
+    if i >= Tokens_size(ts)
+    {
+        ""
+    }
+    else
+    {
+        if raw(ts, i) == "module"
+        {
+            raw(ts, i + 1)
+        }
+        else
+        {
+            moduleName(ts, i + 1)
+        }
+    }
+}
+
+fn definitions(source: Text) -> Locations
+{
+    let t = tokens(source, "rs");
+    collect(t, 0, Tokens_size(t), moduleName(t, 0), Locations_empty())
+}
+
+fn digits(n: Int) -> Text
+{
+    let alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let i = n % 32 + (
+        if n >= 32
+        {
+            32
+        }
+        else
+        {
+            0
+        }
+    );
+    let prefix = text_slice(alphabet, i, i + 1);
+    if n < 32
+    {
+        prefix
+    }
+    else
+    {
+        cat(prefix, digits(n / 32))
+    }
+}
+
+fn vlq(n: Int) -> Text
+{
+    digits(
+        if n < 0
+        {
+            0 - 2 * n + 1
+        }
+        else
+        {
+            2 * n
+        }
+    )
+}
+
+fn segment(file: Int, line: Int, column: Int) -> Text
+{
+    join("A", vlq(file), cat(vlq(line), vlq(column)))
+}

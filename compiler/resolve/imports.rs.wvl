@@ -1,0 +1,367 @@
+module ResolveImports
+
+import Syntax (
+    Node,
+    Children
+)
+import ResolveScope (
+    Site,
+    Table,
+    Scope,
+    blank,
+    bad,
+    declare,
+    input_name,
+    operation,
+    shape,
+    child,
+    at_node,
+    absent,
+    fail_at,
+    exportable
+)
+
+export
+    Source,
+    Files,
+    declarations,
+    environment,
+    lookup_decl,
+    unit_name
+// Each input carries a primitive profile and, for the original flat scanner,
+// an optional explicit linkage group. Named modules never see flat exports.
+type Files = Vec<Source>
+
+struct Source
+{
+    path: Text,
+    group: Text,
+    tree: Children,
+    ambient: Table
+}
+
+type Seen = Set<Text>
+
+fn declarations(src: Source) -> Int
+{
+    Children_len(Source_tree(src))
+}
+
+fn item(src: Source, i: Int) -> Node
+{
+    Children_get(Source_tree(src), i)
+}
+
+fn named(src: Source) -> Bool
+{
+    declarations(src) > 0 && Node_tag(item(src, 0)) == "module"
+}
+
+fn unit_name(src: Source) -> Text
+{
+    if named(src)
+    {
+        Node_value(item(src, 0))
+    }
+    else
+    {
+        ""
+    }
+}
+
+fn find(files: Files, name: Text, i: Int) -> Int
+{
+    if i == Files_len(files) || unit_name(Files_get(files, i)) == name
+    {
+        i
+    }
+    else
+    {
+        find(files, name, i + 1)
+    }
+}
+
+fn lookup_decl(src: Source, name: Text, i: Int) -> Int
+{
+    if i == declarations(src) || (exportable(item(src, i)) && Node_value(item(src, i)) == name)
+    {
+        i
+    }
+    else
+    {
+        lookup_decl(src, name, i + 1)
+    }
+}
+
+fn mentions(n: Node, name: Text, i: Int) -> Bool
+{
+    if i == shape(n)
+    {
+        false
+    }
+    else
+    {
+        Node_value(child(n, i)) == name || mentions(n, name, i + 1)
+    }
+}
+
+fn publicly(src: Source, name: Text, i: Int) -> Bool
+{
+    if i == declarations(src) || Node_tag(item(src, i)) == "fn"
+    {
+        false
+    }
+    else
+    {
+        (Node_tag(item(src, i)) == "export" && mentions(item(src, i), name, 0))
+            || publicly(src, name, i + 1)
+    }
+}
+// Iter<T> takes its operations from the defining module, even when its
+// collection follows it in source or appears later in the import list.
+fn publish(s: Scope, src: Source, n: Node, point: Site) -> Scope
+{
+    let group = declare(s, Source_path(src), n, point);
+    if input_name(n) == "Iter" && shape(n) > 1
+    {
+        iterator(group, src, n, point, lookup_decl(src, Node_value(child(n, 1)), 0))
+    }
+    else
+    {
+        group
+    }
+}
+
+fn iterator(s: Scope, src: Source, n: Node, point: Site, i: Int) -> Scope
+{
+    if i < declarations(src) && input_name(item(src, i)) == "Map"
+    {
+        operation(s, at_node(Source_path(src), "Iter", n), n, "key", point)
+    }
+    else
+    {
+        s
+    }
+}
+
+fn import_one(s: Scope, src: Source, point: Site) -> Scope
+{
+    let name = Site_name(point);
+    let i = lookup_decl(src, name, 0);
+    if i == declarations(src)
+    {
+        fail_at(s, "unknown import", point, absent())
+    }
+    else
+    {
+        if !publicly(src, name, 0)
+        {
+            fail_at(s, "private import", point, at_node(Source_path(src), "private", item(src, i)))
+        }
+        else
+        {
+            publish(s, src, item(src, i), point)
+        }
+    }
+}
+
+fn selected(s: Scope, path: Text, src: Source, n: Node, i: Int) -> Scope
+{
+    if bad(s) || i == shape(n)
+    {
+        s
+    }
+    else
+    {
+        selected(import_one(s, src, at_node(path, "import", child(n, i))), path, src, n, i + 1)
+    }
+}
+
+fn link(s: Scope, files: Files, path: Text, n: Node, stack: Seen, direct: Bool) -> Scope
+{
+    let point = at_node(path, "module", n);
+    let index = find(files, Node_value(n), 0);
+    if index == Files_len(files)
+    {
+        fail_at(s, "unknown module", point, absent())
+    }
+    else
+    {
+        if Seen_has(stack, Node_value(n))
+        {
+            fail_at(s, "import cycle", point, absent())
+        }
+        else
+        {
+            visit(
+                s,
+                files,
+                path,
+                n,
+                Files_get(files, index),
+                Seen_insert(stack, Node_value(n)),
+                direct
+            )
+        }
+    }
+}
+
+fn visit(s: Scope, files: Files, path: Text, n: Node, dep: Source, stack: Seen, direct: Bool) -> Scope
+{
+    let checked = imports(s, files, dep, 0, stack, false, Seen_empty());
+    if direct
+    {
+        selected(checked, path, dep, n, 0)
+    }
+    else
+    {
+        checked
+    }
+}
+
+fn imports(s: Scope, files: Files, src: Source, i: Int, stack: Seen, direct: Bool, used: Seen) -> Scope
+{
+    if bad(s) || i == declarations(src) || Node_tag(item(src, i)) == "fn"
+    {
+        s
+    }
+    else
+    {
+        dependency(s, files, src, i, stack, direct, used, item(src, i))
+    }
+}
+
+fn dependency(
+    s: Scope,
+    files: Files,
+    src: Source,
+    i: Int,
+    stack: Seen,
+    direct: Bool,
+    used: Seen,
+    n: Node
+) -> Scope
+{
+    let dep = Node_tag(n) == "import";
+    let duplicate = dep && Seen_has(used, Node_value(n));
+    let issue = fail_at(s, "duplicate import", at_node(Source_path(src), "module", n), absent());
+    let checked = if duplicate
+    {
+        issue
+    }
+    else
+    {
+        if dep
+        {
+            link(s, files, Source_path(src), n, stack, direct)
+        }
+        else
+        {
+            s
+        }
+    };
+    imports(
+        checked,
+        files,
+        src,
+        i + 1,
+        stack,
+        direct,
+        if dep
+        {
+            Seen_insert(used, Node_value(n))
+        }
+        else
+        {
+            used
+        }
+    )
+}
+
+fn register(s: Scope, src: Source, i: Int) -> Scope
+{
+    if bad(s) || i == declarations(src)
+    {
+        s
+    }
+    else
+    {
+        register(local_decl(s, src, i, item(src, i)), src, i + 1)
+    }
+}
+
+fn local_decl(s: Scope, src: Source, i: Int, n: Node) -> Scope
+{
+    let point = at_node(Source_path(src), Node_tag(n), n);
+    if Node_tag(n) == "module" && i != 0
+    {
+        fail_at(s, "misplaced module", point, absent())
+    }
+    else
+    {
+        if exportable(n)
+        {
+            publish(s, src, n, point)
+        }
+        else
+        {
+            s
+        }
+    }
+}
+
+fn joined(s: Scope, files: Files, group: Text, i: Int) -> Scope
+{
+    if i == Files_len(files) || bad(s)
+    {
+        s
+    }
+    else
+    {
+        joined(add_flat(s, Files_get(files, i), group), files, group, i + 1)
+    }
+}
+
+fn add_flat(s: Scope, src: Source, group: Text) -> Scope
+{
+    if Source_group(src) == group && !named(src)
+    {
+        register(s, src, 0)
+    }
+    else
+    {
+        s
+    }
+}
+
+fn environment(files: Files, src: Source) -> Scope
+{
+    let empty = with_Scope_names(blank(), Source_ambient(src));
+    let name = unit_name(src);
+    let base = imports(empty, files, src, 0, Seen_insert(Seen_empty(), name), true, Seen_empty());
+    let first = find(files, name, 0);
+    if named(src) && Source_path(Files_get(files, first)) != Source_path(src)
+    {
+        fail_at(
+            base,
+            "duplicate module",
+            at_node(Source_path(src), "module", item(src, 0)),
+            at_node(
+                Source_path(Files_get(files, first)),
+                "module",
+                item(Files_get(files, first), 0)
+            )
+        )
+    }
+    else
+    {
+        if !named(src) && Source_group(src) != ""
+        {
+            joined(base, files, Source_group(src), 0)
+        }
+        else
+        {
+            register(base, src, 0)
+        }
+    }
+}

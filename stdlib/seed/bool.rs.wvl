@@ -1,0 +1,21 @@
+module seed.bool
+
+export
+    both,
+    either,
+    implies
+
+fn both(a: Bool, b: Bool) -> Bool
+{
+    a && b
+}
+
+fn either(a: Bool, b: Bool) -> Bool
+{
+    a || b
+}
+
+fn implies(a: Bool, b: Bool) -> Bool
+{
+    !a || b
+}

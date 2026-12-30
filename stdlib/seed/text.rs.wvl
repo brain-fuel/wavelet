@@ -1,0 +1,52 @@
+module seed.text
+
+import seed.integer (
+    between
+)
+import seed.bool (
+    either
+)
+import seed.option (
+    Option
+)
+
+export
+    word_start,
+    word_char,
+    identifier_end,
+    starts_definition
+
+fn word_start(c: Int) -> Bool
+{
+    either(c == 95, either(between(c, 65, 90), between(c, 97, 122)))
+}
+
+fn word_char(c: Int) -> Bool
+{
+    word_start(c) || between(c, 48, 57)
+}
+
+fn starts_definition(line: Text) -> Bool
+{
+    text_len(line) >= 3 && text_slice(line, 0, 3) == "fn "
+}
+
+// Stop at the first scalar after an ASCII identifier, within the format bound.
+fn identifier_end(line: Text, i: Int) -> Option
+{
+    if i >= text_len(line) || i > 258
+    {
+        Missing()
+    }
+    else
+    {
+        if word_char(char_code(text_at(line, i)))
+        {
+            identifier_end(line, i + 1)
+        }
+        else
+        {
+            Some(i)
+        }
+    }
+}

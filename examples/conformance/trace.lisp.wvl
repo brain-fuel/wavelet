@@ -1,0 +1,5 @@
+(defn main [a: Int b: Int] -> Int
+  (needs Console)
+  (let [left (print a)
+        right (print b)]
+    (/ a b)))

@@ -1,0 +1,105 @@
+module Triangle
+
+import Browser (
+    f,
+    div,
+    F64Buffer,
+    f64New,
+    f64Set,
+    u8New,
+    u8Set
+)
+import WebGL2 (
+    Context,
+    Size,
+    Color,
+    Primitive,
+    context,
+    ready,
+    dispose,
+    viewport,
+    renderSize,
+    pipeline,
+    activate,
+    clear,
+    float4,
+    vertices,
+    attribute,
+    indices,
+    drawIndexed
+)
+import ShaderInputs (
+    Format,
+    inputAt
+)
+import RasterDSL (
+    Expr,
+    Kind,
+    shader,
+    assign,
+    uniform,
+    symbol,
+    literal
+)
+
+export
+    draw,
+    vertex,
+    fragment
+
+fn vertex() -> Text
+{
+    let position = QuadPosition(symbol("point"), literal("0."));
+    shader(false, inputAt(0, Float2(), "point"), assign("gl_Position", position))
+}
+
+fn fragment() -> Text
+{
+    shader(true, uniform(Quad(), "tint"), assign("color", symbol("tint")))
+}
+
+fn points() -> F64Buffer
+{
+    let data = f64New(6);
+    let n = div(f(-3), f(4));
+    let p = div(f(3), f(4));
+    let ax = f64Set(data, 0, n);
+    let ay = f64Set(data, 1, n);
+    let bx = f64Set(data, 2, p);
+    let by = f64Set(data, 3, n);
+    let cx = f64Set(data, 4, f(0));
+    let cy = f64Set(data, 5, p);
+    data
+}
+
+fn render(c: Context) -> Bool
+{
+    let size = renderSize(c);
+    let bounds = viewport(c, 0, 0, Size_width(size), Size_height(size));
+    let background = clear(c, Color(f(0), f(0), f(0), f(1)), false);
+    let p = pipeline(c, vertex(), fragment());
+    let selected = activate(p);
+    let color = float4(p, "tint", f(1), div(f(1), f(2)), f(0), f(1));
+    let positions = vertices(c, points(), false);
+    let layout = attribute(positions, 0, 2, 0, 0, 0);
+    let order = u8New(3);
+    let a = u8Set(order, 0, 0);
+    let b = u8Set(order, 1, 1);
+    let d = u8Set(order, 2, 2);
+    let drawn = drawIndexed(indices(c, order, false), Triangles(), 0, 3, 1);
+    let released = dispose(c);
+    drawn && released
+}
+
+fn draw(canvas: Text) -> Bool
+{
+    let c = context(canvas, false, false);
+    if ready(c)
+    {
+        render(c)
+    }
+    else
+    {
+        false
+    }
+}

@@ -1,0 +1,54 @@
+module seed.parsing
+
+import seed.text (
+    identifier_end,
+    word_start
+)
+import seed.option (
+    Option,
+    default_int
+)
+import std.diagnostics (
+    Diagnostic,
+    Result,
+    problem
+)
+
+export
+    signature_end
+
+// Parse an unindented "fn NAME(" header. The body belongs to the full parser.
+fn signature_end(line: Text, row: Int, base: Int) -> Result
+{
+    let stop = default_int(identifier_end(line, 3), text_len(line));
+    if stop == 3 || !word_start(char_code(text_at(line, 3)))
+    {
+        problem(
+            line,
+            row,
+            base,
+            3,
+            if text_len(line) > 3
+            {
+                4
+            }
+            else
+            {
+                3
+            },
+            "expected a name",
+            "use an ASCII identifier"
+        )
+    }
+    else
+    {
+        if stop < text_len(line) && text_at(line, stop) == '('
+        {
+            Ok(stop)
+        }
+        else
+        {
+            problem(line, row, base, stop, stop, "expected (", "open the parameter list")
+        }
+    }
+}

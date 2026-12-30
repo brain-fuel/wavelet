@@ -1,0 +1,5 @@
+def main() -> Bool do
+  data = b"\xe2\x98\x83\x00"
+  first = byte_slice(data, 0, 3)
+  decode_utf8(first) == "☃" && byte_at(data, 3) == 0
+end

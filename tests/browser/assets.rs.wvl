@@ -1,0 +1,127 @@
+module AssetChecks
+
+import Browser (
+    Float64
+)
+import DOM (
+    Element,
+    find,
+    setText,
+    setInt,
+    getInt
+)
+import Assets (
+    Request,
+    Kind,
+    Status,
+    Policy,
+    defaults,
+    load,
+    fetchText,
+    fetchBytes,
+    fetchImage,
+    current,
+    isCurrent,
+    status,
+    ready,
+    httpCode,
+    attempts,
+    textValue,
+    bytesValue,
+    size,
+    cancel,
+    retry,
+    release,
+    clearCache
+)
+
+export
+    main,
+    event
+
+// Compile this file with wvl page AssetChecks and serve the resulting HTML
+// on localhost. The only successful response needed is the page itself.
+fn main() -> Bool
+{
+    let root = find("app");
+    let old = fetchBytes("fresh", "?old");
+    let latest = fetchText("fresh", "?text");
+    let abandoned = fetchImage("cancel", "?old");
+    let small = load("limit", "?small", Binary(), with_Policy_maxBytes(defaults(), 1));
+    let invalid = load("policy", "?none", Utf8(), with_Policy_retries(defaults(), -1));
+    let origin = fetchText("origin", "https://example.invalid/remote");
+    let raw = fetchBytes("raw", "?raw");
+    setInt(root, "data-checks", 0) && setText(root, "Checking assets…") && isCurrent(latest)
+        && isCurrent(raw) && cancel(abandoned) && !cancel(abandoned) && !isCurrent(old)
+        && !cancel(old) && !release(old) && cases(status(old), Stale(), true, _, false)
+}
+
+fn inspect(r: Request, s: Text) -> Bool
+{
+    let id = Request_id(r);
+    if id == "cancel"
+    {
+        s == "cancelled" && attempts(r) == 0 && cases(status(r), Cancelled(), true, _, false)
+    }
+    else
+    {
+        if id == "fresh"
+        {
+            s == "ready" && ready(r) && httpCode(r) == 200 && size(r) > 0
+                && byte_len(utf8(textValue(r))) == size(r)
+        }
+        else
+        {
+            if id == "raw"
+            {
+                ready(r) && attempts(r) == 1 && size(r) > 1 && size(r) == byte_len(bytesValue(r))
+                    && textValue(r) == ""
+            }
+            else
+            {
+                s == "error" && size(r) == 0
+                    && cases(
+                    status(r),
+                    Failed(why),(why == "size" && id == "limit") || (why == id && attempts(r) == 0),
+                    _, false
+                )
+            }
+        }
+    }
+}
+
+fn checked(e: Element, r: Request, total: Int) -> Bool
+{
+    let first = Request_id(r) == "raw" && getInt(e, "data-again", 0) == 0;
+    if first
+    {
+        setInt(e, "data-again", 1) && isCurrent(retry(r)) && !isCurrent(r)
+    }
+    else
+    {
+        release(r) && !release(r) && setInt(e, "data-checks", total)
+            && (total < 6 || (total == 6 && clearCache() && setText(e, "Asset checks passed.")))
+    }
+}
+
+fn event(kind: Text, id: Text, x: Float64, y: Float64, value: Text) -> Bool
+{
+    let e = find("app");
+    let r = current(id);
+    let n = getInt(e, "data-checks", 0);
+    if kind != "asset" || n < 0
+    {
+        false
+    }
+    else
+    {
+        if inspect(r, value) && checked(e, r, n + 1)
+        {
+            true
+        }
+        else
+        {
+            setInt(e, "data-checks", -1) && setText(e, text_concat("Failed asset check ", id))
+        }
+    }
+}

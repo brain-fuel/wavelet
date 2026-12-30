@@ -1,0 +1,273 @@
+module WasmProfile
+
+import TypeData (
+    Ty,
+    Names,
+    FlagsByName,
+    NamesByOp
+)
+import IRData (
+    Block,
+    Ops,
+    Op,
+    Regs
+)
+import IRValidate (
+    validate
+)
+
+export
+    Procedure,
+    Procedures,
+    Frame,
+    inspect,
+    has_console,
+    targets,
+    operator,
+    linked
+
+struct Procedure
+{
+    block: Block,
+    label: Text,
+    signature: Names,
+    output: Text,
+    visible: Bool,
+    links: NamesByOp
+}
+
+type Procedures = Vec<Procedure>
+
+struct Frame
+{
+    procedure: Procedure,
+    functions: FlagsByName,
+    base: Int,
+    locals: FlagsByName
+}
+
+fn scalar(ty: Text) -> Bool
+{
+    ty == "Int" || ty == "Bool" || ty == "Unit"
+}
+
+fn supported(args: Names, i: Int) -> Bool
+{
+    i == Names_len(args) || (scalar(Names_get(args, i)) && supported(args, i + 1))
+}
+
+fn call_op(k: Text) -> Bool
+{
+    k == "call" || k == "call0" || k == "call1" || k == "call2"
+}
+
+fn operator(k: Text) -> Int
+{
+    if k == "/"
+    {
+        127
+    }
+    else
+    {
+        if k == "%"
+        {
+            129
+        }
+        else
+        {
+            if k == "==Int" || k == "==Bool" || k == "==Unit"
+            {
+                81
+            }
+            else
+            {
+                if k == "!=Int" || k == "!=Bool" || k == "!=Unit"
+                {
+                    82
+                }
+                else
+                {
+                    if k == "<"
+                    {
+                        83
+                    }
+                    else
+                    {
+                        if k == ">"
+                        {
+                            85
+                        }
+                        else
+                        {
+                            if k == "<="
+                            {
+                                87
+                            }
+                            else
+                            {
+                                if k == ">="
+                                {
+                                    89
+                                }
+                                else
+                                {
+                                    0
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn known(k: Text) -> Bool
+{
+    k == "var" || k == "const.Int" || k == "const.Bool" || k == "inc" || k == "dec" || k == "zero"
+        || k == "nonzero" || k == "not" || k == "neg" || k == "if" || k == "and" || k == "or"
+        || k == "+" || k == "-" || k == "*" || operator(k) > 0
+}
+
+fn linked(p: Procedure, name: Text) -> Text
+{
+    let links = Procedure_links(p);
+    if NamesByOp_has(links, name)
+    {
+        NamesByOp_get(links, name)
+    }
+    else
+    {
+        ""
+    }
+}
+
+fn instruction(p: Procedure, table: FlagsByName, op: Op) -> Text
+{
+    let k = Op_code(op);
+    let value = Op_value(op);
+    let ty = Op_ty(op);
+    if Ty_kind(ty) != "name" || !scalar(Ty_name(ty))
+    {
+        "unsupported result type"
+    }
+    else
+    {
+        if call_op(k)
+        {
+            if FlagsByName_has(table, linked(p, value))
+                || (value == "print" && Regs_len(Op_inputs(op)) == 1)
+            {
+                ""
+            }
+            else
+            {
+                text_concat("unsupported call ", value)
+            }
+        }
+        else
+        {
+            if known(k)
+            {
+                ""
+            }
+            else
+            {
+                text_concat("unsupported operation ", k)
+            }
+        }
+    }
+}
+
+fn instructions(p: Procedure, table: FlagsByName, ops: Ops, i: Int, error: Text) -> Text
+{
+    if i == Ops_len(ops) || error != ""
+    {
+        error
+    }
+    else
+    {
+        instructions(p, table, ops, i + 1, instruction(p, table, Ops_get(ops, i)))
+    }
+}
+
+fn check_proc(p: Procedure, table: FlagsByName) -> Text
+{
+    let b = Procedure_block(p);
+    let args = Procedure_signature(p);
+    if !validate(b)
+    {
+        "invalid H19 block"
+    }
+    else
+    {
+        if !scalar(Procedure_output(p)) || Names_len(args) != Names_len(Block_params(b))
+            || !supported(args, 0)
+        {
+            "unsupported signature"
+        }
+        else
+        {
+            instructions(p, table, Block_code(b), 0, "")
+        }
+    }
+}
+
+fn inspect(fs: Procedures, table: FlagsByName, i: Int) -> Text
+{
+    if i == Procedures_len(fs)
+    {
+        ""
+    }
+    else
+    {
+        next_proc(fs, table, i, Procedures_get(fs, i))
+    }
+}
+
+fn next_proc(fs: Procedures, table: FlagsByName, i: Int, p: Procedure) -> Text
+{
+    let error = check_proc(p, table);
+    if error == ""
+    {
+        inspect(fs, table, i + 1)
+    }
+    else
+    {
+        text_concat(Procedure_label(p), text_concat(": ", error))
+    }
+}
+
+fn uses_print(ops: Ops, i: Int) -> Bool
+{
+    i < Ops_len(ops)
+        && (
+        (call_op(Op_code(Ops_get(ops, i))) && Op_value(Ops_get(ops, i)) == "print")
+            || uses_print(ops, i + 1)
+    )
+}
+
+fn has_console(fs: Procedures, i: Int) -> Bool
+{
+    i < Procedures_len(fs)
+        && (
+        uses_print(Block_code(Procedure_block(Procedures_get(fs, i))), 0) || has_console(fs, i + 1)
+    )
+}
+
+fn targets(fs: Procedures, base: Int, i: Int, table: FlagsByName) -> FlagsByName
+{
+    if i == Procedures_len(fs)
+    {
+        table
+    }
+    else
+    {
+        targets(
+            fs,
+            base,
+            i + 1,
+            FlagsByName_put(table, Procedure_label(Procedures_get(fs, i)), base + 3 + i)
+        )
+    }
+}

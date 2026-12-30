@@ -1,0 +1,66 @@
+module ShaderInputs
+
+export
+    Format,
+    Interpolation,
+    inputAt,
+    varyingIn,
+    varyingOut
+
+enum Format
+{
+    Float1,
+    Float2,
+    Float3,
+    Float4
+}
+
+enum Interpolation
+{
+    Smooth,
+    Flat,
+    Centroid
+}
+
+fn inputAt(location: Int, k: Format, name: Text) -> Text
+    requires
+    {
+        location >= 0
+    }
+{
+    let kind = cases(k, Float1(), "float", Float2(), "vec2", Float3(), "vec3", Float4(), "vec4");
+    let prefix = text_concat("layout(location=", decimal(location));
+    let suffix = text_concat(text_concat(" ", name), ";\n");
+    text_concat(text_concat(prefix, ") in "), text_concat(kind, suffix))
+}
+
+fn decimal(n: Int) -> Text
+{
+    let digit = char_text(char_of(48 + n % 10));
+    if n < 10
+    {
+        digit
+    }
+    else
+    {
+        text_concat(decimal(n / 10), digit)
+    }
+}
+
+fn varying(direction: Text, mode: Interpolation, k: Format, name: Text) -> Text
+{
+    let prefix = cases(mode, Smooth(), "", Flat(), "flat ", Centroid(), "centroid ");
+    let kind = cases(k, Float1(), "float", Float2(), "vec2", Float3(), "vec3", Float4(), "vec4");
+    let decl = text_concat(text_concat(prefix, direction), text_concat(kind, " "));
+    text_concat(decl, text_concat(name, ";\n"))
+}
+
+fn varyingIn(mode: Interpolation, k: Format, name: Text) -> Text
+{
+    varying("in ", mode, k, name)
+}
+
+fn varyingOut(mode: Interpolation, k: Format, name: Text) -> Text
+{
+    varying("out ", mode, k, name)
+}

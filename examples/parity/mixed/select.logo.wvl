@@ -1,0 +1,8 @@
+to select :x -> Int
+  output pick[Int] Some[Int] keep_value[Int] :x 0
+end
+
+flow roundtrip :s as Stack[n] / Stack[n]
+  push :s 10
+  pop :s
+end

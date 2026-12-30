@@ -1,0 +1,345 @@
+module ManagedStack
+
+import IRData (
+    Block,
+    Op,
+    Ops,
+    Regs,
+    Root,
+    Roots
+)
+import TypeData (
+    Names,
+    FlagsByName
+)
+import WasmProfile (
+    Procedure,
+    linked
+)
+
+export
+    Instruction,
+    Stream,
+    Plan,
+    plan
+
+// Uniform scalar ABI. Every value, including Bool and Unit, occupies one
+// signed 64-bit stack entry. Local indices here count values, not JVM words.
+struct Instruction
+{
+    op: Text,
+    key: Text,
+    index: Int
+}
+
+type Stream = Vec<Instruction>
+
+struct Plan
+{
+    stream: Stream,
+    params: Int,
+    locals: Int
+}
+
+struct Frame
+{
+    proc: Procedure,
+    slots: FlagsByName,
+    next: Int
+}
+
+fn add(s: Stream, op: Text, key: Text, index: Int) -> Stream
+{
+    Stream_push(s, Instruction(op, key, index))
+}
+
+fn constant(s: Stream, x: Text) -> Stream
+{
+    add(s, "const", x, 0)
+}
+
+fn branch(s: Stream, cond: Text, label: Int) -> Stream
+{
+    add(s, "branch", cond, label)
+}
+
+fn mark(s: Stream, label: Int) -> Stream
+{
+    add(s, "label", "", label)
+}
+
+fn slot(f: Frame, name: Text) -> Int
+{
+    FlagsByName_get(Frame_slots(f), name)
+}
+
+fn register(f: Frame, r: Int, s: Stream) -> Stream
+{
+    let ops = Block_code(Procedure_block(Frame_proc(f)));
+    expression(f, Ops_get(ops, r), s)
+}
+
+fn operands(f: Frame, regs: Regs, i: Int, s: Stream) -> Stream
+{
+    if i == Regs_len(regs)
+    {
+        s
+    }
+    else
+    {
+        operands(f, regs, i + 1, register(f, Regs_get(regs, i), s))
+    }
+}
+// Instruction positions reserve a pair of label numbers. Nested decisions
+// start after the conditional jump, so they cannot reuse the outer labels.
+fn decision(f: Frame, k: Text, regs: Regs, s: Stream) -> Stream
+{
+    let test = constant(register(f, Regs_get(regs, 0), s), "0");
+    let alt = 2 * Stream_len(test);
+    let start = branch(
+        test,
+        if k == "or"
+        {
+            "!="
+        }
+        else
+        {
+            "=="
+        },
+        alt
+    );
+    let selected = register(f, Regs_get(regs, 1), start);
+    let other = mark(branch(selected, "", alt + 1), alt);
+    let end = if k == "if"
+    {
+        register(f, Regs_get(regs, 2), other)
+    }
+    else
+    {
+        constant(
+            other,
+            if k == "or"
+            {
+                "1"
+            }
+            else
+            {
+                "0"
+            }
+        )
+    };
+    mark(end, alt + 1)
+}
+
+fn comparison(s: Stream, k: Text) -> Stream
+{
+    let yes = 2 * Stream_len(s);
+    let no = constant(branch(s, k, yes), "0");
+    let start = mark(branch(no, "", yes + 1), yes);
+    mark(constant(start, "1"), yes + 1)
+}
+
+fn relation(k: Text) -> Text
+{
+    if text_len(k) <= 2
+    {
+        k
+    }
+    else
+    {
+        text_slice(k, 0, 2)
+    }
+}
+
+fn apply_op(f: Frame, op: Op, k: Text, s: Stream) -> Stream
+{
+    let v = Op_value(op);
+    if k == "var"
+    {
+        add(s, "load", "", slot(f, v))
+    }
+    else
+    {
+        if k == "const.Int"
+        {
+            constant(s, v)
+        }
+        else
+        {
+            if k == "const.Bool"
+            {
+                constant(
+                    s,
+                    if v == "true" || v == "True"
+                    {
+                        "1"
+                    }
+                    else
+                    {
+                        "0"
+                    }
+                )
+            }
+            else
+            {
+                if k == "inc" || k == "dec"
+                {
+                    add(
+                        constant(s, "1"),
+                        if k == "inc"
+                        {
+                            "+"
+                        }
+                        else
+                        {
+                            "-"
+                        },
+                        "",
+                        0
+                    )
+                }
+                else
+                {
+                    if k == "not" || k == "zero" || k == "nonzero"
+                    {
+                        comparison(
+                            constant(s, "0"),
+                            if k == "nonzero"
+                            {
+                                "!="
+                            }
+                            else
+                            {
+                                "=="
+                            }
+                        )
+                    }
+                    else
+                    {
+                        if k == "neg"
+                        {
+                            add(s, "-", "", 0)
+                        }
+                        else
+                        {
+                            if k == "+" || k == "-" || k == "*" || k == "/" || k == "%"
+                            {
+                                add(s, k, "", 0)
+                            }
+                            else
+                            {
+                                if k == "call" || k == "call0" || k == "call1" || k == "call2"
+                                {
+                                    if v == "print"
+                                    {
+                                        add(s, "print", "", 0)
+                                    }
+                                    else
+                                    {
+                                        add(
+                                            s,
+                                            "call",
+                                            linked(Frame_proc(f), v),
+                                            Regs_len(Op_inputs(op))
+                                        )
+                                    }
+                                }
+                                else
+                                {
+                                    comparison(s, relation(k))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn expression(f: Frame, op: Op, s: Stream) -> Stream
+{
+    let k = Op_code(op);
+    let args = Op_inputs(op);
+    if k == "if" || k == "and" || k == "or"
+    {
+        decision(f, k, args, s)
+    }
+    else
+    {
+        apply_op(
+            f,
+            op,
+            k,
+            operands(
+                f,
+                args,
+                0,
+                if k == "neg"
+                {
+                    constant(s, "0")
+                }
+                else
+                {
+                    s
+                }
+            )
+        )
+    }
+}
+
+fn params(names: Names, i: Int, out: FlagsByName) -> FlagsByName
+{
+    if i == Names_len(names)
+    {
+        out
+    }
+    else
+    {
+        params(names, i + 1, FlagsByName_put(out, Names_get(names, i), i))
+    }
+}
+
+fn roots(f: Frame, items: Roots, i: Int, s: Stream, n: Int) -> Plan
+{
+    if i == Roots_len(items)
+    {
+        Plan(add(add(s, "load", "", slot(f, "result")), "return", "", 0), n, Frame_next(f) - n)
+    }
+    else
+    {
+        step(f, items, i, s, n, Roots_get(items, i))
+    }
+}
+
+fn step(f: Frame, items: Roots, i: Int, s: Stream, n: Int, root: Root) -> Plan
+{
+    let action = Root_action(root);
+    let code = register(f, Root_register(root), s);
+    let name = if action == "body"
+    {
+        "result"
+    }
+    else
+    {
+        Root_name(root)
+    };
+    let index = Frame_next(f);
+    let next = Frame(Frame_proc(f), FlagsByName_put(Frame_slots(f), name, index), index + 1);
+    if action == "requires" || action == "ensures"
+    {
+        roots(f, items, i + 1, add(code, action, "", 0), n)
+    }
+    else
+    {
+        roots(next, items, i + 1, add(code, "store", "", index), n)
+    }
+}
+
+fn plan(p: Procedure) -> Plan
+{
+    let b = Procedure_block(p);
+    let keys = Block_params(b);
+    let frame = Frame(p, params(keys, 0, FlagsByName_empty()), Names_len(keys));
+    roots(frame, Block_roots(b), 0, Stream_empty(), Names_len(keys))
+}

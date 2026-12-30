@@ -1,0 +1,190 @@
+module TypeExpr
+
+import Syntax (
+    Node,
+    Children
+)
+import TypeData (
+    Ty,
+    Args,
+    Names,
+    Globals,
+    NamesByOp,
+    FlagsByName,
+    World,
+    Context,
+    Value,
+    named
+)
+import TypeState (
+    bad,
+    problem,
+    invalid,
+    operand,
+    record,
+    lookup,
+    need,
+    resume,
+    unchanged
+)
+import TypeOps (
+    primitive,
+    literal_type,
+    unary,
+    binary
+)
+import TypeApply (
+    apply_target,
+    explicit_call,
+    handler_dispatch
+)
+import TypePatterns (
+    inspect_cases
+)
+
+export
+    infer
+
+fn cases_form(c: Context, n: Node, count: Int, expected: Int) -> Value
+{
+    if expected != 0 && count != expected
+    {
+        problem(c, n, "wrong number of arms")
+    }
+    else
+    {
+        if count < 3 || count % 2 == 0
+        {
+            problem(c, n, "expected a scrutinee and pattern/body pairs")
+        }
+        else
+        {
+            inspect_cases(infer(c, operand(n, 0)), n, infer)
+        }
+    }
+}
+
+fn invoke_named(c: Context, n: Node) -> Value
+{
+    let world = Context_world(c);
+    let name = Node_value(n);
+    let count = Children_len(Node_children(n));
+    let forms = World_forms(world);
+    let matches = World_matchers(world);
+    if FlagsByName_has(forms, name)
+    {
+        cases_form(c, n, count, FlagsByName_get(forms, name))
+    }
+    else
+    {
+        if NamesByOp_has(matches, name)
+        {
+            handler_dispatch(c, n, infer, NamesByOp_get(matches, name))
+        }
+        else
+        {
+            if name == "bind" || name == "invoke"
+            {
+                if count == 2
+                {
+                    explicit_call(infer(c, operand(n, 0)), n, infer)
+                }
+                else
+                {
+                    problem(c, n, "expects a function and one argument")
+                }
+            }
+            else
+            {
+                if (name == "linear" || name == "borrow" || name == "read" || name == "consume")
+                    && !Globals_has(World_globals(world), name)
+                {
+                    if count == 1
+                    {
+                        primitive(n, infer(c, operand(n, 0)))
+                    }
+                    else
+                    {
+                        problem(c, n, "requires one argument")
+                    }
+                }
+                else
+                {
+                    apply_target(lookup(c, n), n, infer)
+                }
+            }
+        }
+    }
+}
+
+fn branch(n: Node, cond: Value) -> Value
+{
+    let start = need(cond, operand(n, 0), named("Bool"));
+    let left = infer(start, operand(n, 1));
+    let after = Value_state(left);
+    let right = infer(resume(after, start), operand(n, 2));
+    let joined = need(Value(Value_state(right), Value_ty(left)), n, Value_ty(right));
+    Value(
+        unchanged(joined, n, Context_remaining(after), "branches consume different linear values"),
+        Value_ty(left)
+    )
+}
+
+fn op(n: Node, a: Value) -> Value
+{
+    let tag = Node_tag(n);
+    if tag == "neg" || tag == "not"
+    {
+        unary(n, a)
+    }
+    else
+    {
+        if tag == "if"
+        {
+            branch(n, a)
+        }
+        else
+        {
+            binary(n, a, infer(Value_state(a), operand(n, 1)))
+        }
+    }
+}
+
+fn expression(c: Context, n: Node) -> Value
+{
+    let tag = Node_tag(n);
+    if tag == "literal"
+    {
+        literal_type(c, n)
+    }
+    else
+    {
+        if tag == "var"
+        {
+            lookup(c, n)
+        }
+        else
+        {
+            if tag == "call"
+            {
+                invoke_named(c, n)
+            }
+            else
+            {
+                op(n, infer(c, operand(n, 0)))
+            }
+        }
+    }
+}
+
+fn infer(c: Context, n: Node) -> Value
+{
+    if bad(c)
+    {
+        invalid(c)
+    }
+    else
+    {
+        record(expression(c, n))
+    }
+}

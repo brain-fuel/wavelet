@@ -1,0 +1,336 @@
+module IRLower
+
+import Syntax (
+    Node
+)
+import TypeData (
+    Ty,
+    Args,
+    Names,
+    Globals,
+    World,
+    NamesByOp
+)
+import IRData (
+    Regs,
+    Tests,
+    Op,
+    Ops,
+    Root,
+    Roots,
+    Block,
+    State,
+    Environment,
+    Step,
+    operand_at,
+    arity,
+    is_switch,
+    pattern_test,
+    erased,
+    size,
+    append_arg
+)
+
+export
+    lower
+
+fn wrapper(w: World, k: Text) -> Bool
+{
+    !Globals_has(World_globals(w), k)
+        && (k == "borrow" || k == "read" || k == "linear" || k == "consume")
+}
+
+fn typed_call(w: World, k: Text, count: Int) -> Text
+{
+    if NamesByOp_has(World_matchers(w), k)
+    {
+        "dispatch"
+    }
+    else
+    {
+        if k == "invoke" || k == "bind"
+        {
+            k
+        }
+        else
+        {
+            if count == 0
+            {
+                "call0"
+            }
+            else
+            {
+                if count == 1
+                {
+                    "call1"
+                }
+                else
+                {
+                    if count == 2
+                    {
+                        "call2"
+                    }
+                    else
+                    {
+                        "call"
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn opcode(w: World, n: Node, tag: Text, t: Ty, code: Ops, args: Regs) -> Text
+{
+    if tag == "call"
+    {
+        if is_switch(w, n)
+        {
+            "switch"
+        }
+        else
+        {
+            typed_call(w, Node_value(n), arity(n))
+        }
+    }
+    else
+    {
+        if tag == "literal"
+        {
+            text_concat("const.", Ty_name(t))
+        }
+        else
+        {
+            if tag == "==" || tag == "!="
+            {
+                text_concat(tag, Ty_name(Op_ty(Ops_get(code, Regs_get(args, 0)))))
+            }
+            else
+            {
+                tag
+            }
+        }
+    }
+}
+// Only a literal on the right can disappear. The left computation always
+// executes, including any fault or service request.
+fn simplify(tag: Text, v: Text) -> Text
+{
+    if ((tag == "+" || tag == "-") && v == "0") || ((tag == "*" || tag == "/") && v == "1")
+    {
+        "identity"
+    }
+    else
+    {
+        if tag == "+" && v == "1"
+        {
+            "inc"
+        }
+        else
+        {
+            if tag == "-" && v == "1"
+            {
+                "dec"
+            }
+            else
+            {
+                if tag == "==" && v == "0"
+                {
+                    "zero"
+                }
+                else
+                {
+                    if tag == "!=" && v == "0"
+                    {
+                        "nonzero"
+                    }
+                    else
+                    {
+                        ""
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn optimization(n: Node) -> Text
+{
+    if arity(n) == 2 && Node_tag(operand_at(n, 1)) == "literal"
+    {
+        simplify(Node_tag(n), Node_value(operand_at(n, 1)))
+    }
+    else
+    {
+        ""
+    }
+}
+
+fn advance(s: State, k: Int) -> State
+{
+    with_State_cursor(s, State_cursor(s) + k)
+}
+
+fn emit(env: Environment, n: Node, first: Int, step: Step) -> State
+{
+    let s = Step_state(step);
+    let w = Environment_world(env);
+    let t = erased(Args_get(Environment_types(env), State_cursor(s)));
+    let code = State_code(s);
+    let args = Step_inputs(step);
+    let op = opcode(w, n, Node_tag(n), t, code, args);
+    let item = Op(op, Node_value(n), args, Step_tests(step), t, first, Node_line(n), Node_column(n));
+    if Node_tag(n) == "call" && wrapper(w, Node_value(n))
+    {
+        advance(s, 1)
+    }
+    else
+    {
+        with_State_code(advance(s, 1), Ops_push(code, item))
+    }
+}
+
+fn next_arg(env: Environment, n: Node, i: Int, state: State, args: Regs, tests: Tests) -> Step
+{
+    operands(env, n, i + 1, Step(state, append_arg(state, args), tests))
+}
+
+fn operands(env: Environment, n: Node, i: Int, prev: Step) -> Step
+{
+    if i == arity(n)
+    {
+        prev
+    }
+    else
+    {
+        if i % 2 == 1 && is_switch(Environment_world(env), n)
+        {
+            operands(
+                env,
+                n,
+                i + 1,
+                with_Step_tests(
+                    prev,
+                    Tests_push(
+                        Step_tests(prev),
+                        pattern_test(Environment_world(env), operand_at(n, i))
+                    )
+                )
+            )
+        }
+        else
+        {
+            next_arg(
+                env,
+                n,
+                i,
+                lower_expr(env, operand_at(n, i), Step_state(prev)),
+                Step_inputs(prev),
+                Step_tests(prev)
+            )
+        }
+    }
+}
+
+fn unary(env: Environment, n: Node, first: Int, s: State, replacement: Text) -> State
+{
+    let ty = Args_get(Environment_types(env), State_cursor(s) + 1);
+    let op = Op(
+        replacement,
+        "",
+        append_arg(s, Regs_empty()),
+        Tests_empty(),
+        ty,
+        first,
+        Node_line(n),
+        Node_column(n)
+    );
+    if replacement == "identity"
+    {
+        advance(s, 2)
+    }
+    else
+    {
+        with_State_code(advance(s, 2), Ops_push(State_code(s), op))
+    }
+}
+
+fn lower_expr(env: Environment, n: Node, s: State) -> State
+{
+    let replacement = if Environment_optimize(env)
+    {
+        optimization(n)
+    }
+    else
+    {
+        ""
+    };
+    if replacement != ""
+    {
+        unary(env, n, size(s), lower_expr(env, operand_at(n, 0), s), replacement)
+    }
+    else
+    {
+        emit(env, n, size(s), operands(env, n, 0, Step(s, Regs_empty(), Tests_empty())))
+    }
+}
+
+fn bind_root(s: State, item: Node) -> State
+{
+    let name = if Node_tag(item) == "let"
+    {
+        Node_value(item)
+    }
+    else
+    {
+        ""
+    };
+    with_State_roots(s, Roots_push(State_roots(s), Root(Node_tag(item), name, size(s) - 1)))
+}
+
+fn phase(env: Environment, n: Node, tag: Text, i: Int, s: State) -> State
+{
+    if i == arity(n)
+    {
+        s
+    }
+    else
+    {
+        if Node_tag(operand_at(n, i)) == tag
+        {
+            phase(
+                env,
+                n,
+                tag,
+                i + 1,
+                bind_root(lower_expr(env, operand_at(operand_at(n, i), 0), s), operand_at(n, i))
+            )
+        }
+        else
+        {
+            phase(env, n, tag, i + 1, s)
+        }
+    }
+}
+
+fn params(n: Node, i: Int, names: Names) -> Names
+{
+    if i == arity(n) || Node_tag(operand_at(n, i)) != "field"
+    {
+        names
+    }
+    else
+    {
+        params(n, i + 1, Names_push(names, Node_value(operand_at(n, i))))
+    }
+}
+
+fn lower(env: Environment, n: Node) -> Block
+{
+    let initial = State(Ops_empty(), 0, Roots_empty());
+    let pre = phase(env, n, "requires", 0, initial);
+    let assignments = phase(env, n, "let", 0, pre);
+    let body = phase(env, n, "body", 0, assignments);
+    let post = phase(env, n, "ensures", 0, body);
+    Block(Node_value(n), params(n, 0, Names_empty()), State_code(post), State_roots(post))
+}

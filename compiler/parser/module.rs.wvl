@@ -1,0 +1,134 @@
+module Parser
+
+import Octets (
+    read_source
+)
+import Reader (
+    Cursor,
+    first,
+    advance,
+    next,
+    stuck,
+    here,
+    kind,
+    row,
+    column,
+    peek,
+    eof
+)
+import Header (
+    declaration,
+    is_header
+)
+import Syntax (
+    Node,
+    Children,
+    Parse,
+    node,
+    rest,
+    empty
+)
+import Functions (
+    function
+)
+
+export
+    main,
+    parse_source,
+    Report,
+    Errors,
+    Problem
+
+struct Problem
+{
+    line: Int,
+    column: Int,
+    expected: Text,
+    found: Text
+}
+
+type Errors = Vec<Problem>
+
+struct Report
+{
+    declarations: Children,
+    errors: Errors
+}
+
+// A nested failure invalidates the whole enclosing declaration. Restart at
+// the next declaration introducer even if a closing brace never arrives.
+fn restart(c: Cursor) -> Cursor
+{
+    if eof(c) || (here(c) == "fn" && kind(advance(c)) == 1) || is_header(c)
+    {
+        c
+    }
+    else
+    {
+        restart(advance(c))
+    }
+}
+
+fn recover(start: Cursor, stop: Cursor, out: Report) -> Report
+{
+    let err = Problem(row(stop), column(stop), Cursor_error(stop), here(stop));
+    let updated = with_Report_errors(out, Errors_push(Report_errors(out), err));
+    let after = advance(start);
+    declarations(restart(after), updated)
+}
+
+fn accept(start: Cursor, parsed: Parse, out: Report) -> Report
+{
+    let stop = rest(parsed);
+    if stuck(stop)
+    {
+        recover(start, stop, out)
+    }
+    else
+    {
+        declarations(
+            stop,
+            with_Report_declarations(out, Children_push(Report_declarations(out), node(parsed)))
+        )
+    }
+}
+
+fn declarations(c: Cursor, out: Report) -> Report
+{
+    if eof(c)
+    {
+        out
+    }
+    else
+    {
+        if stuck(c)
+        {
+            recover(c, c, out)
+        }
+        else
+        {
+            accept(
+                c,
+                if is_header(c)
+                {
+                    declaration(c)
+                }
+                else
+                {
+                    function(c)
+                },
+                out
+            )
+        }
+    }
+}
+
+fn parse_source(src: Bytes) -> Report
+{
+    declarations(first(src), Report(empty(), Errors_empty()))
+}
+
+fn main() -> Report needs { Input, State }
+{
+    parse_source(read_source(buffer_new()))
+}

@@ -1,0 +1,400 @@
+module DOM
+
+import Browser (
+    Float64,
+    f,
+    mul,
+    pi
+)
+import DOMHost (
+    domFind,
+    domBody,
+    domExists,
+    domCreate,
+    domAppend,
+    domRemove,
+    domRelease,
+    domText,
+    domSetText,
+    domValue,
+    domSetValue,
+    domAttr,
+    domSetAttr,
+    domDropAttr,
+    domGetInt,
+    domStyle,
+    domFocus,
+    domWidth,
+    domHeight,
+    domRatio,
+    domOn,
+    domOnWindow,
+    domFrame,
+    domOff,
+    domContext,
+    domFit,
+    domClear,
+    domSave,
+    domRestore,
+    domTranslate,
+    domScale,
+    domRotate,
+    domBegin,
+    domClose,
+    domMove,
+    domLine,
+    domArc,
+    domRect,
+    domStroke,
+    domFill,
+    domFillText,
+    domMeasure
+)
+
+export
+    Element,
+    Canvas,
+    Subscription,
+    find,
+    body,
+    exists,
+    create,
+    append,
+    remove,
+    release,
+    text,
+    setText,
+    value,
+    setValue,
+    attr,
+    setAttr,
+    dropAttr,
+    setInt,
+    getInt,
+    setStyle,
+    focus,
+    width,
+    height,
+    pixelRatio,
+    on,
+    onWindow,
+    requestFrame,
+    subscribed,
+    off,
+    canvas,
+    available,
+    fit,
+    clear,
+    save,
+    restore,
+    translate,
+    scale,
+    rotate,
+    begin,
+    closePath,
+    moveTo,
+    lineTo,
+    arc,
+    circle,
+    rect,
+    stroke,
+    fill,
+    fillText,
+    measureText
+
+struct Element
+{
+    handle: Int
+}
+
+struct Canvas
+{
+    handle: Int
+}
+
+struct Subscription
+{
+    handle: Int
+}
+
+// Elements and contexts belong to the current application. Missing lookups
+// return a handle for which exists is false. Never persist handles in data.
+fn find(id: Text) -> Element
+{
+    Element(domFind(id))
+}
+
+fn body() -> Element
+{
+    Element(domBody())
+}
+
+fn exists(e: Element) -> Bool
+{
+    domExists(Element_handle(e))
+}
+
+fn create(tag: Text) -> Element
+{
+    Element(domCreate(tag))
+}
+
+fn append(parent: Element, child: Element) -> Bool
+{
+    domAppend(Element_handle(parent), Element_handle(child))
+}
+
+fn remove(e: Element) -> Bool
+{
+    domRemove(Element_handle(e))
+}
+
+fn release(e: Element) -> Bool
+{
+    domRelease(Element_handle(e))
+}
+
+fn text(e: Element) -> Text
+{
+    domText(Element_handle(e))
+}
+
+fn setText(e: Element, content: Text) -> Bool
+{
+    domSetText(Element_handle(e), content)
+}
+
+fn value(e: Element) -> Text
+{
+    domValue(Element_handle(e))
+}
+
+fn setValue(e: Element, content: Text) -> Bool
+{
+    domSetValue(Element_handle(e), content)
+}
+
+fn attr(e: Element, key: Text) -> Text
+{
+    domAttr(Element_handle(e), key)
+}
+
+fn setAttr(e: Element, key: Text, content: Text) -> Bool
+{
+    domSetAttr(Element_handle(e), key, content)
+}
+
+fn dropAttr(e: Element, key: Text) -> Bool
+{
+    domDropAttr(Element_handle(e), key)
+}
+
+fn setStyle(e: Element, property: Text, content: Text) -> Bool
+{
+    domStyle(Element_handle(e), property, content)
+}
+
+fn focus(e: Element) -> Bool
+{
+    domFocus(Element_handle(e))
+}
+
+fn width(e: Element) -> Float64
+{
+    domWidth(Element_handle(e))
+}
+
+fn height(e: Element) -> Float64
+{
+    domHeight(Element_handle(e))
+}
+
+fn pixelRatio() -> Float64
+{
+    domRatio()
+}
+
+fn digits(x: Int) -> Text
+{
+    let n = x % 10;
+    let last = char_text(
+        char_of(
+            48 + if n < 0
+            {
+                -n
+            }
+            else
+            {
+                n
+            }
+        )
+    );
+    if x / 10 == 0
+    {
+        last
+    }
+    else
+    {
+        text_concat(digits(x / 10), last)
+    }
+}
+
+fn setInt(e: Element, key: Text, x: Int) -> Bool
+{
+    setAttr(
+        e,
+        key,
+        if x < 0
+        {
+            text_concat("-", digits(x))
+        }
+        else
+        {
+            digits(x)
+        }
+    )
+}
+
+fn getInt(e: Element, key: Text, fallback: Int) -> Int
+{
+    domGetInt(Element_handle(e), key, fallback)
+}
+
+// The application exports event(kind, id, x, y, value) and returns true to
+// cancel the default action. Pointer positions use local CSS pixels. Key
+// events carry the key, wheel events the delta, controls their current value.
+// Listening twice to the same event reuses one subscription.
+fn on(e: Element, kind: Text) -> Subscription
+{
+    Subscription(domOn(Element_handle(e), kind))
+}
+
+fn onWindow(id: Text, kind: Text) -> Subscription
+{
+    Subscription(domOnWindow(id, kind))
+}
+
+fn requestFrame(id: Text) -> Subscription
+{
+    Subscription(domFrame(id))
+}
+
+fn subscribed(s: Subscription) -> Bool
+{
+    Subscription_handle(s) != 0
+}
+
+fn off(s: Subscription) -> Bool
+{
+    domOff(Subscription_handle(s))
+}
+
+// Canvas commands use CSS coordinates after fit. All angles are radians.
+// Each path stays open until begin resets it. Stroke and fill retain it.
+fn canvas(e: Element) -> Canvas
+{
+    Canvas(domContext(Element_handle(e)))
+}
+
+fn available(c: Canvas) -> Bool
+{
+    Canvas_handle(c) != 0
+}
+
+fn fit(c: Canvas, w: Float64, h: Float64, density: Float64) -> Bool
+{
+    domFit(Canvas_handle(c), w, h, density)
+}
+
+fn clear(c: Canvas) -> Bool
+{
+    domClear(Canvas_handle(c))
+}
+
+fn save(c: Canvas) -> Bool
+{
+    domSave(Canvas_handle(c))
+}
+
+fn restore(c: Canvas) -> Bool
+{
+    domRestore(Canvas_handle(c))
+}
+
+fn translate(c: Canvas, x: Float64, y: Float64) -> Bool
+{
+    domTranslate(Canvas_handle(c), x, y)
+}
+
+fn scale(c: Canvas, x: Float64, y: Float64) -> Bool
+{
+    domScale(Canvas_handle(c), x, y)
+}
+
+fn rotate(c: Canvas, angle: Float64) -> Bool
+{
+    domRotate(Canvas_handle(c), angle)
+}
+
+fn begin(c: Canvas) -> Bool
+{
+    domBegin(Canvas_handle(c))
+}
+
+fn closePath(c: Canvas) -> Bool
+{
+    domClose(Canvas_handle(c))
+}
+
+fn moveTo(c: Canvas, x: Float64, y: Float64) -> Bool
+{
+    domMove(Canvas_handle(c), x, y)
+}
+
+fn lineTo(c: Canvas, x: Float64, y: Float64) -> Bool
+{
+    domLine(Canvas_handle(c), x, y)
+}
+
+fn arc(
+    c: Canvas,
+    x: Float64,
+    y: Float64,
+    radius: Float64,
+    start: Float64,
+    stop: Float64,
+    counterclockwise: Bool
+) -> Bool
+{
+    domArc(Canvas_handle(c), x, y, radius, start, stop, counterclockwise)
+}
+
+fn circle(c: Canvas, x: Float64, y: Float64, radius: Float64) -> Bool
+{
+    arc(c, x, y, radius, f(0), mul(f(2), pi()), false)
+}
+
+fn rect(c: Canvas, x: Float64, y: Float64, w: Float64, h: Float64) -> Bool
+{
+    domRect(Canvas_handle(c), x, y, w, h)
+}
+
+fn stroke(c: Canvas, color: Text, lineWidth: Float64) -> Bool
+{
+    domStroke(Canvas_handle(c), color, lineWidth)
+}
+
+fn fill(c: Canvas, color: Text) -> Bool
+{
+    domFill(Canvas_handle(c), color)
+}
+
+fn fillText(c: Canvas, content: Text, x: Float64, y: Float64, font: Text, color: Text) -> Bool
+{
+    domFillText(Canvas_handle(c), content, x, y, font, color)
+}
+
+fn measureText(c: Canvas, content: Text, font: Text) -> Float64
+{
+    domMeasure(Canvas_handle(c), content, font)
+}

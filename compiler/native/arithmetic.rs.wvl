@@ -1,0 +1,275 @@
+module NativeArithmetic
+
+import NativeCode (
+    Image,
+    octet,
+    pair,
+    trio,
+    word32,
+    word64
+)
+import NativeABI (
+    runtime,
+    move_right,
+    immediate,
+    guarded
+)
+
+export
+    binary,
+    unary,
+    parse_integer
+
+// The second argument already lives in x1 or rcx. Save the upper half
+// before overwriting x0. A signed product fits iff it is the sign extension
+// of its low half. On x86 imul sets the overflow flag directly.
+fn product(out: Image) -> Image needs { State }
+{
+    if Image_arm(out)
+    {
+        guarded(word32(word32(word32(out, 2604760066), 2600565760), 3951098975), "equal", 3)
+    }
+    else
+    {
+        guarded(octet(trio(out, 72, 15, 175), 193), "clear", 3)
+    }
+}
+
+fn plus_minus(out: Image, minus: Bool) -> Image needs { State }
+{
+    let result = if Image_arm(out)
+    {
+        word32(
+            out,
+            if minus
+            {
+                3942711296
+            }
+            else
+            {
+                2868969472
+            }
+        )
+    }
+    else
+    {
+        trio(
+            out,
+            72,
+            if minus
+            {
+                41
+            }
+            else
+            {
+                1
+            },
+            200
+        )
+    };
+    guarded(result, "clear", 3)
+}
+// H19 specifies MIN % -1 = 0. The runtime's older scalar ABI faults on
+// this pair, so replace -1 by +1 for remainder only. Division stays checked.
+fn remainder(out: Image) -> Image needs { State }
+{
+    let fixed = if Image_arm(out)
+    {
+        word32(word32(word32(out, 2969568319), 1409286209), 3531604001)
+    }
+    else
+    {
+        word32(octet(trio(trio(out, 72, 131, 249), 255, 117, 5), 185), 1)
+    };
+    runtime(fixed, "wvl_rem", 2)
+}
+
+fn arm_condition(k: Text) -> Int
+{
+    if k == "==" || k == "==Int" || k == "==Bool" || k == "==Unit"
+    {
+        2594117600
+    }
+    else
+    {
+        if k == "<"
+        {
+            2594154464
+        }
+        else
+        {
+            if k == ">"
+            {
+                2594166752
+            }
+            else
+            {
+                if k == "<="
+                {
+                    2594162656
+                }
+                else
+                {
+                    if k == ">="
+                    {
+                        2594158560
+                    }
+                    else
+                    {
+                        2594113504
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn x86_condition(k: Text) -> Int
+{
+    if k == "==" || k == "==Int" || k == "==Bool" || k == "==Unit"
+    {
+        148
+    }
+    else
+    {
+        if k == "<"
+        {
+            156
+        }
+        else
+        {
+            if k == ">"
+            {
+                159
+            }
+            else
+            {
+                if k == "<="
+                {
+                    158
+                }
+                else
+                {
+                    if k == ">="
+                    {
+                        157
+                    }
+                    else
+                    {
+                        149
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn comparison(out: Image, k: Text) -> Image needs { State }
+{
+    if Image_arm(out)
+    {
+        word32(word32(out, 3942711327), arm_condition(k))
+    }
+    else
+    {
+        trio(trio(trio(out, 72, 57, 200), 15, x86_condition(k), 192), 15, 182, 192)
+    }
+}
+
+fn binary(out: Image, k: Text) -> Image needs { State }
+{
+    if k == "+" || k == "-"
+    {
+        plus_minus(out, k == "-")
+    }
+    else
+    {
+        if k == "*"
+        {
+            product(out)
+        }
+        else
+        {
+            if k == "%"
+            {
+                remainder(out)
+            }
+            else
+            {
+                if k == "/"
+                {
+                    runtime(out, "wvl_div", 2)
+                }
+                else
+                {
+                    comparison(out, k)
+                }
+            }
+        }
+    }
+}
+
+fn small_rhs(out: Image, n: Int) -> Image needs { State }
+{
+    if Image_arm(out)
+    {
+        word32(out, 3531603969 + n * 32)
+    }
+    else
+    {
+        word32(octet(out, 185), n)
+    }
+}
+
+fn unary(out: Image, k: Text) -> Image needs { State }
+{
+    if k == "neg"
+    {
+        plus_minus(immediate(move_right(out), 0), true)
+    }
+    else
+    {
+        if k == "inc" || k == "dec"
+        {
+            plus_minus(small_rhs(out, 1), k == "dec")
+        }
+        else
+        {
+            comparison(
+                small_rhs(out, 0),
+                if k == "nonzero"
+                {
+                    "!="
+                }
+                else
+                {
+                    "=="
+                }
+            )
+        }
+    }
+}
+
+fn digits(value: Text, i: Int, n: Int) -> Int
+{
+    if i == text_len(value)
+    {
+        n
+    }
+    else
+    {
+        digits(value, i + 1, n * 10 - (char_code(text_at(value, i)) - 48))
+    }
+}
+
+fn parse_integer(value: Text) -> Int
+{
+    if char_code(text_at(value, 0)) == 45
+    {
+        digits(value, 1, 0)
+    }
+    else
+    {
+        -digits(value, 0, 0)
+    }
+}

@@ -1,0 +1,157 @@
+module BrowserDCE
+
+import BuildFiles (
+    Inputs,
+    Blobs
+)
+import TypeData (
+    Names
+)
+import BuildDriver (
+    Result
+)
+import WebCompiler (
+    build
+)
+
+export
+    main,
+    removed,
+    preserved,
+    fixture
+
+fn add(p: Inputs, path: Text, src: Text) -> Inputs
+{
+    let names = Names_push(Inputs_paths(p), path);
+    with_Inputs_sources(with_Inputs_paths(p, names), Blobs_push(Inputs_sources(p), utf8(src)))
+}
+
+fn fixture(mode: Text) -> Inputs
+{
+    let entry = if mode == "web"
+    {
+        "bundle"
+    }
+    else
+    {
+        "app Start"
+    };
+    let p = Inputs(mode, entry, Names_empty(), Blobs_empty(), "", "");
+    let app = add(
+        p,
+        "start.rs.wvl",
+        "module Start\nimport Middle (answer)\nexport main\nfn main() -> Bool { answer() == 42 }\nfn unused() -> Int { 13 }\n"
+    );
+    let dead = add(app, "unused.rs.wvl", "module Lost\nexport Dead\nstruct Dead { value: Int }\n");
+    let mid = add(
+        dead,
+        "mid.rs.wvl",
+        "module Middle\nimport Helpers (plus)\nimport LostPackage (ignore)\nexport answer\ntype Callback = fn(Int) -> Int\nfn apply(f: Callback) -> Int { f(41) }\nfn answer() -> Int { apply(plus) }\nfn never() -> Int { ignore(7) }\n"
+    );
+    let helpers = add(
+        mid,
+        "helper.rs.wvl",
+        "module Helpers\nimport LivePackage (abs)\nexport plus\nfn plus(x: Int) -> Int { if x < 0 { plus(0-x) } else { abs(x)+1 } }\n"
+    );
+    let first = add(
+        helpers,
+        "unusedpkg.rs.wvl",
+        "foreign LostPackage \"unused-package\" { fn ignore(Int) -> Int }\n"
+    );
+    add(
+        first,
+        "livepkg.rs.wvl",
+        "foreign LivePackage \"live-package\" { fn abs(Int) -> Int fn unusedHost(Int) -> Int }\n"
+    )
+}
+
+fn matches(s: Bytes, needle: Bytes, start: Int, i: Int) -> Bool
+{
+    i == byte_len(needle)
+        || (byte_at(s, start + i) == byte_at(needle, i) && matches(s, needle, start, i + 1))
+}
+
+fn find(s: Bytes, needle: Bytes, lo: Int, hi: Int) -> Bool
+{
+    let m = lo + (hi - lo) / 2;
+    if lo >= hi
+    {
+        false
+    }
+    else
+    {
+        if hi - lo == 1
+        {
+            matches(s, needle, lo, 0)
+        }
+        else
+        {
+            find(s, needle, lo, m) || find(s, needle, m, hi)
+        }
+    }
+}
+
+fn has(s: Bytes, name: Text) -> Bool
+{
+    find(s, utf8(name), 0, byte_len(s) - byte_len(utf8(name)) + 1)
+}
+
+fn removed(s: Bytes) -> Bool
+{
+    !has(s, "Start.unused") && !has(s, "Middle.never") && !has(s, "Lost.Dead")
+        && !has(s, "unused-package") && !has(s, "unusedHost") && !has(s, "LostPackage.ignore")
+}
+
+fn preserved(s: Bytes) -> Bool
+{
+    has(s, "Start.main") && has(s, "Middle.answer") && has(s, "Middle.apply")
+        && has(s, "Helpers.plus") && has(s, "LivePackage.abs") && has(s, "live-package")
+        && has(s, "$pkg5.abs")
+}
+
+fn valid(r: Result) -> Bool
+{
+    let s = utf8(Result_artifact(r));
+    Result_status(r) == 0 && removed(s) && preserved(s)
+}
+
+fn main() -> Int
+{
+    let app = build(fixture("app"));
+    let page = build(fixture("page"));
+    let lib = build(fixture("web"));
+    let dead = build(
+        add(fixture("app"), "broken.rs.wvl", "module Broken\nfn unused() -> Int { false }\n")
+    );
+    let all = utf8(Result_artifact(lib));
+    if Result_status(app) != 0
+    {
+        1
+    }
+    else
+    {
+        if !valid(app) || !valid(page)
+        {
+            2
+        }
+        else
+        {
+            if Result_status(lib) != 0 || !has(all, "unused-package") || !has(all, "Lost.Dead")
+                || !has(all, "unusedHost")
+            {
+                3
+            }
+            else
+            {
+                if Result_status(dead) == 0
+                {
+                    4
+                }
+                else
+                {
+                    42
+                }
+            }
+        }
+    }
+}

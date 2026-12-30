@@ -1,0 +1,214 @@
+module TypePatterns
+
+import Syntax (
+    Node,
+    Children,
+    empty
+)
+import TypeData (
+    Ty,
+    Args,
+    Names,
+    Globals,
+    Layouts,
+    NameSet,
+    World,
+    Context,
+    Value,
+    named,
+    contains,
+    equal
+)
+import TypeState (
+    bad,
+    fail_at,
+    problem,
+    invalid,
+    operand,
+    define,
+    resume,
+    unchanged
+)
+import TypeApply (
+    Infer
+)
+import TypeCoverage (
+    useful
+)
+
+export
+    inspect_cases
+
+fn size(n: Node) -> Int
+{
+    Children_len(Node_children(n))
+}
+
+fn valid(c: Context, n: Node, key: Text) -> Bool
+{
+    let layouts = World_layouts(Context_world(c));
+    Node_tag(n) == "call" && Layouts_has(layouts, key)
+        && contains(Layouts_get(layouts, key), Node_value(n), 0)
+}
+
+fn pattern(c: Context, n: Node, ty: Ty) -> Context
+{
+    let k = Node_value(n);
+    if Node_tag(n) == "var"
+    {
+        if k == "_"
+        {
+            c
+        }
+        else
+        {
+            define(c, n, k, ty)
+        }
+    }
+    else
+    {
+        if valid(c, n, Ty_name(ty))
+        {
+            fields(c, n, Ty_args(Globals_get(World_globals(Context_world(c)), k)), 0)
+        }
+        else
+        {
+            fail_at(c, n, "unknown constructor")
+        }
+    }
+}
+
+fn fields(c: Context, n: Node, args: Args, i: Int) -> Context
+{
+    if size(n) != Args_len(args)
+    {
+        fail_at(c, n, "wrong number of fields")
+    }
+    else
+    {
+        if i == size(n) || bad(c)
+        {
+            c
+        }
+        else
+        {
+            fields(pattern(c, operand(n, i), Args_get(args, i)), n, args, i + 1)
+        }
+    }
+}
+
+fn useful_arm(w: World, t: Ty, rows: Children, pat: Node) -> Bool
+{
+    useful(World_layouts(w), World_globals(w), t, rows, pat)
+}
+
+fn join(c: Context, n: Node, previous: Value, current: Value) -> Value
+{
+    let t = Value_ty(previous);
+    let after = unchanged(
+        c,
+        n,
+        Context_remaining(Value_state(previous)),
+        "case arms consume different linear values"
+    );
+    if equal(t, Value_ty(current))
+    {
+        Value(after, t)
+    }
+    else
+    {
+        problem(c, n, "case results have incompatible types")
+    }
+}
+
+fn end_cases(v: Value, n: Node, t: Ty, rows: Children) -> Value
+{
+    let c = Value_state(v);
+    if useful_arm(Context_world(c), t, rows, Node("var", "_", 0, 0, empty()))
+    {
+        problem(c, n, "non-exhaustive case analysis")
+    }
+    else
+    {
+        v
+    }
+}
+
+fn arm(initial: Value, n: Node, check: Infer, i: Int, rows: Children, previous: Value, pat: Node) -> Value
+{
+    let start = resume(Value_state(previous), Value_state(initial));
+    let t = Value_ty(initial);
+    let scoped = pattern(start, pat, t);
+    if bad(scoped)
+    {
+        invalid(scoped)
+    }
+    else
+    {
+        if !useful_arm(Context_world(start), t, rows, pat)
+        {
+            problem(start, pat, "unreachable arm")
+        }
+        else
+        {
+            after_arm(
+                initial,
+                n,
+                check,
+                i,
+                Children_push(rows, pat),
+                previous,
+                check(scoped, operand(n, i + 1))
+            )
+        }
+    }
+}
+
+fn after_arm(
+    initial: Value,
+    n: Node,
+    check: Infer,
+    i: Int,
+    rows: Children,
+    previous: Value,
+    current: Value
+) -> Value
+{
+    let c = with_Context_locals(Value_state(current), Context_locals(Value_state(initial)));
+    let next = if i == 1
+    {
+        Value(c, Value_ty(current))
+    }
+    else
+    {
+        join(c, operand(n, i), previous, current)
+    };
+    if bad(Value_state(next))
+    {
+        next
+    }
+    else
+    {
+        if i + 2 == size(n)
+        {
+            end_cases(next, n, Value_ty(initial), rows)
+        }
+        else
+        {
+            arm(initial, n, check, i + 2, rows, next, operand(n, i + 2))
+        }
+    }
+}
+
+fn inspect_cases(initial: Value, n: Node, check: Infer) -> Value
+{
+    let c = Value_state(initial);
+    if !Layouts_has(World_layouts(Context_world(c)), Ty_name(Value_ty(initial)))
+    {
+        problem(c, n, "expected a record or sum")
+    }
+    else
+    {
+        arm(initial, n, check, 1, empty(), initial, operand(n, 1))
+    }
+}

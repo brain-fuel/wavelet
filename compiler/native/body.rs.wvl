@@ -1,0 +1,300 @@
+module NativeBody
+
+import TypeData (
+    FlagsByName,
+    Names
+)
+import IRData (
+    Block,
+    Ops,
+    Op,
+    Regs,
+    Roots,
+    Root
+)
+import WasmProfile (
+    Procedure,
+    Frame,
+    linked
+)
+import NativeCode (
+    Image,
+    empty_image,
+    target
+)
+import NativeABI (
+    load,
+    save,
+    guarded,
+    runtime,
+    immediate,
+    move_right,
+    branch,
+    begin_frame,
+    finish
+)
+import NativeArithmetic (
+    binary,
+    unary,
+    parse_integer
+)
+
+export
+    compile_function,
+    label
+
+fn decimal(i: Int) -> Text
+{
+    let digit = char_text(char_of(i % 10 + 48));
+    if i < 10
+    {
+        digit
+    }
+    else
+    {
+        text_concat(decimal(i / 10), digit)
+    }
+}
+
+fn label(i: Int) -> Text
+{
+    text_concat("wvl_fn_", decimal(i))
+}
+
+fn visit(out: Image, frame: Frame, r: Int) -> Image needs { State }
+{
+    let code = Block_code(Procedure_block(Frame_procedure(frame)));
+    expression(out, frame, Ops_get(code, r))
+}
+// Each H19 result has a dedicated spill slot. Argument subtrees run once,
+// in order, before the ABI registers are populated at the call site.
+fn evaluate_args(out: Image, frame: Frame, args: Regs, i: Int) -> Image needs { State }
+{
+    if i == Regs_len(args)
+    {
+        out
+    }
+    else
+    {
+        evaluate_args(stash(out, frame, Regs_get(args, i)), frame, args, i + 1)
+    }
+}
+
+fn stash(out: Image, frame: Frame, r: Int) -> Image needs { State }
+{
+    save(visit(out, frame, r), Frame_base(frame) + r, -1)
+}
+
+fn reload(out: Image, base: Int, args: Regs, i: Int) -> Image needs { State }
+{
+    if i == Regs_len(args)
+    {
+        out
+    }
+    else
+    {
+        reload(load(out, base + Regs_get(args, i), i), base, args, i + 1)
+    }
+}
+
+fn call_function(out: Image, frame: Frame, args: Regs, key: Text) -> Image needs { State }
+{
+    let function = linked(Frame_procedure(frame), key);
+    let evaluated = evaluate_args(out, frame, args, 0);
+    if function == ""
+    {
+        runtime(evaluated, "wvl_put_int", 1)
+    }
+    else
+    {
+        target(
+            reload(evaluated, Frame_base(frame), args, 0),
+            label(FlagsByName_get(Frame_functions(frame), function))
+        )
+    }
+}
+
+fn binary_expr(out: Image, frame: Frame, k: Text, left: Int, right: Int) -> Image needs { State }
+{
+    let saved = stash(out, frame, left);
+    let rhs = move_right(visit(saved, frame, right));
+    binary(load(rhs, Frame_base(frame) + left, -1), k)
+}
+
+fn choice(out: Image, frame: Frame, k: Text, args: Regs) -> Image needs { State }
+{
+    let condition = visit(out, frame, Regs_get(args, 0));
+    let arm = Image_arm(out);
+    let yes = if k == "or"
+    {
+        immediate(empty_image(arm), 1)
+    }
+    else
+    {
+        visit(empty_image(arm), frame, Regs_get(args, 1))
+    };
+    let index = if k == "if"
+    {
+        2
+    }
+    else
+    {
+        1
+    };
+    let no = if k == "and"
+    {
+        immediate(empty_image(arm), 0)
+    }
+    else
+    {
+        visit(empty_image(arm), frame, Regs_get(args, index))
+    };
+    branch(condition, yes, no)
+}
+
+fn expression(out: Image, frame: Frame, op: Op) -> Image needs { State }
+{
+    let k = Op_code(op);
+    let value = Op_value(op);
+    let args = Op_inputs(op);
+    if k == "var"
+    {
+        load(out, FlagsByName_get(Frame_locals(frame), value), -1)
+    }
+    else
+    {
+        if k == "const.Int"
+        {
+            immediate(out, parse_integer(value))
+        }
+        else
+        {
+            if k == "const.Bool"
+            {
+                immediate(
+                    out,
+                    if value == "true" || value == "True"
+                    {
+                        1
+                    }
+                    else
+                    {
+                        0
+                    }
+                )
+            }
+            else
+            {
+                if k == "call" || k == "call0" || k == "call1" || k == "call2"
+                {
+                    call_function(out, frame, args, value)
+                }
+                else
+                {
+                    if k == "if" || k == "and" || k == "or"
+                    {
+                        choice(out, frame, k, args)
+                    }
+                    else
+                    {
+                        if Regs_len(args) == 1
+                        {
+                            unary(visit(out, frame, Regs_get(args, 0)), k)
+                        }
+                        else
+                        {
+                            binary_expr(out, frame, k, Regs_get(args, 0), Regs_get(args, 1))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn locals(keys: Names, i: Int, names: FlagsByName) -> FlagsByName
+{
+    if i == Names_len(keys)
+    {
+        names
+    }
+    else
+    {
+        locals(keys, i + 1, FlagsByName_put(names, Names_get(keys, i), i))
+    }
+}
+
+fn save_args(out: Image, i: Int, count: Int) -> Image needs { State }
+{
+    if i == count
+    {
+        out
+    }
+    else
+    {
+        save_args(save(out, i, i), i + 1, count)
+    }
+}
+
+fn sequence(out: Image, frame: Frame, seq: Roots, i: Int) -> Image needs { State }
+{
+    if i == Roots_len(seq)
+    {
+        finish(load(out, FlagsByName_get(Frame_locals(frame), "result"), -1))
+    }
+    else
+    {
+        statement(out, frame, seq, i, Roots_get(seq, i))
+    }
+}
+
+fn statement(out: Image, frame: Frame, seq: Roots, i: Int, root: Root) -> Image needs { State }
+{
+    let r = Root_register(root);
+    let computed = visit(out, frame, r);
+    let kind = Root_action(root);
+    let key = if kind == "body"
+    {
+        "result"
+    }
+    else
+    {
+        Root_name(root)
+    };
+    let slot = Frame_base(frame) + r;
+    let next = with_Frame_locals(frame, FlagsByName_put(Frame_locals(frame), key, slot));
+    if kind == "requires" || kind == "ensures"
+    {
+        sequence(
+            guarded(
+                computed,
+                "nonzero",
+                if kind == "requires"
+                {
+                    1
+                }
+                else
+                {
+                    2
+                }
+            ),
+            frame,
+            seq,
+            i + 1
+        )
+    }
+    else
+    {
+        sequence(save(computed, slot, -1), next, seq, i + 1)
+    }
+}
+
+fn compile_function(p: Procedure, table: FlagsByName, arm: Bool) -> Image needs { State }
+{
+    let block = Procedure_block(p);
+    let names = Block_params(block);
+    let count = Names_len(names);
+    let frame = Frame(p, table, count, locals(names, 0, FlagsByName_empty()));
+    let start = begin_frame(arm, count + Ops_len(Block_code(block)));
+    sequence(save_args(start, 0, count), frame, Block_roots(block), 0)
+}

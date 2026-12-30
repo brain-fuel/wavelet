@@ -1,0 +1,14 @@
+module Alpha
+
+export
+    step
+
+fn step(x: Int) -> Int
+{
+    x + 1
+}
+
+fn secret() -> Int
+{
+    7
+}

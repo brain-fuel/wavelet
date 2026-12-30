@@ -1,0 +1,24 @@
+to pick[T] :choice as Option[T] :fallback as T -> T
+  output match :choice [[Some :item :item] [None :fallback]]
+end
+
+to add_two :a :b -> Int
+  requires :a >= 0
+  ensures :result >= :b
+  output sum :a :b
+end
+
+to main :x -> Int
+  make "inc partial add_two 2
+  output apply :inc pick[Int] Some[Int] :x 0
+end
+
+flow roundtrip :s as Stack[n] / Stack[n]
+  push :s 10
+  pop :s
+end
+
+law double_flip :x as Bool
+  equalp not not :x :x
+  by cases :x
+end

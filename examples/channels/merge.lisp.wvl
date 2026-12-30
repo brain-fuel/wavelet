@@ -1,0 +1,9 @@
+(defn main [] -> Process
+  (let [left (channel)
+        right (channel)
+        a (spawn (Publish left 4))
+        b (spawn (Publish right 9))
+        reader (spawn (MergePair left right))
+        first (expect merged 4)
+        second (expect merged 9)]
+    (count merged 2)))

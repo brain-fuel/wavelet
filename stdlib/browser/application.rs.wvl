@@ -1,0 +1,89 @@
+module Application
+
+import Browser (
+    Float64
+)
+
+export
+    Environment,
+    Event,
+    Work,
+    Command,
+    Commands,
+    none,
+    one,
+    thenDo,
+    timeout,
+    cancel,
+    message,
+    perform
+
+// Each new mount receives its own environment. Commands are descriptions
+// returned by the update, executed only after the new model is installed.
+struct Environment
+{
+    width: Float64,
+    height: Float64,
+    scale: Float64,
+    query: Text
+}
+
+struct Event
+{
+    kind: Text,
+    id: Text,
+    x: Float64,
+    y: Float64,
+    value: Text
+}
+
+type Work = fn(Text) -> Bool
+
+enum Command
+{
+    Dispatch(event: Event),
+    After(id: Text, delay: Int, value: Text),
+    Cancel(id: Text),
+    Perform(id: Text, work: Work)
+}
+
+type Commands = Vec<Command>
+
+fn none() -> Commands
+{
+    Commands_empty()
+}
+
+fn one(c: Command) -> Commands
+{
+    Commands_push(none(), c)
+}
+
+fn thenDo(list: Commands, c: Command) -> Commands
+{
+    Commands_push(list, c)
+}
+
+fn timeout(id: Text, ms: Int, value: Text) -> Command
+    requires
+    {
+        ms >= 0 && ms <= 2147483647
+    }
+{
+    After(id, ms, value)
+}
+
+fn cancel(id: Text) -> Command
+{
+    Cancel(id)
+}
+
+fn message(e: Event) -> Command
+{
+    Dispatch(e)
+}
+
+fn perform(id: Text, work: Work) -> Command
+{
+    Perform(id, work)
+}

@@ -1,0 +1,126 @@
+module Project
+
+export
+    Kind,
+    Target,
+    Targets,
+    Project,
+    source,
+    Sources,
+    page,
+    browserTest,
+    test,
+    build,
+    manifest
+
+enum Kind
+{
+    Page,
+    BrowserTest,
+    Test
+}
+
+type Sources = Vec<Text>
+
+struct Target
+{
+    name: Text,
+    kind: Kind,
+    entry: Text,
+    files: Sources,
+    expected: Text
+}
+
+type Targets = Vec<Target>
+
+struct Project
+{
+    assets: Text,
+    output: Text,
+    targets: Targets
+}
+
+fn source(path: Text) -> Sources
+{
+    Sources_push(Sources_empty(), path)
+}
+
+fn page(name: Text, entry: Text, files: Sources) -> Target
+{
+    Target(name, Page(), entry, files, "")
+}
+
+fn browserTest(name: Text, entry: Text, files: Sources, expected: Text) -> Target
+{
+    Target(name, BrowserTest(), entry, files, expected)
+}
+
+fn test(name: Text, entry: Text, files: Sources, expected: Text) -> Target
+{
+    Target(name, Test(), entry, files, expected)
+}
+
+fn build(target: Target) -> Targets
+{
+    Targets_push(Targets_empty(), target)
+}
+
+// A manifest is a Wavelet program. Only its declared targets and paths
+// cross into the file transport. Each row has a fixed prefix and sources.
+fn valid(ch: Text) -> Bool
+{
+    ch != "\n" && ch != "\r" && ch != "\t"
+}
+
+fn safe(s: Text, i: Int) -> Bool
+{
+    i >= text_len(s) || (valid(text_slice(s, i, i + 1)) && safe(s, i + 1))
+}
+
+fn cell(s: Text) -> Text
+    requires
+    {
+        safe(s, 0)
+    }
+{
+    text_concat("\t", s)
+}
+
+fn inputs(xs: Sources, i: Int) -> Text
+{
+    if i >= Sources_len(xs)
+    {
+        "\n"
+    }
+    else
+    {
+        text_concat(cell(Sources_get(xs, i)), inputs(xs, i + 1))
+    }
+}
+
+fn row(t: Target) -> Text
+{
+    let kind = cases(Target_kind(t), Page(), "page", BrowserTest(), "browser-test", Test(), "test");
+    let head = text_concat(kind, cell(Target_name(t)));
+    let args = text_concat(cell(Target_entry(t)), cell(Target_expected(t)));
+    text_concat(head, text_concat(args, inputs(Target_files(t), 0)))
+}
+
+fn rows(xs: Targets, i: Int) -> Text
+{
+    if i >= Targets_len(xs)
+    {
+        ""
+    }
+    else
+    {
+        text_concat(row(Targets_get(xs, i)), rows(xs, i + 1))
+    }
+}
+
+fn manifest(p: Project) -> Text
+{
+    let paths = text_concat(cell(Project_assets(p)), cell(Project_output(p)));
+    let head = text_concat("wavelet.project.2", text_concat(paths, "\n"));
+    text_concat(head, rows(Project_targets(p), 0))
+}

@@ -1,0 +1,30 @@
+module Client
+
+import Symbols (
+    Symbol,
+    Names,
+    ByName,
+    Table,
+    empty_table,
+    intern,
+    resolve,
+    spelling,
+    spelling_order
+)
+
+export
+    main
+
+type Seen = Set<Text>
+type Words = Iter<Seen>
+
+fn main() -> Bool
+{
+    let t = intern(intern(intern(empty_table(), "🐢"), "z"), "🐢");
+    let seen = Seen_insert(Seen_insert(Seen_insert(Seen_empty(), "z"), "🐢"), "z");
+    let first = Words_begin(seen);
+    let id = resolve(t, "🐢");
+    Names_len(Table_names(t)) == 2 && Symbol_index(id) == 0 && spelling(t, id) == "🐢"
+        && spelling_order(t) == "🐢z" && Seen_len(seen) == 2 && Words_item(first) == "z"
+        && Words_item(Words_next(first)) == "🐢" && Words_done(Words_next(Words_next(first)))
+}

@@ -1,0 +1,495 @@
+module LawCommand
+
+import TypeData (
+    Names
+)
+import InterfaceIndex (
+    decimal,
+    cat,
+    join
+)
+import LawReader (
+    Spec,
+    Laws,
+    Law,
+    Examples,
+    readSpec,
+    validSpec
+)
+import LawConcrete (
+    runExamples
+)
+import LawFinite (
+    passed
+)
+import Parser (
+    Report,
+    parse_source
+)
+import Syntax (
+    Node,
+    Children
+)
+import LawSMT (
+    Query,
+    query
+)
+import LawSolver (
+    Verdict,
+    classify,
+    verdictName
+)
+import LawPortable (
+    program
+)
+import LawViews (
+    render,
+    supported
+)
+import Formatter (
+    Formatted,
+    format
+)
+
+export
+    entryPoint,
+    Options,
+    Job,
+    Tasks,
+    plan,
+    prepare,
+    outcome,
+    result,
+    usage
+
+// ref:DEC-wavelet-lawspec
+// The CLI handles transport. LawReader owns syntax, LawConcrete owns
+// example checks and LawPortable returns one ordinary Wavelet program.
+// The backend name goes unchanged to the compiler's target dispatcher.
+struct Options
+{
+    verb: Text,
+    file: Text,
+    entry: Text,
+    target: Text,
+    output: Text,
+    seed: Int,
+    count: Int,
+    error: Text,
+    view: Text
+}
+
+type Tasks = Vec<Query>
+
+struct Job
+{
+    report: Text,
+    error: Text,
+    tasks: Tasks,
+    code: Text,
+    names: Names
+}
+
+fn usage() -> Text
+{
+    "wvl spec check|test|prove|emit|build FILE [--entry Module.main] [--target TARGET] [--view rs|py|ml|logo|ex|lisp] [--seed 42] [--count 100] [-o FILE]\nwvl spec suite FILE... [--prove] [--seed N] [--count N] [-o REPORT]\nwvl spec fmt [--check] FILE...\nA .rs.wvl model exports main() -> Text. Use --entry to override it or supply a LawSpec unit.\n"
+}
+
+fn natural(s: Text, i: Int, n: Int) -> Int
+{
+    if i == text_len(s)
+    {
+        n
+    }
+    else
+    {
+        digit(s, i, n, char_code(text_at(s, i)) - 48)
+    }
+}
+
+fn digit(s: Text, i: Int, n: Int, d: Int) -> Int
+{
+    if d < 0 || d > 9 || n > 214748364
+    {
+        -1
+    }
+    else
+    {
+        natural(s, i + 1, n * 10 + d)
+    }
+}
+
+fn flag(o: Options, key: Text, v: Text) -> Options
+{
+    if key == "--view"
+    {
+        with_Options_view(o, v)
+    }
+    else
+    {
+        if key == "--seed"
+        {
+            with_Options_seed(o, natural(v, 0, 0))
+        }
+        else
+        {
+            if key == "--count"
+            {
+                with_Options_count(o, natural(v, 0, 0))
+            }
+            else
+            {
+                if key == "--target"
+                {
+                    with_Options_target(o, v)
+                }
+                else
+                {
+                    if key == "--entry"
+                    {
+                        with_Options_entry(o, v)
+                    }
+                    else
+                    {
+                        if key == "-o" || key == "--output"
+                        {
+                            with_Options_output(o, v)
+                        }
+                        else
+                        {
+                            with_Options_error(o, cat("unknown option ", key))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn options(o: Options, args: Names, i: Int) -> Options
+{
+    if Options_error(o) != "" || i >= Names_len(args)
+    {
+        o
+    }
+    else
+    {
+        if i + 1 >= Names_len(args)
+        {
+            with_Options_error(o, "expected an option and its argument")
+        }
+        else
+        {
+            options(flag(o, Names_get(args, i), Names_get(args, i + 1)), args, i + 2)
+        }
+    }
+}
+
+fn validate(o: Options) -> Options
+{
+    let k = Options_verb(o);
+    if Options_error(o) != ""
+    {
+        o
+    }
+    else
+    {
+        if Options_view(o) != "" && (k != "emit" || !supported(Options_view(o)))
+        {
+            with_Options_error(o, "--view requires emit and one of rs, py, ml, logo, ex or lisp")
+        }
+        else
+        {
+            if k != "check" && k != "prove" && k != "test" && k != "emit" && k != "build"
+            {
+                with_Options_error(o, usage())
+            }
+            else
+            {
+                if Options_file(o) == ""
+                {
+                    with_Options_error(o, "expected a model file")
+                }
+                else
+                {
+                    if Options_seed(o) < 1 || Options_seed(o) > 2147483646 || Options_count(o) < 1
+                        || Options_count(o) > 512
+                    {
+                        with_Options_error(o, "seed must be 1..2147483646 and count 1..512")
+                    }
+                    else
+                    {
+                        if k == "build" && Options_output(o) == ""
+                        {
+                            with_Options_error(o, "build requires -o FILE")
+                        }
+                        else
+                        {
+                            if k != "build" && k != "emit" && Options_output(o) != ""
+                            {
+                                with_Options_error(o, "only emit and build take -o")
+                            }
+                            else
+                            {
+                                if (k == "check" || k == "prove" || k == "emit")
+                                    && Options_target(o) != ""
+                                {
+                                    with_Options_error(o, "select a target with test or build")
+                                }
+                                else
+                                {
+                                    if Options_target(o) == ""
+                                    {
+                                        with_Options_target(o, "js")
+                                    }
+                                    else
+                                    {
+                                        o
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn plan(args: Names) -> Options
+{
+    let verb = if Names_len(args) > 0
+    {
+        Names_get(args, 0)
+    }
+    else
+    {
+        "help"
+    };
+    let path = if Names_len(args) > 1
+    {
+        Names_get(args, 1)
+    }
+    else
+    {
+        ""
+    };
+    validate(options(Options(verb, path, "", "", "", 42, 100, "", ""), args, 2))
+}
+
+fn failure(j: Job, why: Text) -> Job
+{
+    with_Job_error(j, why)
+}
+
+fn inspect(s: Spec, j: Job, i: Int, prove: Bool) -> Job
+{
+    if i == Laws_len(Spec_laws(s))
+    {
+        j
+    }
+    else
+    {
+        visit(s, j, i, prove, Laws_get(Spec_laws(s), i))
+    }
+}
+
+fn visit(s: Spec, j: Job, i: Int, prove: Bool, l: Law) -> Job
+{
+    let n = Examples_len(Law_examples(l));
+    let desc = join(Law_name(l), " — examples ", cat(decimal(n), "\n"));
+    let more = with_Job_names(
+        with_Job_report(j, cat(Job_report(j), desc)),
+        Names_push(Job_names(j), Law_name(l))
+    );
+    if n > 0 && !passed(runExamples(s, i, 4096))
+    {
+        failure(j, cat("failed or incomplete examples for ", Law_name(l)))
+    }
+    else
+    {
+        if prove
+        {
+            obligation(s, more, i, query(s, i))
+        }
+        else
+        {
+            inspect(s, more, i + 1, false)
+        }
+    }
+}
+
+fn obligation(s: Spec, j: Job, i: Int, q: Query) -> Job
+{
+    if Query_problem(q) != "" || Query_program(q) == ""
+    {
+        failure(j, cat("cannot prove ", Query_name(q)))
+    }
+    else
+    {
+        inspect(s, with_Job_tasks(j, Tasks_push(Job_tasks(j), q)), i + 1, true)
+    }
+}
+
+fn lower(j: Job, source: Text) -> Job
+{
+    if source == ""
+    {
+        failure(j, "no portable test program for this specification")
+    }
+    else
+    {
+        with_Job_code(j, source)
+    }
+}
+
+fn compile(o: Options, s: Spec, j: Job) -> Job
+{
+    let k = Options_verb(o);
+    if Job_error(j) != "" || k == "check" || k == "prove"
+    {
+        j
+    }
+    else
+    {
+        compileAs(o, j, program(s, Options_seed(o), Options_count(o)))
+    }
+}
+
+fn prepare(o: Options, source: Text) -> Job
+{
+    let s = readSpec(source);
+    let j = Job("", "", Tasks_empty(), "", Names_empty());
+    let loc = join(decimal(Spec_line(s)), ":", decimal(Spec_column(s)));
+    if Options_error(o) != ""
+    {
+        failure(j, Options_error(o))
+    }
+    else
+    {
+        if !validSpec(s)
+        {
+            failure(j, join(loc, ": ", Spec_problem(s)))
+        }
+        else
+        {
+            if Laws_len(Spec_laws(s)) == 0
+            {
+                failure(j, "expected at least one law")
+            }
+            else
+            {
+                compile(o, s, inspect(s, j, 0, Options_verb(o) == "prove"))
+            }
+        }
+    }
+}
+
+fn outcome(status: Int, out: Text, err: Text) -> Text
+{
+    verdictName(classify(status, out, err))
+}
+
+fn result(j: Job, value: Text) -> Text
+{
+    let index = natural(value, 0, 0);
+    if value == "0"
+    {
+        ""
+    }
+    else
+    {
+        if index <= 0 || index > Names_len(Job_names(j))
+        {
+            "invalid test result"
+        }
+        else
+        {
+            cat("failed law ", Names_get(Job_names(j), index - 1))
+        }
+    }
+}
+
+fn entryPoint(o: Options, raw: Bytes) -> Text
+{
+    let path = Options_file(o);
+    let n = text_len(path);
+    if Options_entry(o) != ""
+    {
+        Options_entry(o)
+    }
+    else
+    {
+        if n < 7 || text_slice(path, n - 7, n) != ".rs.wvl"
+        {
+            ""
+        }
+        else
+        {
+            entryName(Report_declarations(parse_source(raw)))
+        }
+    }
+}
+
+fn entryName(nodes: Children) -> Text
+{
+    if Children_len(nodes) > 0 && Node_tag(Children_get(nodes, 0)) == "module"
+    {
+        cat(Node_value(Children_get(nodes, 0)), ".main")
+    }
+    else
+    {
+        "Model.main"
+    }
+}
+
+fn compileAs(o: Options, j: Job, code: Text) -> Job
+{
+    let d = if Options_view(o) == ""
+    {
+        "rs"
+    }
+    else
+    {
+        Options_view(o)
+    };
+    if Options_verb(o) != "emit" || code == ""
+    {
+        lower(j, code)
+    }
+    else
+    {
+        projected(
+            j,
+            d,
+            if d == "rs"
+            {
+                code
+            }
+            else
+            {
+                render(code, d)
+            }
+        )
+    }
+}
+
+fn projected(j: Job, d: Text, source: Text) -> Job
+{
+    let out = format(source, d);
+    if source == ""
+    {
+        failure(j, "unsupported projection")
+    }
+    else
+    {
+        if Formatted_error(out) != ""
+        {
+            failure(j, Formatted_error(out))
+        }
+        else
+        {
+            lower(j, Formatted_text(out))
+        }
+    }
+}

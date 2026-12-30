@@ -1,0 +1,5 @@
+main : Int -> Int -> Checked32
+main a b =
+  requires a >= -2147483648 && a <= 2147483647
+  requires b >= -2147483648 && b <= 2147483647
+  add_checked a b

@@ -1,0 +1,56 @@
+# Build, test and format a Wavelet project
+
+Start with [the counter manifest](../examples/browser/wavelet.rs.wvl). A project is an executable Wavelet module named `ProjectFile`. Its `main` function builds a [Project](../stdlib/project/manifest.rs.wvl) and returns `manifest(project)`. Run manifests only from sources you trust.
+
+```sh
+wvl project examples/browser --list
+wvl project examples/browser counter --preview -- --port 5173
+```
+
+The preview serves the generated page on the loopback interface. Stop it with Ctrl-C. With a fresh output directory, the same target can produce a standalone page.
+
+```sh
+out=$(mktemp -d)
+wvl project examples/browser counter --out "$out" --source-map
+wvl test-page "$out/counter.html" --expect "Count · 0"
+wvl project examples/browser reader
+wvl project examples/browser pixels
+```
+
+The first target is the default. Use `source` and `Sources_push` to name files or globs relative to the manifest. Use `@std/` for library modules. Each pattern must match, and its results are sorted. The page and browser-test targets include the browser library automatically. The first two arguments of `Project` are the asset directory and output directory. Empty strings disable asset serving and choose a fresh temporary directory. An explicit `--out` overrides the manifest. Existing files are protected against replacement.
+
+* `page` builds HTML. Add `--preview` to serve it. Only files underneath the configured asset root are available alongside the page.
+* `browserTest` builds a page and runs it in local Chrome or Chromium. Use `WVL_CHROME` for another executable path. Provide expected text. The runner reports a nonzero exit status for missing expectations, uncaught exceptions and browser failures.
+* `test` compares a Wavelet entry's printed result to the declared expectation. A mismatch fails the command.
+
+Browser builds check all modules before pruning unused application code and foreign bindings. Public library builds keep their exports. The optional `--source-map` on a project, page, app or web build embeds source text and maps generated function starts to declarations. It is intended for development. Avoid shipping private sources.
+
+## Drive a browser
+
+Use the [root manifest](../wavelet.rs.wvl) for focused checks. Everything after `--` goes to the browser runner.
+
+```sh
+wvl project . --list
+wvl project . gl -- --cycle-gl terrain --expect-attr terrain,data-state,restored
+wvl project . dom -- --width 390 --height 844
+wvl project . packed
+wvl project . assets
+wvl test-page --help
+```
+
+Use `--query` for deep links, `--offline` to fail local asset requests, and `--no-gl` to simulate an unavailable WebGL context. Set `--wait` in milliseconds. Actions execute in order. A pinch takes a center and two radii in CSS pixels. Drag and touch cancellation take start and end coordinates. `--cycle-gl` uses the loss extension on a named canvas and waits for both events. Test the application's rebuilt resources separately. The texture test reruns its pixel checks before setting the restored attribute.
+
+`--expect` reads rendered body text. `--label` sees Canvas text drawn during the run. `--screenshot` writes a PNG. JSON reports include first contentful paint and the median and 95th percentile intervals between animation frames. These intervals include idle frames. They do not isolate application handler execution.
+
+## Format before a commit
+
+```sh
+wvl format examples/browser/mount.rs.wvl
+wvl format examples lessons
+wvl format --check .
+wvl format --install-hook
+```
+
+Run `wvl format` without paths to format the current directory recursively. It recognizes structured, Pythonic, ML, Logo, Elixir and Lisp filenames. It skips symlinks, VCS metadata, dependency and Wavelet build directories. Records, imports and enums in the common grammar use vertical lists. Every file ends in a newline. The formatter checks the token stream before saving and checks syntax for the structured bootstrap subset. `--stdout` accepts one file. Check mode exits 1 for pending edits and 2 for rejected source.
+
+Install the hook once per Git checkout from a stable installation of the kit. Git stores hooks outside the tracked tree. If you already have a custom hook, chain `wvl format --staged` from it. The installer preserves other hooks. A partial commit formats the staged snapshot and keeps your unstaged edits intact. `wvl format --remove-hook` removes the installed hook. Use `wvl spec fmt` for standalone LawSpec units.

@@ -1,0 +1,97 @@
+module ReleasePlan
+
+import BuildFiles (
+    cat,
+    join
+)
+
+export
+    Bundle,
+    Step,
+    Steps,
+    bundle,
+    checks,
+    packageInfo,
+    usage
+
+struct Bundle
+{
+    folder: Text,
+    archive: Text,
+    package: Text,
+    tag: Text
+}
+
+struct Step
+{
+    args: Text,
+    expected: Text
+}
+
+type Steps = Vec<Step>
+
+fn usage() -> Text
+{
+    "wvl release bump|build|check VERSION\n  bump updates the version in the compiler and README.\n  build packages the committed source tree and checks both archives.\n  check verifies the current commit, checksums and packaged commands.\n  Output goes to .artifacts/VERSION/release. No command pushes or publishes.\n"
+}
+
+fn bundle(v: Text) -> Bundle
+{
+    let name = cat("Wavelet-", v);
+    Bundle(name, cat(name, ".zip"), join("wavelet-", v, ".tgz"), cat("v", v))
+}
+
+// The npm command is wvl. The kit also provides a LawSpec alias.
+fn packageInfo(v: Text) -> Text
+{
+    let head = join("{\n  \"name\": \"@goforgedev/wavelet\",\n  \"version\": \"", v, "\",\n");
+    let about = "  \"description\": \"Wavelet compiler, browser tools and LawSpec checks\",\n";
+    let license = "  \"author\": \"goforge.dev\",\n  \"license\": \"MIT\",\n";
+    let repo =
+        "  \"repository\": {\"type\": \"git\", \"url\": \"git+https://github.com/brain-fuel/wavelet.git\"},\n";
+    let cli = "  \"bin\": {\"wvl\": \"wvl.cjs\"},\n  \"engines\": {\"node\": \">=26\"},\n";
+    let files =
+        "  \"files\": [\"wvl.cjs\", \"REVISION\", \"source\", \"LICENSE\", \"README.md\"]\n}\n";
+    join(join(head, about, license), repo, cat(cli, files))
+}
+
+fn add(xs: Steps, args: Text, want: Text) -> Steps
+{
+    Steps_push(xs, Step(args, want))
+}
+
+// All arguments are fixed words passed directly to the executable.
+// Empty expectations check the exit status alone.
+fn checks(v: Text, full: Bool) -> Steps
+{
+    let a = add(Steps_empty(), "--version", cat("Wavelet ", v));
+    let b = add(a, "run tests/grammar/arithmetic.rs.wvl", "42");
+    let c = add(b, "run tests/grammar/source.rs.wvl", "42");
+    let d = add(c, "project . runner", "42");
+    let e = add(d, "spec test examples/lawspec/model.rs.wvl --seed 42", "");
+    if full
+    {
+        qualify(e)
+    }
+    else
+    {
+        e
+    }
+}
+
+fn qualify(xs: Steps) -> Steps
+{
+    let a = add(xs, "format --check .", "");
+    let b = add(a, "spec suite examples/lawspec/model.rs.wvl --prove", "");
+    let c = add(b, "run examples/languages/logo.rs.wvl", "144");
+    let d = add(c, "project . format", "42");
+    let e = add(d, "project . lisp", "42");
+    let h = add(e, "project . views", "42");
+    let i = add(h, "project . zip", "42");
+    let j = add(i, "project . shapes", "42");
+    let k = add(j, "project . finite", "42");
+    let l = add(k, "project . dom", "");
+    let m = add(l, "project . assets", "");
+    let n = add(m, "project . packed", "");
+    add(n, "project . gl -- --cycle-gl terrain --expect-attr terrain,data-state,restored", "")
+}

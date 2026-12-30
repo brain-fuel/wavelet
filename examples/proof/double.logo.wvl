@@ -1,0 +1,4 @@
+law double_flip :x as Bool
+  (equalp (not (not :x)) :x)
+  by goal
+end

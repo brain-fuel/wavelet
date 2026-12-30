@@ -1,0 +1,5 @@
+main : Bool
+main =
+  let input = "a🐢é" in
+  let actual = text_at input 1 in
+  actual == '🐢' && byte_offset input 2 == 5

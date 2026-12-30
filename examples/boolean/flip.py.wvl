@@ -1,0 +1,5 @@
+def flip(value: Bool) -> Bool:
+    return not value
+
+def main(value: Bool) -> Bool:
+    return flip(flip(value))

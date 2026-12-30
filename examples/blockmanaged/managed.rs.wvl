@@ -1,0 +1,45 @@
+module Managed
+
+export
+    choose,
+    announce,
+    main
+
+fn offset(x: Int, y: Int) -> Int
+{
+    x + y
+}
+
+fn choose(left: Bool, enabled: Bool, x: Int) -> Int
+{
+    offset(
+        40,
+        if left && enabled
+        {
+            x
+        }
+        else
+        {
+            if left
+            {
+                0
+            }
+            else
+            {
+                -x
+            }
+        }
+    )
+}
+
+fn announce(previous: Unit, x: Int) -> Unit needs { Console }
+{
+    print(x)
+}
+
+fn main() -> Int needs { Console }
+{
+    let answer = choose(true, true, 2);
+    let shown = announce(print(40), answer);
+    answer
+}

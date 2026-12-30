@@ -1,0 +1,3 @@
+def keep_value[T](x: T) -> T do
+  x
+end

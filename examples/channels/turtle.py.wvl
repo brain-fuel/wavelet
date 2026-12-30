@@ -1,0 +1,27 @@
+# Apply a pure Wavelet rule at every tick. Pass examples/pi/turn.ml.wvl alongside this file.
+def Turtle(ticks: Receiver) -> Process:
+    t1 = receive(ticks)
+    a = turn(0)
+    e1 = emit(heading, a)
+    t2 = receive(ticks)
+    b = turn(a)
+    e2 = emit(heading, b)
+    t3 = receive(ticks)
+    c = turn(b)
+    e3 = emit(heading, c)
+    t4 = receive(ticks)
+    d = turn(c)
+    e4 = emit(heading, d)
+    closed = ensure(d == 0)
+    return emit(home, d)
+
+def main() -> Process:
+    ticks = mailbox(2)
+    turtle = spawn(Turtle(ticks))
+    a = send(ticks, 1)
+    b = send(ticks, 2)
+    c = send(ticks, 3)
+    d = send(ticks, 4)
+    steps = count(heading, 4)
+    order = before(heading, home)
+    return expect(home, 0)

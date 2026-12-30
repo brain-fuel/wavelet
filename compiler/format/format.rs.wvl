@@ -1,0 +1,415 @@
+module Formatter
+
+import FormatTokens (
+    pieceAt,
+    Token,
+    Tokens,
+    raw,
+    row,
+    col,
+    comment,
+    tokens,
+    cat,
+    join,
+    decimal
+)
+import FormatRust (
+    render,
+    prefix
+)
+import FormatViews (
+    renderViews
+)
+import FormatLisp (
+    layout
+)
+import Octets (
+    at,
+    gap
+)
+import Parser (
+    Report,
+    Errors,
+    Problem,
+    parse_source
+)
+
+export
+    Formatted,
+    format,
+    dialect,
+    wavelet,
+    ignore,
+    usage
+
+struct Formatted
+{
+    text: Text,
+    error: Text
+}
+
+struct Check
+{
+    stack: Text,
+    issue: Text,
+    rich: Bool
+}
+
+fn usage() -> Text
+{
+    "wvl format [--check | --stdout] [FILE | DIRECTORY ...]\n  Format all .wvl sources recursively. The default directory is .\n  --check         List changes and exit 1 without writing.\n  --stdout        Print one formatted source without writing.\n  --staged        Format staged Wavelet files only.\n  --install-hook  Enable staged formatting for this Git project.\n  --remove-hook   Remove this project's Wavelet hook.\n"
+}
+
+fn ends(x: Text, s: Text) -> Bool
+{
+    let n = text_len(x);
+    let k = text_len(s);
+    n >= k && text_slice(x, n - k, n) == s
+}
+
+fn wavelet(path: Text) -> Bool
+{
+    ends(path, ".wvl")
+}
+
+fn ignore(name: Text) -> Bool
+{
+    name == ".git" || name == ".wavelet" || name == ".hg" || name == ".svn"
+        || name == "node_modules" || name == ".venv"
+}
+
+fn dialect(path: Text) -> Text
+{
+    if ends(path, ".lisp.wvl")
+    {
+        "lisp"
+    }
+    else
+    {
+        if ends(path, ".logo.wvl")
+        {
+            "logo"
+        }
+        else
+        {
+            if ends(path, ".py.wvl")
+            {
+                "py"
+            }
+            else
+            {
+                if ends(path, ".ml.wvl")
+                {
+                    "ml"
+                }
+                else
+                {
+                    if ends(path, ".ex.wvl")
+                    {
+                        "ex"
+                    }
+                    else
+                    {
+                        "rs"
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn location(t: Tokens, i: Int, why: Text) -> Text
+{
+    join(decimal(row(t, i)), ":", join(decimal(col(t, i)), ": ", why))
+}
+
+fn expected(k: Text) -> Text
+{
+    if k == "("
+    {
+        ")"
+    }
+    else
+    {
+        if k == "{"
+        {
+            "}"
+        }
+        else
+        {
+            if k == "["
+            {
+                "]"
+            }
+            else
+            {
+                ""
+            }
+        }
+    }
+}
+
+fn visit(t: Tokens, i: Int, c: Check) -> Check
+{
+    let k = raw(t, i);
+    let s = Check_stack(c);
+    let close = expected(k);
+    let n = text_len(s);
+    if Token_invalid(pieceAt(t, i))
+    {
+        with_Check_issue(c, location(t, i, "invalid or unterminated literal"))
+    }
+    else
+    {
+        if close != ""
+        {
+            with_Check_stack(c, cat(s, close))
+        }
+        else
+        {
+            if k == ")" || k == "}" || k == "]"
+            {
+                if n == 0 || text_slice(s, n - 1, n) != k
+                {
+                    with_Check_issue(c, location(t, i, cat("unexpected ", k)))
+                }
+                else
+                {
+                    with_Check_stack(c, text_slice(s, 0, n - 1))
+                }
+            }
+            else
+            {
+                with_Check_rich(
+                    c,
+                    Check_rich(c) || k == "flow" || k == "law" || k == "match" || k == "::"
+                        || k == "foreign" || k == "<" && raw(t, i - 2) == "fn"
+                )
+            }
+        }
+    }
+}
+
+fn check(t: Tokens, i: Int, end: Int, c: Check) -> Check
+{
+    let m = i + (end - i) / 2;
+    if i == end || Check_issue(c) != ""
+    {
+        c
+    }
+    else
+    {
+        if end == i + 1
+        {
+            visit(t, i, c)
+        }
+        else
+        {
+            check(t, m, end, check(t, i, m, c))
+        }
+    }
+}
+
+fn same(a: Tokens, b: Tokens, i: Int, end: Int) -> Bool
+{
+    let m = i + (end - i) / 2;
+    if i >= end
+    {
+        true
+    }
+    else
+    {
+        if end == i + 1
+        {
+            raw(a, i) == raw(b, i) && comment(a, i) == comment(b, i)
+        }
+        else
+        {
+            same(a, b, i, m) && same(a, b, m, end)
+        }
+    }
+}
+
+fn syntax(input: Text) -> Text
+{
+    let r = parse_source(utf8(input));
+    if Errors_len(Report_errors(r)) == 0
+    {
+        ""
+    }
+    else
+    {
+        issue(Errors_get(Report_errors(r), 0))
+    }
+}
+
+fn issue(e: Problem) -> Text
+{
+    let loc = join(decimal(Problem_line(e)), ":", decimal(Problem_column(e)));
+    join(loc, ": expected ", join(Problem_expected(e), ", found ", Problem_found(e)))
+}
+
+fn verify(t: Tokens, d: Text, result: Text, strict: Bool) -> Formatted
+{
+    let b = tokens(result, d);
+    let valid = Tokens_size(t) == Tokens_size(b) && same(t, b, 0, Tokens_size(t));
+    if !valid
+    {
+        Formatted("", "refused a change to source tokens")
+    }
+    else
+    {
+        Formatted(
+            result,
+            if strict
+            {
+                syntax(result)
+            }
+            else
+            {
+                ""
+            }
+        )
+    }
+}
+
+fn header(s: Text) -> Bool
+{
+    s == "module" || s == "import" || s == "export" || s == "grants" || s == "struct" || s == "type"
+        || s == "enum"
+}
+// The module header is shared by the six views. The body switches to the
+// selected language only after the last complete declaration.
+fn body(t: Tokens, i: Int, depth: Int) -> Int
+{
+    let s = raw(t, i);
+    let a = raw(t, i - 1);
+    let start = row(t, i) > row(t, i - 1) && depth == 0 && a != "," && a != "export";
+    let open = expected(s) != "";
+    let delta = if open
+    {
+        1
+    }
+    else
+    {
+        if s == "}" || s == ")" || s == "]"
+        {
+            -1
+        }
+        else
+        {
+            0
+        }
+    };
+    if i == Tokens_size(t) || (start && !header(s) && !comment(t, i) && s != "{")
+    {
+        i
+    }
+    else
+    {
+        body(t, i + 1, depth + delta)
+    }
+}
+
+fn cut(b: Bytes, i: Int, limit: Int, n: Int) -> Int
+{
+    if n <= 1 || i >= limit
+    {
+        i
+    }
+    else
+    {
+        if gap(b, i) > 0
+        {
+            cut(b, i + gap(b, i), limit, n - 1)
+        }
+        else
+        {
+            cut(b, i + 1, limit, n)
+        }
+    }
+}
+
+fn view(input: Text, d: Text) -> Text
+{
+    if d == "lisp"
+    {
+        layout(input)
+    }
+    else
+    {
+        renderViews(input, d)
+    }
+}
+
+fn shared(t: Tokens, d: Text, input: Text, i: Int) -> Text
+{
+    let b = utf8(input);
+    let n = byte_len(b);
+    if i == Tokens_size(t)
+    {
+        render(t)
+    }
+    else
+    {
+        join(prefix(t, i), "\n", view(decode_utf8(byte_slice(b, cut(b, 0, n, row(t, i)), n)), d))
+    }
+}
+
+fn printSource(t: Tokens, d: Text, input: Text) -> Text
+{
+    if d == "rs"
+    {
+        render(t)
+    }
+    else
+    {
+        if header(raw(t, 0))
+        {
+            shared(t, d, input, body(t, 0, 0))
+        }
+        else
+        {
+            view(input, d)
+        }
+    }
+}
+
+fn checked(t: Tokens, d: Text, input: Text, c: Check) -> Formatted
+{
+    let stack = Check_stack(c);
+    let n = text_len(stack);
+    let first = raw(t, 0);
+    let strict = d == "rs" && !Check_rich(c) && (first == "fn" || header(first));
+    if Check_issue(c) != ""
+    {
+        Formatted("", Check_issue(c))
+    }
+    else
+    {
+        if n > 0
+        {
+            Formatted(
+                "",
+                location(t, Tokens_size(t) - 1, cat("missing ", text_slice(stack, n - 1, n)))
+            )
+        }
+        else
+        {
+            if Tokens_size(t) == 0
+            {
+                Formatted("\n", "")
+            }
+            else
+            {
+                verify(t, d, printSource(t, d, input), strict)
+            }
+        }
+    }
+}
+
+fn format(input: Text, d: Text) -> Formatted
+{
+    let t = tokens(input, d);
+    checked(t, d, input, check(t, 0, Tokens_size(t), Check("", "", false)))
+}

@@ -1,0 +1,493 @@
+module LawFinite
+
+export
+    Domain,
+    Verdict,
+    Report,
+    Probe,
+    Observation,
+    Generator,
+    Function,
+    Predicate,
+    Binary,
+    Relation,
+    maximum,
+    passed,
+    bad,
+    run,
+    enumerate,
+    check,
+    equivalent,
+    idempotent,
+    involution,
+    leftInverse,
+    leftInverseWhen,
+    satisfies,
+    commutative,
+    associative,
+    totalOrder
+
+// A complete result always names a bounded, inclusive domain. Only the
+// declared Int32 input range is enumerated. Callbacks must be deterministic
+// and total, or return Unknown via a Probe instead of throwing.
+struct Domain
+{
+    low: Int,
+    high: Int
+}
+
+enum Verdict
+{
+    Exhaustive,
+    Incomplete(reason: Text),
+    Counterexample(x: Int, y: Int, z: Int, expected: Int, actual: Int)
+}
+
+struct Report
+{
+    verdict: Verdict,
+    checked: Int,
+    accepted: Int,
+    unique: Int,
+    required: Int,
+    skipped: Int
+}
+
+enum Observation
+{
+    Observed(expected: Int, actual: Int),
+    Skip,
+    Unknown(reason: Text)
+}
+
+type Generator = fn(Int) -> Int
+
+type Function = fn(Int) -> Int
+
+type Predicate = fn(Int) -> Bool
+
+type Binary = fn(Int, Int) -> Int
+
+type Relation = fn(Int, Int) -> Bool
+
+type Probe = fn(Int) -> Observation
+
+type Keys = Set<Int>
+
+struct State
+{
+    verdict: Verdict,
+    checked: Int,
+    accepted: Int,
+    seen: Keys,
+    skipped: Int
+}
+
+struct Trial
+{
+    domain: Domain,
+    generate: Generator,
+    probe: Probe
+}
+
+fn maximum() -> Int
+{
+    4096
+}
+
+fn passed(r: Report) -> Bool
+{
+    cases(Report_verdict(r), Exhaustive(), true, _, false)
+}
+
+fn bad(reason: Text) -> Report
+{
+    Report(Incomplete(reason), 0, 0, 0, 0, 0)
+}
+
+fn valid(d: Domain) -> Bool
+{
+    Domain_low(d) >= -2147483648 && Domain_high(d) <= 2147483647 && Domain_low(d) <= Domain_high(d)
+}
+
+fn count(d: Domain) -> Int
+{
+    Domain_high(d) - Domain_low(d) + 1
+}
+
+fn min(a: Int, b: Int) -> Int
+{
+    if a < b
+    {
+        a
+    }
+    else
+    {
+        b
+    }
+}
+
+fn at(d: Domain, i: Int) -> Int
+{
+    Domain_low(d) + i
+}
+
+fn active(s: State) -> Bool
+{
+    cases(State_verdict(s), Exhaustive(), true, _, false)
+}
+
+fn finish(s: State, n: Int) -> Report
+{
+    let coverage = Keys_len(State_seen(s));
+    let result = if !active(s)
+    {
+        State_verdict(s)
+    }
+    else
+    {
+        if coverage != n
+        {
+            Incomplete("domain not covered")
+        }
+        else
+        {
+            if State_accepted(s) == 0
+            {
+                Incomplete("no accepted inputs")
+            }
+            else
+            {
+                Exhaustive()
+            }
+        }
+    };
+    Report(result, State_checked(s), State_accepted(s), coverage, n, State_skipped(s))
+}
+
+fn compare(s: State, x: Int, a: Int, b: Int) -> State
+{
+    let more = with_State_accepted(s, State_accepted(s) + 1);
+    if a == b
+    {
+        more
+    }
+    else
+    {
+        with_State_verdict(more, Counterexample(x, 0, 0, a, b))
+    }
+}
+
+fn take(s: State, x: Int, o: Observation) -> State
+{
+    let next = with_State_seen(s, Keys_insert(State_seen(s), x));
+    cases(
+        o,
+        Observed(a, b), compare(next, x, a, b),
+        Skip(), with_State_skipped(next, State_skipped(next) + 1),
+        Unknown(msg), with_State_verdict(s, Incomplete(msg))
+    )
+}
+
+fn step(t: Trial, s: State, i: Int) -> State
+{
+    let generate = Trial_generate(t);
+    let probe = Trial_probe(t);
+    let x = generate(i);
+    let next = with_State_checked(s, State_checked(s) + 1);
+    let d = Trial_domain(t);
+    if x < Domain_low(d) || x > Domain_high(d)
+    {
+        with_State_verdict(next, Incomplete("generator outside domain"))
+    }
+    else
+    {
+        take(next, x, probe(x))
+    }
+}
+// Balanced traversal bounds stack use and keeps the first failing input.
+fn visit(t: Trial, s: State, lo: Int, hi: Int) -> State
+{
+    let mid = (lo + hi) / 2;
+    let left = if lo == mid
+    {
+        s
+    }
+    else
+    {
+        visit(t, s, lo, mid)
+    };
+    if !active(left)
+    {
+        left
+    }
+    else
+    {
+        if lo == mid
+        {
+            step(t, s, lo)
+        }
+        else
+        {
+            visit(t, left, mid, hi)
+        }
+    }
+}
+
+fn run(d: Domain, budget: Int, generate: Generator, probe: Probe) -> Report
+{
+    let start = State(Exhaustive(), 0, 0, Keys_empty(), 0);
+    if !valid(d)
+    {
+        bad("invalid Int32 domain")
+    }
+    else
+    {
+        if budget <= 0
+        {
+            Report(Incomplete("no attempts"), 0, 0, 0, count(d), 0)
+        }
+        else
+        {
+            finish(visit(Trial(d, generate, probe), start, 0, min(maximum(), budget)), count(d))
+        }
+    }
+}
+
+fn enumerate(d: Domain, budget: Int, probe: Probe) -> Report
+{
+    if !valid(d)
+    {
+        bad("invalid Int32 domain")
+    }
+    else
+    {
+        run(d, min(count(d), budget), at(d), probe)
+    }
+}
+
+fn always(x: Int) -> Bool
+{
+    true
+}
+
+fn identity(x: Int) -> Int
+{
+    x
+}
+
+fn compose(f: Function, g: Function, x: Int) -> Int
+{
+    f(g(x))
+}
+
+fn inspect(condition: Predicate, model: Function, actual: Function, x: Int) -> Observation
+{
+    if condition(x)
+    {
+        Observed(model(x), actual(x))
+    }
+    else
+    {
+        Skip()
+    }
+}
+
+fn check(
+    d: Domain,
+    budget: Int,
+    generate: Generator,
+    condition: Predicate,
+    model: Function,
+    actual: Function
+) -> Report
+{
+    run(d, budget, generate, inspect(condition, model, actual))
+}
+
+fn equivalent(d: Domain, budget: Int, model: Function, actual: Function) -> Report
+{
+    enumerate(d, budget, inspect(always, model, actual))
+}
+
+fn idempotent(d: Domain, budget: Int, f: Function) -> Report
+{
+    equivalent(d, budget, f, compose(f, f))
+}
+
+fn involution(d: Domain, budget: Int, f: Function) -> Report
+{
+    equivalent(d, budget, identity, compose(f, f))
+}
+
+fn leftInverse(d: Domain, budget: Int, decode: Function, encode: Function) -> Report
+{
+    equivalent(d, budget, identity, compose(decode, encode))
+}
+
+fn leftInverseWhen(d: Domain, budget: Int, condition: Predicate, decode: Function, encode: Function)
+    -> Report
+{
+    enumerate(d, budget, inspect(condition, identity, compose(decode, encode)))
+}
+
+fn truth(p: Predicate, x: Int) -> Int
+{
+    if p(x)
+    {
+        1
+    }
+    else
+    {
+        0
+    }
+}
+
+fn one(x: Int) -> Int
+{
+    1
+}
+
+fn satisfies(d: Domain, budget: Int, p: Predicate) -> Report
+{
+    equivalent(d, budget, one, truth(p))
+}
+
+// Enumerate pairs and triples lexicographically. Check tuple counts before
+// multiplication. Never report a large Cartesian product as a smaller one.
+fn
+
+law(f: Binary, arity: Int, d: Domain, n: Int, i: Int) -> Observation
+{
+    let z = at(d, i % n);
+    let y = at(d,(i / n) % n);
+    let x = at(d,(i / n / n) % n);
+    if arity == 2
+    {
+        Observed(f(y, z), f(z, y))
+    }
+    else
+    {
+        Observed(f(f(x, y), z), f(x, f(y, z)))
+    }
+}
+
+fn witness(d: Domain, n: Int, arity: Int, i: Int, expected: Int, actual: Int) -> Verdict
+{
+    let a = at(d, i % n);
+    let b = at(d,(i / n) % n);
+    let c = at(d,(i / n / n) % n);
+    if arity == 2
+    {
+        Counterexample(b, a, 0, expected, actual)
+    }
+    else
+    {
+        Counterexample(c, b, a, expected, actual)
+    }
+}
+
+fn tuples(d: Domain, n: Int, arity: Int, r: Report) -> Report
+{
+    with_Report_verdict(
+        r,
+        cases(
+            Report_verdict(r),
+            Counterexample(i, _, _, a, b), witness(d, n, arity, i, a, b),
+            _, Report_verdict(r)
+        )
+    )
+}
+
+fn product(d: Domain, n: Int, arity: Int, budget: Int, test: Probe) -> Report
+{
+    let size = if n > 46340
+    {
+        0
+    }
+    else
+    {
+        if arity == 2
+        {
+            n * n
+        }
+        else
+        {
+            if n > 1290
+            {
+                0
+            }
+            else
+            {
+                n * n * n
+            }
+        }
+    };
+    if size == 0
+    {
+        bad("Cartesian domain exceeds Int32 indexing")
+    }
+    else
+    {
+        tuples(d, n, arity, enumerate(Domain(0, size - 1), budget, test))
+    }
+}
+
+fn commutative(d: Domain, budget: Int, f: Binary) -> Report
+{
+    if valid(d)
+    {
+        product(d, count(d), 2, budget, law(f, 2, d, count(d)))
+    }
+    else
+    {
+        bad("invalid Int32 domain")
+    }
+}
+
+fn associative(d: Domain, budget: Int, f: Binary) -> Report
+{
+    if valid(d)
+    {
+        product(d, count(d), 3, budget, law(f, 3, d, count(d)))
+    }
+    else
+    {
+        bad("invalid Int32 domain")
+    }
+}
+// Domain-specific non-strict order. Check reflexivity, antisymmetry,
+// comparability and transitivity with the same concrete witness format.
+fn ordered(le: Relation, d: Domain, n: Int, i: Int) -> Observation
+{
+    let x = at(d, i / n / n);
+    let y = at(d,(i / n) % n);
+    let z = at(d, i % n);
+    let xy = le(x, y);
+    let yx = le(y, x);
+    let validOrder = le(x, x) && (xy || yx) && (!(xy && yx) || x == y)
+        && (!(xy && le(y, z)) || le(x, z));
+    Observed(
+        1,
+        if validOrder
+        {
+            1
+        }
+        else
+        {
+            0
+        }
+    )
+}
+
+fn totalOrder(d: Domain, budget: Int, le: Relation) -> Report
+{
+    if valid(d)
+    {
+        product(d, count(d), 3, budget, ordered(le, d, count(d)))
+    }
+    else
+    {
+        bad("invalid Int32 domain")
+    }
+}

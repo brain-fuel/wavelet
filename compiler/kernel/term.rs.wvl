@@ -1,0 +1,217 @@
+module KernelTerm
+
+export
+    Term,
+    Terms,
+    tick,
+    arity,
+    valid,
+    binds_at,
+    positive,
+    get_arg,
+    atom,
+    variable,
+    universe,
+    one,
+    two,
+    three,
+    four,
+    six,
+    ap,
+    pi_ty,
+    bad,
+    good,
+    same,
+    nary
+
+// A single de Bruijn namespace. U and var alone carry an integer payload.
+struct Term
+{
+    tag: Text,
+    index: Int,
+    args: Terms
+}
+
+type Terms = Vec<Term>
+
+// This private stack holds a single reduction counter. Once exhausted, a
+// negative balance forces rejection even when comparing two partial results.
+fn tick(meter: Stack) -> Bool needs { State }
+{
+    let left = stack_pop(meter);
+    let held = stack_push(meter, left - 1);
+    left > 0
+}
+
+fn arity(k: Text) -> Int
+{
+    if k == "Bool" || k == "Nat" || k == "zero" || k == "true" || k == "false" || k == "U"
+        || k == "var"
+    {
+        0
+    }
+    else
+    {
+        if k == "nil" || k == "succ" || k == "mu" || k == "unfold"
+        {
+            1
+        }
+        else
+        {
+            if k == "pi" || k == "lam" || k == "app" || k == "Vec" || k == "refl" || k == "sum"
+                || k == "inl" || k == "inr" || k == "fold"
+            {
+                2
+            }
+            else
+            {
+                if k == "Eq" || k == "transport"
+                {
+                    3
+                }
+                else
+                {
+                    if k == "boolElim" || k == "natElim" || k == "case" || k == "cons"
+                    {
+                        4
+                    }
+                    else
+                    {
+                        if k == "vecElim"
+                        {
+                            6
+                        }
+                        else
+                        {
+                            -1
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn valid_args(xs: Terms, i: Int, meter: Stack) -> Bool needs { State }
+{
+    i == Terms_len(xs) || (valid(Terms_get(xs, i), meter) && valid_args(xs, i + 1, meter))
+}
+
+fn valid(t: Term, meter: Stack) -> Bool needs { State }
+{
+    let k = Term_tag(t);
+    let xs = Term_args(t);
+    tick(meter) && arity(k) == Terms_len(xs) && Term_index(t) >= 0
+        && (k == "var" || k == "U" || Term_index(t) == 0) && valid_args(xs, 0, meter)
+}
+
+fn binds_at(k: Text, i: Int) -> Int
+{
+    if ((k == "pi" || k == "lam") && i == 1) || (k == "mu" && i == 0)
+    {
+        1
+    }
+    else
+    {
+        0
+    }
+}
+// Strict positivity is syntactic. Two contravariant crossings still fail.
+fn positive_args(k: Text, xs: Terms, i: Int, level: Int, allowed: Bool, meter: Stack) -> Bool needs { State }
+{
+    let direct = k == "sum" || (k == "pi" && i == 1);
+    i == Terms_len(xs)
+        || (
+        positive(Terms_get(xs, i), level + binds_at(k, i), allowed && direct, meter)
+            && positive_args(k, xs, i + 1, level, allowed, meter)
+    )
+}
+
+fn positive(t: Term, level: Int, allowed: Bool, meter: Stack) -> Bool needs { State }
+{
+    tick(meter) && (Term_tag(t) != "var" || Term_index(t) != level || allowed)
+        && positive_args(Term_tag(t), Term_args(t), 0, level, allowed, meter)
+}
+
+fn get_arg(t: Term, i: Int) -> Term
+{
+    Terms_get(Term_args(t), i)
+}
+
+fn nary(k: Text, xs: Terms) -> Term
+{
+    Term(k, 0, xs)
+}
+
+fn atom(k: Text) -> Term
+{
+    nary(k, Terms_empty())
+}
+
+fn variable(i: Int) -> Term
+{
+    Term("var", i, Terms_empty())
+}
+
+fn universe(i: Int) -> Term
+{
+    Term("U", i, Terms_empty())
+}
+
+fn one(k: Text, a: Term) -> Term
+{
+    nary(k, Terms_push(Terms_empty(), a))
+}
+
+fn two(k: Text, a: Term, b: Term) -> Term
+{
+    nary(k, Terms_push(Term_args(one(k, a)), b))
+}
+
+fn three(k: Text, a: Term, b: Term, c: Term) -> Term
+{
+    nary(k, Terms_push(Term_args(two(k, a, b)), c))
+}
+
+fn four(k: Text, a: Term, b: Term, c: Term, d: Term) -> Term
+{
+    nary(k, Terms_push(Term_args(three(k, a, b, c)), d))
+}
+
+fn six(k: Text, a: Term, b: Term, c: Term, d: Term, e: Term, f: Term) -> Term
+{
+    nary(k, Terms_push(Terms_push(Term_args(four(k, a, b, c, d)), e), f))
+}
+
+fn ap(f: Term, x: Term) -> Term
+{
+    two("app", f, x)
+}
+
+fn pi_ty(a: Term, b: Term) -> Term
+{
+    two("pi", a, b)
+}
+
+fn bad() -> Term
+{
+    atom("")
+}
+
+fn good(t: Term) -> Bool
+{
+    Term_tag(t) != ""
+}
+
+fn same_children(a: Terms, b: Terms, i: Int, meter: Stack) -> Bool needs { State }
+{
+    i == Terms_len(a)
+        || (same(Terms_get(a, i), Terms_get(b, i), meter) && same_children(a, b, i + 1, meter))
+}
+
+fn same(a: Term, b: Term, meter: Stack) -> Bool needs { State }
+{
+    tick(meter) && Term_tag(a) == Term_tag(b) && Term_index(a) == Term_index(b)
+        && Terms_len(Term_args(a)) == Terms_len(Term_args(b))
+        && same_children(Term_args(a), Term_args(b), 0, meter)
+}

@@ -1,0 +1,93 @@
+module VolumeSpecChecks
+
+import VolumeLaws (
+    model
+)
+import LawReader (
+    Spec,
+    validSpec
+)
+import LawSpec (
+    Sort,
+    Formula,
+    Property,
+    Draft,
+    unit,
+    define,
+    law,
+    example,
+    source,
+    check
+)
+import LawFinite (
+    Domain,
+    Report,
+    passed
+)
+import LawConcrete (
+    compareFunction,
+    runLaw,
+    runExamples
+)
+
+export
+    main,
+    agrees
+
+// ref:DEC-wavelet-lawspec
+// An independent implementation for comparison with the specification.
+fn level(x: Int) -> Int
+{
+    if x >= 8
+    {
+        8
+    }
+    else
+    {
+        if x <= 0
+        {
+            0
+        }
+        else
+        {
+            x
+        }
+    }
+}
+
+fn toggleMute(x: Int) -> Int
+{
+    1 - x
+}
+
+fn agrees(s: Spec) -> Bool
+{
+    let d = Domain(-128, 127);
+    let flags = Domain(0, 1);
+    validSpec(s) && passed(runExamples(s, 0, 1)) && passed(runExamples(s, 1, 1))
+        && passed(runLaw(s, 0, d, 256)) && passed(runLaw(s, 1, flags, 2))
+        && passed(compareFunction(s, "clampLevel", d, 256, level))
+        && passed(compareFunction(s, "toggle", flags, 2, toggleMute))
+}
+
+fn rejects() -> Bool
+{
+    let d = define(unit("ok"), "f", Flag(), Flag(), Negate(Input()));
+    let invalid = define(unit("ok"), "f", Flag(), Flag(), Literal(1));
+    let extra = law(d, "twice| end law", Twice(), "f");
+    source(extra) == "" && source(law(invalid, "illTyped", Twice(), "f")) == ""
+        && source(example(d, "orphan", Bit(true), Bit(false))) == ""
+        && source(law(d, "missing", Twice(), "unknown")) == ""
+}
+
+fn main() -> Int
+{
+    if agrees(check(model())) && rejects()
+    {
+        42
+    }
+    else
+    {
+        0
+    }
+}

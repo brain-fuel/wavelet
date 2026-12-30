@@ -1,0 +1,309 @@
+// Typed codecs validate both the semantic and wire representations.
+fn codec(kind: Int, wire: Int, load: Int, save: Int) -> Int
+{
+    let c = write(write(allocate("Codec"), "kind", kind), "wire", wire);
+    write(write(c, "save", save), "load", load)
+}
+
+fn mismatch(path: Int, message: Int) -> Int
+{
+    fail(join_text(join_text(join_text("json ", path), ": "), message))
+}
+
+fn expected(path: Int, name: Int) -> Int
+{
+    mismatch(path, join_text("expected ", name))
+}
+
+fn check(x: Int, t: Int, path: Int) -> Int
+{
+    if typed(x, t)
+    {
+        x
+    }
+    else
+    {
+        expected(path, t)
+    }
+}
+
+fn decode(c: Int, x: Int, path: Int) -> Int
+{
+    let t = field(c, "wire");
+    if instance(x, t)
+    {
+        scoped("load_value", two(c, x), path)
+    }
+    else
+    {
+        expected(path, typename(t))
+    }
+}
+
+fn load_value(pair: Int, path: Int) -> Int
+{
+    apply_two(field(index(pair, 0), "load"), index(pair, 1), path)
+}
+
+fn encode(c: Int, x: Int, path: Int) -> Int
+{
+    let t = field(c, "kind");
+    if instance(x, t)
+    {
+        apply_two(field(c, "save"), x, path)
+    }
+    else
+    {
+        expected(path, typename(t))
+    }
+}
+
+fn encode_bool(x: Int, p: Int) -> Int
+{
+    check(x, "bool", p)
+}
+
+fn decode_bool(x: Int, p: Int) -> Int
+{
+    check(x, "bool", p)
+}
+
+fn encode_number(x: Int, p: Int) -> Int
+{
+    check(x, "Number", p)
+}
+
+fn decode_number(x: Int, p: Int) -> Int
+{
+    check(x, "Number", p)
+}
+
+fn encode_text(x: Int, p: Int) -> Int
+{
+    from_text(check(x, "Text", p))
+}
+
+fn decode_text(x: Int, p: Int) -> Int
+{
+    to_text(check(x, "str", p))
+}
+
+fn in_range(x: Int) -> Bool
+{
+    let limit = shifted(integer(1), 63);
+    less(x, limit) && !less(x, minus(integer(0), limit))
+}
+
+fn encode_int64(x: Int, p: Int) -> Int
+{
+    if in_range(check(x, "int", p))
+    {
+        new_number(render(x), origin())
+    }
+    else
+    {
+        mismatch(p, "Int64 overflow")
+    }
+}
+
+fn decode_int64(x: Int, p: Int) -> Int
+{
+    scoped("wire64", check(x, "Number", p), p)
+}
+
+fn wire64(x: Int, p: Int) -> Int
+{
+    int64(x)
+}
+
+fn decode_integer(x: Int, p: Int) -> Int
+{
+    scoped("wire_integer", check(x, "Number", p), p)
+}
+
+fn wire_integer(x: Int, p: Int) -> Int
+{
+    as_integer(x, integer(10000))
+}
+
+fn decode_decimal(x: Int, p: Int) -> Int
+{
+    scoped("wire_decimal", check(x, "Number", p), p)
+}
+
+fn wire_decimal(x: Int, p: Int) -> Int
+{
+    decimal(x, integer(10000))
+}
+
+fn encode_integer(x: Int, p: Int) -> Int
+{
+    let token = new_number(exact_token(check(x, "Integer", p)), origin());
+    let verified = wire_integer(token, p);
+    token
+}
+
+fn encode_decimal(x: Int, p: Int) -> Int
+{
+    let token = new_number(exact_token(check(x, "Decimal", p)), origin());
+    let verified = wire_decimal(token, p);
+    token
+}
+
+fn origin() -> Int
+{
+    location(integer(0), integer(1), integer(1))
+}
+
+fn location(b: Int, l: Int, c: Int) -> Int
+{
+    let pos = write(write(allocate("Location"), "line", l), "column", c);
+    write(pos, "byte", b)
+}
+
+fn new_number(text: Int, source: Int) -> Int
+{
+    let pos = if default_factory(source)
+    {
+        origin()
+    }
+    else
+    {
+        source
+    };
+    if typed(text, "str") && !is_none(groups(text))
+    {
+        write(write(allocate("Number"), "location", pos), "lexeme", text)
+    }
+    else
+    {
+        error(pos, "Syntax", "invalid number")
+    }
+}
+
+fn overflow(x: Int, detail: Int) -> Int
+{
+    error(field(x, "location"), "Overflow", detail)
+}
+
+fn parts(x: Int, limit: Int) -> Int
+{
+    if is_int(limit) && !less(limit, integer(0)) && !less(integer(1000000), limit)
+    {
+        decompose(x, groups(field(x, "lexeme")))
+    }
+    else
+    {
+        fail("json: invalid digit limit")
+    }
+}
+
+fn decompose(x: Int, g: Int) -> Int
+{
+    let digits = strip_left(join_text(index(g, 1), index(g, 2)), "0");
+    let exp = strip_left(strip_left(index(g, 3), "+-"), "0");
+    if size(digits) == 0
+    {
+        two("0", integer(0))
+    }
+    else
+    {
+        if size(exp) > 10
+        {
+            overflow(x, "exponent out of range")
+        }
+        else
+        {
+            significant(
+                g,
+                digits,
+                if size(exp) == 0
+                {
+                    0
+                }
+                else
+                {
+                    number(parse_digits(exp))
+                }
+            )
+        }
+    }
+}
+
+fn significant(g: Int, digits: Int, e: Int) -> Int
+{
+    let coeff = strip_right(digits, "0");
+    let signed = if size(index(g, 3)) > 0 && equal(index(index(g, 3), 0), "-")
+    {
+        -e
+    }
+    else
+    {
+        e
+    };
+    two(
+        join_text(index(g, 0), coeff),
+        integer(signed - size(index(g, 2)) + size(digits) - size(coeff))
+    )
+}
+
+fn as_integer(x: Int, limit: Int) -> Int
+{
+    let pair = parts(x, limit);
+    let coeff = index(pair, 0);
+    let e = number(index(pair, 1));
+    if e < 0
+    {
+        error(field(x, "location"), "Fractional", "expected an integral value")
+    }
+    else
+    {
+        if size(strip_left(coeff, "-")) + e > number(limit)
+        {
+            overflow(x, "integer digit budget exceeded")
+        }
+        else
+        {
+            exact_integer(times(parse_digits(coeff), power_ten(e)))
+        }
+    }
+}
+
+fn int64(x: Int) -> Int
+{
+    let n = field(as_integer(x, integer(19)), "value");
+    if in_range(n)
+    {
+        n
+    }
+    else
+    {
+        overflow(x, "outside Int64")
+    }
+}
+
+fn decimal(x: Int, limit: Int) -> Int
+{
+    let pair = parts(x, limit);
+    let coeff = index(pair, 0);
+    if size(strip_left(coeff, "-")) > number(limit)
+    {
+        overflow(x, "coefficient digit budget exceeded")
+    }
+    else
+    {
+        checked_decimal(x, exact_decimal(parse_digits(coeff), index(pair, 1)))
+    }
+}
+
+fn checked_decimal(x: Int, v: Int) -> Int
+{
+    if typed(v, "str")
+    {
+        overflow(x, v)
+    }
+    else
+    {
+        v
+    }
+}

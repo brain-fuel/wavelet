@@ -1,0 +1,80 @@
+module Branch
+
+import Arithmetic (
+    add,
+    product
+)
+import LoweringExample (
+    effect
+)
+
+export
+    echo,
+    branch,
+    ordered,
+    ping,
+    pong,
+    choose,
+    decimal_literal,
+    short
+
+fn echo(v: Unit) -> Unit
+{
+    v
+}
+
+fn branch(flag: Bool, x: Int) -> Unit needs { Console }
+{
+    if flag
+    {
+        print(product(x))
+    }
+    else
+    {
+        print(7)
+    }
+}
+
+fn ordered(n: Int) -> Int needs { Console }
+{
+    add(effect(n), effect(n + 2))
+}
+
+fn ping(n: Int) -> Bool
+{
+    n == 0 || pong(n - 1)
+}
+
+fn pong(n: Int) -> Bool
+{
+    n != 0 && ping(n - 1)
+}
+
+fn choose(flag: Bool, a: Int, b: Int) -> Int
+{
+    if flag
+    {
+        a
+    }
+    else
+    {
+        if b == 0
+        {
+            0
+        }
+        else
+        {
+            a / b
+        }
+    }
+}
+
+fn decimal_literal() -> Int
+{
+    0010
+}
+
+fn short(run: Bool, n: Int) -> Bool needs { Console }
+{
+    run && (effect(n) > 0 || effect(n - 1) > 0)
+}

@@ -1,0 +1,9 @@
+fn quarter() -> Int
+{
+    90
+}
+
+fn right(heading: Int) -> Int
+{
+    (heading + quarter()) % 360
+}

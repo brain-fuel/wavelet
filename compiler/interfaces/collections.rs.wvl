@@ -1,0 +1,223 @@
+module InterfaceCollections
+
+import TypeData (
+    Ty,
+    Args,
+    named,
+    transient,
+    linear_ty
+)
+import Syntax (
+    Node
+)
+import ResolveScope (
+    child,
+    shape,
+    input_name
+)
+import InterfaceIndex (
+    Context,
+    Index,
+    Definitions,
+    qualify,
+    join,
+    cat,
+    argument,
+    singleton,
+    pure,
+    define,
+    fail
+)
+
+export
+    collection
+
+fn pair(a: Ty, b: Ty) -> Args
+{
+    Args_push(singleton(a), b)
+}
+
+fn get_bounds() -> Text
+{
+    "if(i<0n||i>=xs.length)throw Error(\"vector index out of range\");"
+}
+
+fn vector(s: Context, p: Text, t: Ty, v: Ty) -> Context
+{
+    let index = pair(t, named("Int"));
+    let a = define(s, cat(p, "empty"), pure(Args_empty(), t), "()=>Object.freeze([])");
+    let b = define(a, cat(p, "len"), pure(singleton(t), named("Int")), "xs=>BigInt(xs.length)");
+    let c = define(b, cat(p, "push"), pure(pair(t, v), t), "(xs,v)=>Object.freeze([...xs,v])");
+    let d = define(
+        c,
+        cat(p, "get"),
+        pure(index, v),
+        join("(xs,i)=>{", get_bounds(), "return xs[i]}")
+    );
+    let body = join(
+        "(xs,i,v)=>{",
+        get_bounds(),
+        "const copy=xs.slice();copy[i]=v;return Object.freeze(copy)}"
+    );
+    define(d, cat(p, "set"), pure(Args_push(index, v), t), body)
+}
+
+fn map_ops(s: Context, p: Text, t: Ty, k: Ty, v: Ty) -> Context
+{
+    let body = "(xs,k)=>{if(!xs.has(k))throw Error(\"missing key\");return xs.get(k)}";
+    let a = define(s, cat(p, "get"), pure(pair(t, k), v), body);
+    define(a, cat(p, "put"), pure(Args_push(pair(t, k), v), t), "(xs,k,v)=>new Map(xs).set(k,v)")
+}
+
+fn associative(s: Context, p: Text, kind: Text, t: Ty, k: Ty, v: Ty) -> Context
+{
+    let a = define(s, cat(p, "empty"), pure(Args_empty(), t), join("()=>new ", kind, "()"));
+    let b = define(a, cat(p, "len"), pure(singleton(t), named("Int")), "xs=>BigInt(xs.size)");
+    let c = define(b, cat(p, "has"), pure(pair(t, k), named("Bool")), "(xs,k)=>xs.has(k)");
+    let body = join("(xs,k)=>{const copy=new ", kind, "(xs);copy.delete(k);return copy}");
+    let d = define(c, cat(p, "remove"), pure(pair(t, k), t), body);
+    if kind == "Map"
+    {
+        map_ops(d, p, t, k, v)
+    }
+    else
+    {
+        define(d, cat(p, "insert"), pure(pair(t, k), t), "(xs,k)=>new Set(xs).add(k)")
+    }
+}
+
+fn guarded(expr: Text) -> Text
+{
+    join("c=>{if(c[1]>=c[0].length)throw Error(\"iterator exhausted\");return ", expr, "}")
+}
+
+fn iterator(s: Context, p: Text, t: Ty, base: Ty, n: Node) -> Context
+{
+    let kind = input_name(n);
+    let map = kind == "Map";
+    let data = if map
+    {
+        "Array.from(xs.entries())"
+    }
+    else
+    {
+        if kind == "Set"
+        {
+            "Array.from(xs)"
+        }
+        else
+        {
+            "xs"
+        }
+    };
+    let a = define(
+        s,
+        cat(p, "begin"),
+        pure(singleton(base), t),
+        join("xs=>Object.freeze([", data, ",0])")
+    );
+    let b = define(a, cat(p, "done"), pure(singleton(t), named("Bool")), "c=>c[1]>=c[0].length");
+    let c = define(
+        b,
+        cat(p, "next"),
+        pure(singleton(t), t),
+        guarded("Object.freeze([c[0],c[1]+1])")
+    );
+    let item = pure(singleton(t), argument(s, n, shape(n) - 1));
+    let d = define(
+        c,
+        cat(p, "item"),
+        item,
+        guarded(
+            if map
+            {
+                "c[0][c[1]][1]"
+            }
+            else
+            {
+                "c[0][c[1]]"
+            }
+        )
+    );
+    if map
+    {
+        define(d, cat(p, "key"), pure(singleton(t), argument(s, n, 1)), guarded("c[0][c[1]][0]"))
+    }
+    else
+    {
+        if kind == "Set" || kind == "Vec"
+        {
+            d
+        }
+        else
+        {
+            fail(s, "invalid iterator base")
+        }
+    }
+}
+
+fn expand(s: Context, n: Node, p: Text, kind: Text, t: Ty, k: Ty, v: Ty) -> Context
+{
+    let key = Ty_name(k);
+    let valid = key == "Bool" || key == "Int" || key == "UInt" || key == "Text" || key == "Char";
+    let defs = Index_declarations(Context_index(s));
+    let base = qualify(Context_owner(s), Node_value(child(n, 1)));
+    if transient(k) || transient(v) || linear_ty(k) || linear_ty(v)
+    {
+        fail(s, "invalid collection element")
+    }
+    else
+    {
+        if kind == "Iter"
+        {
+            if Definitions_has(defs, base) && shape(Definitions_get(defs, base)) >= 2
+            {
+                iterator(s, p, t, k, Definitions_get(defs, base))
+            }
+            else
+            {
+                fail(s, "iterator requires a local collection")
+            }
+        }
+        else
+        {
+            if kind == "Vec"
+            {
+                vector(s, p, t, v)
+            }
+            else
+            {
+                if valid
+                {
+                    associative(s, p, kind, t, k, v)
+                }
+                else
+                {
+                    fail(s, "invalid collection key")
+                }
+            }
+        }
+    }
+}
+
+fn collection(s: Context, n: Node) -> Context
+{
+    let kind = input_name(n);
+    let count = if kind == "Map"
+    {
+        3
+    }
+    else
+    {
+        2
+    };
+    let t = named(qualify(Context_owner(s), Node_value(n)));
+    if shape(n) != count
+    {
+        fail(s, "invalid collection arity")
+    }
+    else
+    {
+        expand(s, n, cat(Node_value(n), "_"), kind, t, argument(s, n, 1), argument(s, n, count - 1))
+    }
+}

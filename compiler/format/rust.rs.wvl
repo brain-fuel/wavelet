@@ -1,0 +1,654 @@
+module FormatRust
+
+import FormatTokens (
+    Tokens,
+    raw,
+    row,
+    comment,
+    pad,
+    cat,
+    join
+)
+
+export
+    render,
+    prefix
+
+// Each group chooses one layout. A short call stays intact. A long call
+// splits at argument boundaries. Pattern and result pairs share a line
+// when they fit. The source's whitespace never decides line length.
+struct Group
+{
+    open: Int,
+    margin: Int,
+    mode: Text,
+    split: Bool
+}
+
+struct Page
+{
+    next: Int,
+    width: Int,
+    body: Text,
+    index: Int
+}
+
+fn meta(s: Text) -> Bool
+{
+    s == "module" || s == "grants" || s == "import" || s == "export"
+}
+
+fn decl(s: Text) -> Bool
+{
+    meta(s) || s == "struct" || s == "enum" || s == "type" || s == "fn" || s == "law" || s == "flow"
+        || s == "foreign"
+}
+
+fn operator(s: Text) -> Bool
+{
+    s == "=" || s == "==" || s == "!=" || s == "<" || s == ">" || s == "<=" || s == ">="
+        || s == "&&" || s == "||" || s == "+" || s == "-" || s == "*" || s == "/" || s == "%"
+        || s == "=>" || s == "|>" || s == "and" || s == "or"
+}
+
+fn opening(s: Text) -> Bool
+{
+    s == "(" || s == "{" || s == "["
+}
+
+fn closing(s: Text) -> Bool
+{
+    s == ")" || s == "}" || s == "]"
+}
+
+fn upper(s: Text) -> Bool
+{
+    text_len(s) > 0 && char_code(text_at(s, 0)) >= 65 && char_code(text_at(s, 0)) <= 90
+}
+
+fn generic(t: Tokens, i: Int) -> Bool
+{
+    let prev = raw(t, i - 1);
+    let next = raw(t, i + 1);
+    (prev == "::" || upper(prev) || raw(t, i - 2) == "fn" || raw(t, i - 2) == "type")
+        && (raw(t, i + 2) == ">" || raw(t, i + 2) == "," || raw(t, i + 2) == "<") && next != ""
+}
+
+fn angle(t: Tokens, i: Int) -> Bool
+{
+    if i < 1 || raw(t, i) == ";" || raw(t, i) == "{" || raw(t, i) == "("
+    {
+        false
+    }
+    else
+    {
+        if raw(t, i) == "<"
+        {
+            generic(t, i)
+        }
+        else
+        {
+            if raw(t, i) == "," || raw(t, i) == ">"
+            {
+                angle(t, i - 1)
+            }
+            else
+            {
+                raw(t, i - 1) == "<" && generic(t, i - 1) || raw(t, i - 1) == "," && angle(t, i - 2)
+            }
+        }
+    }
+}
+
+fn unary(t: Tokens, i: Int) -> Bool
+{
+    let x = raw(t, i - 1);
+    raw(t, i) == "-" && (x == "" || x == "," || x == "!" || x == "if" || opening(x) || operator(x))
+}
+
+fn imported(t: Tokens, i: Int) -> Bool
+{
+    if raw(t, i - 1) == "."
+    {
+        imported(t, i - 2)
+    }
+    else
+    {
+        raw(t, i - 1) == "import"
+    }
+}
+
+fn attach(t: Tokens, i: Int, a: Text, b: Text) -> Bool
+{
+    let call = b == "(" && !operator(a) && a != "if" && a != "else" && a != "match" && a != "not"
+        && a != "return" && !imported(t, i - 1);
+    if b == "<"
+    {
+        generic(t, i)
+    }
+    else
+    {
+        if a == "<"
+        {
+            generic(t, i - 1)
+        }
+        else
+        {
+            if b == ">"
+            {
+                angle(t, i - 1)
+            }
+            else
+            {
+                if a == ">" && b == "("
+                {
+                    angle(t, i - 2)
+                }
+                else
+                {
+                    call || a == "!" || unary(t, i - 1) || a == "." || b == "." || a == "::"
+                        || b == "::" || a == "(" || a == "[" || b == ")" || b == "]" || b == ","
+                        || b == ";" || b == ":"
+                }
+            }
+        }
+    }
+}
+
+fn gap(t: Tokens, i: Int) -> Text
+{
+    if attach(t, i, raw(t, i - 1), raw(t, i))
+    {
+        ""
+    }
+    else
+    {
+        " "
+    }
+}
+
+fn fits(t: Tokens, i: Int, n: Int, depth: Int) -> Bool
+{
+    if n < 0 || i >= Tokens_size(t) || comment(t, i)
+    {
+        false
+    }
+    else
+    {
+        fitToken(t, i, n, depth, raw(t, i))
+    }
+}
+
+fn fitToken(t: Tokens, i: Int, n: Int, depth: Int, s: Text) -> Bool
+{
+    let remaining = n - text_len(s) - text_len(gap(t, i));
+    let delta = if opening(s)
+    {
+        1
+    }
+    else
+    {
+        if closing(s)
+        {
+            -1
+        }
+        else
+        {
+            0
+        }
+    };
+    if s == "{" || remaining < 0
+    {
+        false
+    }
+    else
+    {
+        if depth == 1 && closing(s)
+        {
+            true
+        }
+        else
+        {
+            fits(t, i + 1, remaining, depth + delta)
+        }
+    }
+}
+
+fn blockName(t: Tokens, i: Int) -> Text
+{
+    if i < 0 || raw(t, i) == ";" || raw(t, i) == "}" || raw(t, i) == "{"
+    {
+        ""
+    }
+    else
+    {
+        if decl(raw(t, i)) || raw(t, i) == "match"
+        {
+            raw(t, i)
+        }
+        else
+        {
+            blockName(t, i - 1)
+        }
+    }
+}
+
+fn mode(t: Tokens, i: Int) -> Text
+{
+    let a = raw(t, i - 1);
+    if raw(t, i) == "{"
+    {
+        if a == "needs"
+        {
+            "effects"
+        }
+        else
+        {
+            if a == "requires" || a == "ensures"
+            {
+                "contract"
+            }
+            else
+            {
+                blockName(t, i - 1)
+            }
+        }
+    }
+    else
+    {
+        if a == "cases"
+        {
+            "pairs"
+        }
+        else
+        {
+            if imported(t, i - 1)
+            {
+                "imports"
+            }
+            else
+            {
+                "args"
+            }
+        }
+    }
+}
+
+fn lines(n: Int, indent: Int) -> Text
+{
+    cat(
+        if n == 2
+        {
+            "\n\n"
+        }
+        else
+        {
+            "\n"
+        },
+        pad(indent)
+    )
+}
+
+fn add(p: Page, s: Text, margin: Int, n: Int, word: Text) -> Page
+{
+    let prefix = if n > 0
+    {
+        lines(n, margin)
+    }
+    else
+    {
+        s
+    };
+    let before = if n > 0
+    {
+        margin
+    }
+    else
+    {
+        Page_width(p) + text_len(s)
+    };
+    Page(Page_next(p) + 1, before + text_len(word), join(Page_body(p), prefix, word), Page_index(p))
+}
+
+fn topLines(t: Tokens, i: Int, b: Text) -> Int
+{
+    let before = raw(t, i - 1);
+    if comment(t, i - 1)
+    {
+        1
+    }
+    else
+    {
+        if b == "module" || b == "grants"
+        {
+            1
+        }
+        else
+        {
+            if b == "import" || b == "export"
+            {
+                if before == ")" && b == "import"
+                {
+                    1
+                }
+                else
+                {
+                    2
+                }
+            }
+            else
+            {
+                if b == "type" && blockName(t, i - 1) == "type"
+                {
+                    1
+                }
+                else
+                {
+                    2
+                }
+            }
+        }
+    }
+}
+
+fn shouldBreak(t: Tokens, i: Int, g: Group, p: Page) -> Bool
+{
+    let k = Group_mode(g);
+    let a = raw(t, i - 1);
+    let b = raw(t, i);
+    let space = 100 - Page_width(p);
+    if a != ","
+    {
+        false
+    }
+    else
+    {
+        if k == "top" || k == "imports"
+        {
+            true
+        }
+        else
+        {
+            if !Group_split(g)
+            {
+                false
+            }
+            else
+            {
+                k != "pairs" || Page_index(p) % 2 == 1 || text_len(b) + 2 > space
+            }
+        }
+    }
+}
+
+fn positioning(t: Tokens, g: Group, p: Page, i: Int, a: Text, b: Text) -> Int
+{
+    let root = Group_mode(g) == "top";
+    let first = i == Group_open(g) + 1;
+    let arm = b == "requires" || b == "ensures";
+    if i == 0
+    {
+        0
+    }
+    else
+    {
+        if comment(t, i)
+        {
+            if row(t, i) == row(t, i - 1)
+            {
+                0
+            }
+            else
+            {
+                if row(t, i) > row(t, i - 1) + 1
+                {
+                    2
+                }
+                else
+                {
+                    1
+                }
+            }
+        }
+        else
+        {
+            if root && a == "export"
+            {
+                1
+            }
+            else
+            {
+                if root && decl(b) && a != "=" && a != "once" && a != ","
+                {
+                    topLines(t, i, b)
+                }
+                else
+                {
+                    if comment(t, i - 1)
+                    {
+                        1
+                    }
+                    else
+                    {
+                        if first && Group_split(g)
+                        {
+                            1
+                        }
+                        else
+                        {
+                            if b == "{" && a != "needs" || b == "else" || a == ";" || arm
+                                || Group_mode(g) == "foreign" && b == "fn"
+                            {
+                                1
+                            }
+                            else
+                            {
+                                if shouldBreak(t, i, g, p)
+                                {
+                                    1
+                                }
+                                else
+                                {
+                                    0
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Keep a comparison and its operands together. Use the preceding
+// conjunction when the next predicate will cross the right margin.
+fn conjunction(s: Text) -> Bool
+{
+    s == "&&" || s == "||" || s == "|>"
+}
+
+fn fitsPredicate(t: Tokens, i: Int, remaining: Int, depth: Int) -> Bool
+{
+    let s = raw(t, i);
+    let stop = s == "{" || s == "}" || s == ";" || depth == 0
+        && (conjunction(s) || s == "," || closing(s));
+    let delta = if opening(s)
+    {
+        1
+    }
+    else
+    {
+        if closing(s)
+        {
+            -1
+        }
+        else
+        {
+            0
+        }
+    };
+    remaining >= 0
+        && (
+        i >= Tokens_size(t) || stop || comment(t, i)
+            || fitsPredicate(t, i + 1, remaining - text_len(s) - text_len(gap(t, i)), depth + delta)
+    )
+}
+
+fn write(t: Tokens, g: Group, p: Page, i: Int, b: Text) -> Page
+{
+    let a = raw(t, i - 1);
+    let n = positioning(t, g, p, i, a, b);
+    let extra = if (b == "{" && (a == "requires" || a == "ensures")) || b == "requires"
+        || b == "ensures" || Group_mode(g) == "top" && (a == "," || a == "export")
+    {
+        4
+    }
+    else
+    {
+        0
+    };
+    let prefix = if i == 0
+    {
+        ""
+    }
+    else
+    {
+        if comment(t, i)
+        {
+            "  "
+        }
+        else
+        {
+            gap(t, i)
+        }
+    };
+    let remaining = 100 - Page_width(p) - text_len(prefix) - text_len(b);
+    let overflow = remaining < 0 && (operator(a) || b == "needs" || b == "->");
+    let split = conjunction(b) && !fitsPredicate(t, i + 1, remaining, 0);
+    let wrap = n == 0 && i > 0 && !comment(t, i) && (overflow || split);
+    if wrap
+    {
+        add(p, "", Group_margin(g) + 4, 1, b)
+    }
+    else
+    {
+        add(p, prefix, Group_margin(g) + extra, n, b)
+    }
+}
+
+fn descend(t: Tokens, g: Group, p: Page, i: Int, k: Text) -> Page
+{
+    let braces = raw(t, i) == "{";
+    let split = if braces
+    {
+        k != "effects"
+    }
+    else
+    {
+        k == "imports" || !fits(t, i + 1, 100 - Page_width(p), 1)
+    };
+    let margin = Group_margin(g) + (
+        if k == "contract"
+        {
+            4
+        }
+        else
+        {
+            0
+        }
+    );
+    let indent = margin + (
+        if split
+        {
+            4
+        }
+        else
+        {
+            0
+        }
+    );
+    let group = Group(i, indent, k, split);
+    let body = walk(t, group, with_Page_index(p, 0), Tokens_size(t));
+    let end = Page_next(body);
+    let mark = raw(t, end);
+    let close = split || comment(t, end - 1);
+    add(
+        with_Page_index(body, Page_index(p)),
+        if k == "effects" && end > i + 1
+        {
+            " "
+        }
+        else
+        {
+            ""
+        },
+        margin,
+        if close
+        {
+            1
+        }
+        else
+        {
+            0
+        },
+        mark
+    )
+}
+
+fn step(t: Tokens, g: Group, p: Page, i: Int, b: Text) -> Page
+{
+    let q = write(t, g, p, i, b);
+    if opening(b)
+    {
+        descend(t, g, q, i, mode(t, i))
+    }
+    else
+    {
+        if b == ","
+        {
+            with_Page_index(q, Page_index(p) + 1)
+        }
+        else
+        {
+            q
+        }
+    }
+}
+
+fn walk(t: Tokens, g: Group, p: Page, limit: Int) -> Page
+{
+    let i = Page_next(p);
+    if i >= limit || closing(raw(t, i))
+    {
+        p
+    }
+    else
+    {
+        if limit - i > 24
+        {
+            walk(t, g, walk(t, g, p, i + (limit - i) / 2), limit)
+        }
+        else
+        {
+            walk(t, g, step(t, g, p, i, raw(t, i)), limit)
+        }
+    }
+}
+
+fn render(t: Tokens) -> Text
+{
+    prefix(t, Tokens_size(t))
+}
+
+fn prefix(t: Tokens, end: Int) -> Text
+{
+    let result = walk(t, Group(-1, 0, "top", false), Page(0, 0, "", 0), end);
+    if Tokens_size(t) == 0
+    {
+        ""
+    }
+    else
+    {
+        cat(Page_body(result), "\n")
+    }
+}

@@ -1,0 +1,305 @@
+module KernelErased
+
+import KernelTerm (
+    Term,
+    Terms,
+    tick,
+    get_arg,
+    bad,
+    good,
+    same,
+    nary,
+    one,
+    two,
+    three,
+    atom
+)
+import Kernel (
+    Answer,
+    normalize
+)
+
+export
+    compare
+
+// Finite K3 cross-check. Interpret the erased closure code for indexed append,
+// including its explicit environment projections. No typed length or motive
+// is present in the runtime fold. The ABI accepts only [0,1,0,1] steps.
+fn lookup(env: Terms, size: Int, key: Term, meter: Stack) -> Term needs { State }
+{
+    if size == 0 || !tick(meter)
+    {
+        bad()
+    }
+    else
+    {
+        find(env, size - 1, key, Terms_get(env, size - 1), meter)
+    }
+}
+
+fn find(env: Terms, i: Int, key: Term, binding: Term, meter: Stack) -> Term needs { State }
+{
+    if Term_index(get_arg(binding, 0)) == Term_index(key)
+    {
+        get_arg(binding, 1)
+    }
+    else
+    {
+        lookup(env, i, key, meter)
+    }
+}
+
+fn capture(keys: Terms, i: Int, env: Terms, out: Terms, meter: Stack) -> Term needs { State }
+{
+    if i == Terms_len(keys)
+    {
+        nary("env", out)
+    }
+    else
+    {
+        bind_capture(keys, i, env, out, Terms_get(keys, i), meter)
+    }
+}
+
+fn bind_capture(keys: Terms, i: Int, env: Terms, out: Terms, key: Term, meter: Stack) -> Term needs { State }
+{
+    let value = lookup(env, Terms_len(env), key, meter);
+    let binding = two("binding", key, value);
+    if good(value)
+    {
+        capture(keys, i + 1, env, Terms_push(out, binding), meter)
+    }
+    else
+    {
+        bad()
+    }
+}
+
+fn close(t: Term, env: Terms, meter: Stack) -> Term needs { State }
+{
+    let saved = capture(Term_args(get_arg(t, 1)), 0, env, Terms_empty(), meter);
+    if good(saved)
+    {
+        three("closure", get_arg(t, 0), saved, get_arg(t, 2))
+    }
+    else
+    {
+        bad()
+    }
+}
+
+fn apply_closure(f: Term, x: Term, meter: Stack) -> Term needs { State }
+{
+    if Term_tag(f) == "closure" && good(x)
+    {
+        evaluate(
+            get_arg(f, 2),
+            Terms_push(Term_args(get_arg(f, 1)), two("binding", get_arg(f, 0), x)),
+            meter
+        )
+    }
+    else
+    {
+        bad()
+    }
+}
+
+fn fold(xs: Term, base: Term, step: Term, meter: Stack) -> Term needs { State }
+{
+    if !tick(meter) || !good(base) || Term_tag(step) != "closure"
+    {
+        bad()
+    }
+    else
+    {
+        if Term_tag(xs) == "nil"
+        {
+            base
+        }
+        else
+        {
+            if Term_tag(xs) == "cons"
+            {
+                apply_closure(
+                    apply_closure(step, get_arg(xs, 0), meter),
+                    fold(get_arg(xs, 1), base, step, meter),
+                    meter
+                )
+            }
+            else
+            {
+                bad()
+            }
+        }
+    }
+}
+
+fn cons(x: Term, xs: Term) -> Term
+{
+    if good(x) && good(xs)
+    {
+        two("cons", x, xs)
+    }
+    else
+    {
+        bad()
+    }
+}
+
+fn successor(x: Term) -> Term
+{
+    if good(x)
+    {
+        one("succ", x)
+    }
+    else
+    {
+        bad()
+    }
+}
+
+fn evaluate(t: Term, env: Terms, meter: Stack) -> Term needs { State }
+{
+    let k = Term_tag(t);
+    if !tick(meter)
+    {
+        bad()
+    }
+    else
+    {
+        if k == "true" || k == "false" || k == "zero" || k == "nil"
+        {
+            t
+        }
+        else
+        {
+            if k == "var"
+            {
+                lookup(env, Terms_len(env), t, meter)
+            }
+            else
+            {
+                if k == "fn"
+                {
+                    close(t, env, meter)
+                }
+                else
+                {
+                    if k == "succ"
+                    {
+                        successor(evaluate(get_arg(t, 0), env, meter))
+                    }
+                    else
+                    {
+                        if k == "cons"
+                        {
+                            cons(
+                                evaluate(get_arg(t, 0), env, meter),
+                                evaluate(get_arg(t, 1), env, meter)
+                            )
+                        }
+                        else
+                        {
+                            if k == "call"
+                            {
+                                apply_closure(
+                                    evaluate(get_arg(t, 0), env, meter),
+                                    evaluate(get_arg(t, 1), env, meter),
+                                    meter
+                                )
+                            }
+                            else
+                            {
+                                if k == "vector"
+                                {
+                                    fold(
+                                        evaluate(get_arg(t, 2), env, meter),
+                                        evaluate(get_arg(t, 0), env, meter),
+                                        evaluate(get_arg(t, 1), env, meter),
+                                        meter
+                                    )
+                                }
+                                else
+                                {
+                                    bad()
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn observe(t: Term, meter: Stack) -> Term needs { State }
+{
+    let k = Term_tag(t);
+    if !tick(meter)
+    {
+        bad()
+    }
+    else
+    {
+        if k == "nil"
+        {
+            atom("nil")
+        }
+        else
+        {
+            if k == "cons"
+            {
+                cons(observe(get_arg(t, 2), meter), observe(get_arg(t, 3), meter))
+            }
+            else
+            {
+                if k == "succ"
+                {
+                    successor(observe(get_arg(t, 0), meter))
+                }
+                else
+                {
+                    if k == "true" || k == "false" || k == "zero"
+                    {
+                        t
+                    }
+                    else
+                    {
+                        bad()
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn compare(t: Term, code: Term, fuel: Int) -> Answer needs { State }
+{
+    let typed = normalize(t, fuel);
+    let meter = stack_push(stack_new(), fuel);
+    let runtime = evaluate(code, Terms_empty(), meter);
+    let matched = good(runtime) && same(runtime, observe(Answer_value(typed), meter), meter);
+    let balance = stack_pop(meter);
+    if Answer_error(typed) != ""
+    {
+        typed
+    }
+    else
+    {
+        if balance < 0
+        {
+            Answer(bad(), "checking budget exhausted")
+        }
+        else
+        {
+            if matched
+            {
+                typed
+            }
+            else
+            {
+                Answer(bad(), "erasure mismatch")
+            }
+        }
+    }
+}

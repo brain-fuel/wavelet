@@ -1,0 +1,427 @@
+module LawProperty
+
+export
+    Test,
+    Plan,
+    Failure,
+    Outcome,
+    Result,
+    run,
+    check,
+    defaults,
+    replay,
+    sampled,
+    diagnostic,
+    advance,
+    draw
+
+// ref:DEC-wavelet-lawspec
+// A Test is a deterministic, total Wavelet predicate. A sampled result
+// records only the requested trials, never universal validity. Trials are
+// numbered from 1. Each plan checks eight directed boundary cases,
+// then count generated values. Shrink probes are counted separately.
+type Test = fn(Int) -> Bool
+
+struct Plan
+{
+    seed: Int,
+    count: Int,
+    low: Int,
+    high: Int
+}
+
+struct Failure
+{
+    trial: Int,
+    original: Int,
+    reduced: Int,
+    probes: Int
+}
+
+enum Outcome
+{
+    Sampled,
+    Falsified(detail: Failure),
+    InvalidPlan(reason: Text)
+}
+
+struct Result
+{
+    name: Text,
+    plan: Plan,
+    checked: Int,
+    outcome: Outcome
+}
+
+struct Cursor
+{
+    seed: Int,
+    checked: Int,
+    outcome: Outcome
+}
+
+struct Campaign
+{
+    plan: Plan,
+    test: Test
+}
+
+fn validate(p: Plan) -> Text
+{
+    if Plan_seed(p) < 1 || Plan_seed(p) > 2147483646
+    {
+        "seed must be 1..2147483646"
+    }
+    else
+    {
+        if Plan_count(p) < 1 || Plan_count(p) > 512
+        {
+            "count must be 1..512"
+        }
+        else
+        {
+            if Plan_low(p) < -2147483648 || Plan_high(p) > 2147483647 || Plan_low(p) > Plan_high(p)
+            {
+                "expected a nonempty inclusive Int32 range"
+            }
+            else
+            {
+                ""
+            }
+        }
+    }
+}
+
+fn anchor(p: Plan) -> Int
+{
+    if Plan_low(p) > 0
+    {
+        Plan_low(p)
+    }
+    else
+    {
+        if Plan_high(p) < 0
+        {
+            Plan_high(p)
+        }
+        else
+        {
+            0
+        }
+    }
+}
+
+fn magnitude(x: Int) -> Int
+{
+    if x < 0
+    {
+        -x
+    }
+    else
+    {
+        x
+    }
+}
+
+// Keep one passing and one failing endpoint. The final rejected input is
+// adjacent to a passing input toward the anchor, even for a non-monotone
+// predicate. It need not be the globally smallest counterexample.
+fn narrow(test: Test, good: Int, bad: Int, failure: Failure) -> Failure
+{
+    let mid = good + (bad - good) / 2;
+    let next = with_Failure_probes(failure, Failure_probes(failure) + 1);
+    if magnitude(good - bad) <= 1
+    {
+        with_Failure_reduced(failure, bad)
+    }
+    else
+    {
+        if test(mid)
+        {
+            narrow(test, mid, bad, next)
+        }
+        else
+        {
+            narrow(test, good, mid, next)
+        }
+    }
+}
+
+fn reduce(test: Test, trial: Int, x: Int, start: Int) -> Failure
+{
+    let first = Failure(trial, x, x, 1);
+    if x == start
+    {
+        Failure(trial, x, x, 0)
+    }
+    else
+    {
+        if test(start)
+        {
+            narrow(test, start, x, first)
+        }
+        else
+        {
+            with_Failure_reduced(first, start)
+        }
+    }
+}
+
+fn active(o: Outcome) -> Bool
+{
+    cases(o, Sampled(), true, _, false)
+}
+
+fn sampled(r: Result) -> Bool
+{
+    active(Result_outcome(r))
+}
+
+// Reproduce LawPortable's signed sequence on the default Int32 range.
+// Restricted plans fold generated values into the requested interval and
+// clamp boundary probes. Repeated draws are intentional, including on
+// singleton ranges. No uniformity or coverage guarantee is implied.
+fn defaults(seed: Int, count: Int) -> Plan
+{
+    Plan(seed, count, -2147483648, 2147483647)
+}
+
+fn advance(seed: Int) -> Int
+{
+    (seed * 48271) % 2147483647
+}
+
+fn clamp(p: Plan, x: Int) -> Int
+{
+    if x < Plan_low(p)
+    {
+        Plan_low(p)
+    }
+    else
+    {
+        if x > Plan_high(p)
+        {
+            Plan_high(p)
+        }
+        else
+        {
+            x
+        }
+    }
+}
+
+fn boundary(p: Plan, i: Int) -> Int
+{
+    if i == 1
+    {
+        Plan_low(p)
+    }
+    else
+    {
+        if i == 2
+        {
+            Plan_high(p)
+        }
+        else
+        {
+            if i <= 5
+            {
+                i - 4
+            }
+            else
+            {
+                if i == 6
+                {
+                    Plan_low(p) + 1
+                }
+                else
+                {
+                    if i == 7
+                    {
+                        Plan_high(p) - 1
+                    }
+                    else
+                    {
+                        2
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn draw(p: Plan, i: Int, seed: Int) -> Int
+{
+    let raw = if advance(seed) % 2 == 0
+    {
+        seed
+    }
+    else
+    {
+        -seed
+    };
+    let span = Plan_high(p) - Plan_low(p) + 1;
+    if i <= 8
+    {
+        clamp(p, boundary(p, i))
+    }
+    else
+    {
+        Plan_low(p) + ((raw - Plan_low(p)) % span + span) % span
+    }
+}
+
+fn step(c: Campaign, state: Cursor) -> Cursor
+{
+    let test = Campaign_test(c);
+    let p = Campaign_plan(c);
+    let i = Cursor_checked(state) + 1;
+    let seed = Cursor_seed(state);
+    let x = draw(p, i, seed);
+    let next = if i <= 8
+    {
+        seed
+    }
+    else
+    {
+        advance(advance(seed))
+    };
+    let outcome = if test(x)
+    {
+        Sampled()
+    }
+    else
+    {
+        Falsified(reduce(test, i, x, anchor(p)))
+    };
+    Cursor(next, i, outcome)
+}
+// Balanced evaluation avoids one stack frame per sample.
+fn visit(c: Campaign, s: Cursor, count: Int) -> Cursor
+{
+    let left = if count <= 1
+    {
+        s
+    }
+    else
+    {
+        visit(c, s, count / 2)
+    };
+    if !active(Cursor_outcome(left))
+    {
+        left
+    }
+    else
+    {
+        if count == 1
+        {
+            step(c, s)
+        }
+        else
+        {
+            visit(c, left, count - count / 2)
+        }
+    }
+}
+
+fn execute(name: Text, p: Plan, test: Test) -> Result
+{
+    let state = visit(Campaign(p, test), Cursor(Plan_seed(p), 0, Sampled()), 8 + Plan_count(p));
+    Result(name, p, Cursor_checked(state), Cursor_outcome(state))
+}
+
+fn run(name: Text, p: Plan, test: Test) -> Result
+{
+    let problem = validate(p);
+    if problem != ""
+    {
+        Result(name, p, 0, InvalidPlan(problem))
+    }
+    else
+    {
+        execute(name, p, test)
+    }
+}
+
+fn check(name: Text, seed: Int, count: Int, test: Test) -> Result
+{
+    run(name, defaults(seed, count), test)
+}
+
+// Replay reruns generation from the beginning, validating the failure
+// index, original value and shrink result against the current predicate.
+fn same(a: Failure, b: Failure) -> Bool
+{
+    Failure_trial(a) == Failure_trial(b) && Failure_original(a) == Failure_original(b)
+        && Failure_reduced(a) == Failure_reduced(b) && Failure_probes(a) == Failure_probes(b)
+}
+
+fn confirm(r: Result, f: Failure, test: Test) -> Bool
+{
+    let actual = run(Result_name(r), Result_plan(r), test);
+    Result_checked(r) == Result_checked(actual)
+        && cases(Result_outcome(actual), Falsified(found), same(f, found), _, false)
+}
+
+fn replay(r: Result, test: Test) -> Bool
+{
+    cases(Result_outcome(r), Falsified(f), confirm(r, f, test), _, false)
+}
+
+fn cat(a: Text, b: Text) -> Text
+{
+    text_concat(a, b)
+}
+
+fn decimal(n: Int) -> Text
+{
+    let digit = char_text(char_of(48 + magnitude(n % 10)));
+    if n / 10 == 0
+    {
+        digit
+    }
+    else
+    {
+        cat(decimal(n / 10), digit)
+    }
+}
+
+fn number(n: Int) -> Text
+{
+    if n < 0
+    {
+        cat("-", decimal(n))
+    }
+    else
+    {
+        decimal(n)
+    }
+}
+
+fn field(k: Text, n: Int) -> Text
+{
+    cat(k, number(n))
+}
+
+fn parameters(p: Plan) -> Text
+{
+    let seed = cat(field(" seed=", Plan_seed(p)), field(" count=", Plan_count(p)));
+    cat(seed, cat(field(" range=", Plan_low(p)), field("..", Plan_high(p))))
+}
+
+fn detail(f: Failure) -> Text
+{
+    let a = cat(field("failed trial=", Failure_trial(f)), field(" original=", Failure_original(f)));
+    cat(a, cat(field(" reduced=", Failure_reduced(f)), field(" probes=", Failure_probes(f))))
+}
+
+fn diagnostic(r: Result) -> Text
+{
+    let outcome = cases(
+        Result_outcome(r),
+        Sampled(), field("sampled trials=", Result_checked(r)),
+        Falsified(f), detail(f),
+        InvalidPlan(reason), cat("invalid plan, ", reason)
+    );
+    cat(Result_name(r), cat(" — ", cat(outcome, parameters(Result_plan(r)))))
+}

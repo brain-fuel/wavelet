@@ -1,0 +1,17 @@
+module CheckVolume
+grants
+
+import VolumeLaws (
+    main
+)
+import LawSolver (
+    verifyText
+)
+
+export
+    prove
+
+fn prove() -> Text needs { Process }
+{
+    verifyText(main())
+}

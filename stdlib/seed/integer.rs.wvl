@@ -1,0 +1,30 @@
+module seed.integer
+
+import seed.bool (
+    both
+)
+import seed.ordering (
+    at_most
+)
+
+export
+    between,
+    midpoint
+
+fn between(n: Int, lo: Int, hi: Int) -> Bool
+{
+    both(at_most(lo, n), at_most(n, hi))
+}
+
+fn midpoint(lo: Int, hi: Int) -> Int
+    requires
+    {
+        lo >= 0 && hi >= lo
+    }
+    ensures
+    {
+        lo <= result && result <= hi
+    }
+{
+    lo + (hi - lo) / 2
+}

@@ -1,0 +1,560 @@
+module Logo
+
+import Stream (
+    Pos,
+    Read,
+    here,
+    peek,
+    next,
+    expect,
+    name,
+    stuck,
+    kind,
+    arity,
+    node,
+    rest,
+    tree,
+    leaf,
+    rich,
+    range
+)
+import Syntax (
+    Node,
+    Children,
+    attach,
+    one,
+    two,
+    empty
+)
+import Prefix (
+    boolean_or_number,
+    binary_name,
+    error_node,
+    field_node,
+    option_match
+)
+
+export
+    logo_decl,
+    logo_expr,
+    signature
+
+fn word_operator(word: Text) -> Text
+{
+    if word == "sum"
+    {
+        "+"
+    }
+    else
+    {
+        if word == "difference"
+        {
+            "-"
+        }
+        else
+        {
+            if word == "product"
+            {
+                "*"
+            }
+            else
+            {
+                if word == "quotient"
+                {
+                    "/"
+                }
+                else
+                {
+                    if word == "remainder"
+                    {
+                        "%"
+                    }
+                    else
+                    {
+                        if word == "lessp"
+                        {
+                            "<"
+                        }
+                        else
+                        {
+                            if word == "greaterp"
+                            {
+                                ">"
+                            }
+                            else
+                            {
+                                if word == "equalp"
+                                {
+                                    "=="
+                                }
+                                else
+                                {
+                                    if word == "minus"
+                                    {
+                                        "neg"
+                                    }
+                                    else
+                                    {
+                                        if word == "and" || word == "or" || word == "not"
+                                        {
+                                            word
+                                        }
+                                        else
+                                        {
+                                            ""
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn power(op: Text) -> Int
+{
+    if op == "|>"
+    {
+        1
+    }
+    else
+    {
+        if op == "or" || op == "||"
+        {
+            2
+        }
+        else
+        {
+            if op == "and" || op == "&&"
+            {
+                3
+            }
+            else
+            {
+                if op == "==" || op == "!="
+                {
+                    4
+                }
+                else
+                {
+                    if op == "<" || op == ">" || op == "<=" || op == ">="
+                    {
+                        5
+                    }
+                    else
+                    {
+                        if op == "+" || op == "-"
+                        {
+                            6
+                        }
+                        else
+                        {
+                            if op == "*" || op == "/" || op == "%"
+                            {
+                                7
+                            }
+                            else
+                            {
+                                -1
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Consume exactly the number of *atoms* declared in the procedure signature.
+// This leaves looser infix operators for the enclosing precedence parser.
+fn arguments(c: Pos, out: Node, count: Int) -> Read
+{
+    if count == 0 || stuck(c)
+    {
+        Read(c, out)
+    }
+    else
+    {
+        argument(c, out, count)
+    }
+}
+
+fn ifelse_form(c: Pos) -> Read
+{
+    let cond = logo_expr(next(c));
+    let yes = logo_expr(expect(rest(cond), "["));
+    let no = logo_expr(expect(expect(rest(yes), "]"), "["));
+    let args = Children_push(two(node(cond), node(yes)), node(no));
+    Read(expect(rest(no), "]"), tree(c, "if", "", args))
+}
+
+fn procedure(c: Pos) -> Read
+{
+    let word = here(c);
+    let count = arity(c, word);
+    let op = word_operator(word);
+    if word == "_"
+    {
+        error_node(c, "unresolved expression hole")
+    }
+    else
+    {
+        if count >= 0 && (op != "" || word == "ifelse")
+        {
+            error_node(
+                c,
+                text_concat(
+                    text_concat("'", word),
+                    "' is ambiguous between a function and a Logo operator"
+                )
+            )
+        }
+        else
+        {
+            if word == "ifelse"
+            {
+                ifelse_form(c)
+            }
+            else
+            {
+                if op != ""
+                {
+                    builtin(c, op)
+                }
+                else
+                {
+                    if count < 0
+                    {
+                        error_node(
+                            c,
+                            text_concat(
+                                text_concat("unknown procedure '", word),
+                                "' (variables start with ':')"
+                            )
+                        )
+                    }
+                    else
+                    {
+                        arguments(next(c), leaf(c, "call"), count)
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn group(c: Pos) -> Read
+{
+    let sub = logo_expr(next(c));
+    Read(expect(rest(sub), ")"), node(sub))
+}
+
+fn unary(c: Pos) -> Read
+{
+    let arg = parse_expr(next(c), 8);
+    let op = if peek(c, "-")
+    {
+        "neg"
+    }
+    else
+    {
+        "not"
+    };
+    Read(rest(arg), tree(c, op, "", one(node(arg))))
+}
+
+fn plain_atom(c: Pos) -> Read
+{
+    if stuck(c)
+    {
+        Read(c, leaf(c, "error"))
+    }
+    else
+    {
+        if peek(c, ":")
+        {
+            Read(name(next(c)), tree(c, "var", here(next(c)), empty()))
+        }
+        else
+        {
+            if boolean_or_number(c)
+            {
+                Read(next(c), leaf(c, "literal"))
+            }
+            else
+            {
+                if peek(c, "(")
+                {
+                    group(c)
+                }
+                else
+                {
+                    if peek(c, "-") || peek(c, "!")
+                    {
+                        unary(c)
+                    }
+                    else
+                    {
+                        if kind(c) == 1
+                        {
+                            procedure(c)
+                        }
+                        else
+                        {
+                            Read(name(c), leaf(c, "error"))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// When nested as a single atom, apply and partial keep the keyword's
+// token range. A full expression enclosing them will provide its own extent.
+fn indirect(c: Pos, id: Pos) -> Node
+{
+    node(range(c, Read(next(c), tree(c, "call", here(id), empty()))))
+}
+
+fn partial_form(c: Pos) -> Read
+{
+    let id = next(c);
+    let start = name(id);
+    let count = arity(id, here(id));
+    if stuck(start)
+    {
+        Read(start, leaf(id, "error"))
+    }
+    else
+    {
+        if count < 2
+        {
+            error_node(c, "partial expects a procedure with at least two inputs")
+        }
+        else
+        {
+            arguments(start, indirect(c, id), count - 1)
+        }
+    }
+}
+
+fn apply_form(c: Pos) -> Read
+{
+    let id = expect(next(c), ":");
+    arguments(name(id), indirect(c, id), 1)
+}
+
+fn atom(c: Pos) -> Read
+{
+    if rich(c) && peek(c, "match")
+    {
+        option_match(c, logo_expr)
+    }
+    else
+    {
+        if rich(c) && peek(c, "partial")
+        {
+            partial_form(c)
+        }
+        else
+        {
+            if rich(c) && peek(c, "apply")
+            {
+                apply_form(c)
+            }
+            else
+            {
+                range(c, plain_atom(c))
+            }
+        }
+    }
+}
+
+fn chain(start: Pos, left: Read, minimum: Int) -> Read
+{
+    let op = rest(left);
+    let level = power(here(op));
+    if stuck(op) || level < minimum
+    {
+        left
+    }
+    else
+    {
+        if peek(op, "|>")
+        {
+            error_node(op, "pipelines use the Elixir front end")
+        }
+        else
+        {
+            pair(start, left, minimum, op, level)
+        }
+    }
+}
+
+fn parse_expr(c: Pos, minimum: Int) -> Read
+{
+    range(c, chain(c, atom(c), minimum))
+}
+
+fn logo_expr(c: Pos) -> Read
+{
+    parse_expr(c, 0)
+}
+
+fn parameters(c: Pos, out: Node) -> Read
+{
+    if !peek(c, ":")
+    {
+        Read(c, out)
+    }
+    else
+    {
+        field(c, out)
+    }
+}
+
+fn effects(c: Pos, out: Node) -> Read
+{
+    let after = name(c);
+    let updated = attach(out, leaf(c, "effect"));
+    if peek(after, ",")
+    {
+        effects(next(after), updated)
+    }
+    else
+    {
+        Read(after, updated)
+    }
+}
+
+fn signature(c: Pos) -> Read
+{
+    let id = expect(c, "to");
+    let params = parameters(name(id), tree(c, "fn", here(id), empty()));
+    let ty = expect(rest(params), "->");
+    let sig = attach(node(params), leaf(ty, "result"));
+    let at = name(ty);
+    let head = if peek(at, "needs")
+    {
+        effects(next(at), sig)
+    }
+    else
+    {
+        Read(at, sig)
+    };
+    Read(expect(rest(head), "<newline>"), node(head))
+}
+
+fn contracts(c: Pos, out: Node) -> Read
+{
+    if peek(c, "requires") || peek(c, "ensures")
+    {
+        contract(c, out)
+    }
+    else
+    {
+        Read(c, out)
+    }
+}
+
+fn bindings(c: Pos, out: Node) -> Read
+{
+    if peek(c, "make")
+    {
+        binding(c, out)
+    }
+    else
+    {
+        Read(c, out)
+    }
+}
+
+fn logo_decl(c: Pos) -> Read
+{
+    let header = signature(c);
+    let clauses = contracts(rest(header), node(header));
+    let locals = bindings(rest(clauses), node(clauses));
+    let start = expect(rest(locals), "output");
+    let value = logo_expr(start);
+    let stop = expect(expect(expect(rest(value), "<newline>"), "end"), "<newline>");
+    range(c, Read(stop, attach(node(locals), tree(start, "body", "", one(node(value))))))
+}
+
+fn argument(c: Pos, out: Node, count: Int) -> Read
+{
+    let arg = atom(c);
+    arguments(rest(arg), attach(out, node(arg)), count - 1)
+}
+
+fn builtin(c: Pos, op: Text) -> Read
+{
+    let inputs = if op == "not" || op == "neg"
+    {
+        1
+    }
+    else
+    {
+        2
+    };
+    arguments(next(c), tree(c, op, "", empty()), inputs)
+}
+
+fn pair(start: Pos, left: Read, minimum: Int, op: Pos, level: Int) -> Read
+{
+    let right = parse_expr(next(op), level + 1);
+    let out = tree(op, binary_name(here(op)), "", two(node(left), node(right)));
+    chain(start, range(start, Read(rest(right), out)), minimum)
+}
+
+fn field(c: Pos, out: Node) -> Read
+{
+    let id = next(c);
+    let at = name(id);
+    let typed = peek(at, "as");
+    let ty = if typed
+    {
+        next(at)
+    }
+    else
+    {
+        id
+    };
+    let text = if typed
+    {
+        here(ty)
+    }
+    else
+    {
+        "Int"
+    };
+    parameters(
+        if typed
+        {
+            name(ty)
+        }
+        else
+        {
+            at
+        },
+        attach(out, field_node(id, ty, text))
+    )
+}
+
+fn contract(c: Pos, out: Node) -> Read
+{
+    let goal = logo_expr(next(c));
+    let clause = tree(c, here(c), "", one(node(goal)));
+    contracts(expect(rest(goal), "<newline>"), attach(out, clause))
+}
+
+fn binding(c: Pos, out: Node) -> Read
+{
+    let id = expect(next(c), "\"");
+    let value = logo_expr(name(id));
+    let local = tree(c, "let", here(id), one(node(value)));
+    bindings(expect(rest(value), "<newline>"), attach(out, local))
+}

@@ -1,0 +1,5 @@
+// Deliberately short reads exercise multibyte characters split across chunks.
+fn main() -> Text needs { Input, State }
+{
+    read_source(3)
+}

@@ -1,0 +1,71 @@
+module FormatViewChecks
+
+import FormatViews (
+    layout
+)
+
+export
+    main,
+    py,
+    ex,
+    ml,
+    logo
+
+fn stable(input: Text, dialect: Text, expected: Text) -> Bool
+{
+    let first = layout(input, dialect);
+    first == expected && layout(first, dialect) == first
+}
+
+fn py() -> Bool
+{
+    let raw =
+        "\ndef   add(a:Int,b :Int)->Int:\r\n  # no surprises\r\n  return a+b  # sum\r\n\r\n\r\ndef main()->Text:\n return \"x # y\"  ";
+    let clean =
+        "def add(a: Int, b: Int) -> Int:\n    # no surprises\n    return a + b  # sum\n\ndef main() -> Text:\n    return \"x # y\"\n";
+    let match =
+        "def pick[T](choice: Option[T]) -> T:\n    match choice:\n        case Some(item): return item\n";
+    stable(raw, "py", clean) && stable(match, "py", match)
+}
+
+fn ex() -> Bool
+{
+    let raw = "def  main(x:Int)->Int do\ncase x do\nSome(i)->i|>inc()\nNone-> -1\nend\nend";
+    let clean =
+        "def main(x: Int) -> Int do\n  case x do\n    Some(i) -> i |> inc()\n    None -> -1\n  end\nend\n";
+    let assign = "def main() -> Bool do\n  law = !!x\n  not (law and false)\nend\n";
+    stable(raw, "ex", clean) && stable(assign, "ex", assign)
+}
+
+fn ml() -> Bool
+{
+    let raw = "add:Int->Int\nadd x=\n   let n = inc(x) in\n  n+2 -- note\nmain: Int\nmain=add 3";
+    let clean =
+        "add : Int -> Int\nadd x =\n  let n = inc (x) in\n  n + 2  -- note\n\nmain : Int\nmain = add 3\n";
+    let law = "law double_flip(x: Bool) =\n  ((!(!x)) == x)\n  by goal\nend\n";
+    stable(raw, "ml", clean) && stable(law, "ml", law)
+}
+
+fn logo() -> Bool
+{
+    let raw = "to branch : size\n repeat 2[\nforward (:size*0.7)\nright 90; turn\n]\nend\nbranch 78";
+    let clean =
+        "to branch :size\n  repeat 2 [\n    forward (:size * 0.7)\n    right 90  ; turn\n  ]\nend\n\nbranch 78\n";
+    let select =
+        "to pick[T] :x as Option[T] -> T\n  make \"y sum :x -2\n  output match :x [[Some :item :item] [None :y]]\nend\n";
+    let body =
+        "make \"x ifelse :next % 2 == 0 [:seed] [-:seed]\nifelse repcount % 2 = 0 [\n  color pink\n] [\n  color blue\n]\n";
+    stable(raw, "logo", clean) && stable(select, "logo", select) && stable(body, "logo", body)
+}
+
+fn main() -> Int
+{
+    if py() && ex() && ml() && logo()
+    {
+        42
+    }
+    else
+    {
+        0
+    }
+}

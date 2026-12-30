@@ -1,0 +1,434 @@
+module InterfaceIndex
+
+import TypeData (
+    Ty,
+    Args,
+    Names,
+    World,
+    Globals,
+    NameSet,
+    named,
+    fn_ty,
+    wrap,
+    transient,
+    linear_ty,
+    borrowed,
+    result_type
+)
+import Syntax (
+    Node,
+    Children
+)
+import ResolveImports (
+    Source,
+    Files,
+    unit_name,
+    declarations
+)
+import ResolveScope (
+    child,
+    shape,
+    exportable
+)
+import JSCodegen (
+    Links
+)
+
+export
+    Definitions,
+    Index,
+    Context,
+    index,
+    at,
+    qualify,
+    decimal,
+    join,
+    cat,
+    signature,
+    ty,
+    argument,
+    singleton,
+    pure,
+    define,
+    fail,
+    valid_type
+
+// Resolve type references in the declaring module, even for imported
+// signatures. The index is complete before any function is elaborated.
+type Definitions = Map<Text,
+    Node>
+
+struct Index
+{
+    declarations: Definitions,
+    imports: Links
+}
+
+struct Context
+{
+    index: Index,
+    owner: Text,
+    world: World,
+    globals: Links,
+    js: Text,
+    emit: Bool,
+    error: Text,
+    seen: NameSet
+}
+
+fn cat(a: Text, b: Text) -> Text
+{
+    text_concat(a, b)
+}
+
+fn join(a: Text, b: Text, c: Text) -> Text
+{
+    cat(a, cat(b, c))
+}
+
+fn qualify(module_name: Text, k: Text) -> Text
+{
+    join(module_name, ".", k)
+}
+
+fn decimal(n: Int) -> Text
+{
+    let digit = char_text(char_of(48 + n % 10));
+    if n < 10
+    {
+        digit
+    }
+    else
+    {
+        cat(decimal(n / 10), digit)
+    }
+}
+
+fn at(src: Source, i: Int) -> Node
+{
+    Children_get(Source_tree(src), i)
+}
+
+fn imported(names: Links, owner: Text, n: Node, i: Int) -> Links
+{
+    if i == shape(n)
+    {
+        names
+    }
+    else
+    {
+        imported(
+            Links_put(names, qualify(owner, Node_value(child(n, i))), Node_value(n)),
+            owner,
+            n,
+            i + 1
+        )
+    }
+}
+
+fn add(s: Index, owner: Text, n: Node) -> Index
+{
+    if exportable(n)
+    {
+        with_Index_declarations(
+            s,
+            Definitions_put(Index_declarations(s), qualify(owner, Node_value(n)), n)
+        )
+    }
+    else
+    {
+        if Node_tag(n) == "import"
+        {
+            with_Index_imports(s, imported(Index_imports(s), owner, n, 0))
+        }
+        else
+        {
+            s
+        }
+    }
+}
+
+fn source(s: Index, src: Source, i: Int) -> Index
+{
+    if i == declarations(src)
+    {
+        s
+    }
+    else
+    {
+        source(add(s, unit_name(src), at(src, i)), src, i + 1)
+    }
+}
+
+fn collect(s: Index, files: Files, i: Int) -> Index
+{
+    if i == Files_len(files)
+    {
+        s
+    }
+    else
+    {
+        collect(source(s, Files_get(files, i), 0), files, i + 1)
+    }
+}
+
+fn index(files: Files) -> Index
+{
+    collect(Index(Definitions_empty(), Links_empty()), files, 0)
+}
+
+fn fail(s: Context, msg: Text) -> Context
+{
+    with_Context_error(s, join(Context_owner(s), ": ", msg))
+}
+
+fn builtin(k: Text) -> Ty
+{
+    let grant = k == "Directory" || k == "Reader" || k == "Writer" || k == "Tool"
+        || k == "Arguments" || k == "Child";
+    named(
+        if grant
+        {
+            cat("@grant.", k)
+        }
+        else
+        {
+            k
+        }
+    )
+}
+
+fn ty(s: Context, k: Text) -> Ty
+{
+    let imports = Index_imports(Context_index(s));
+    let local = qualify(Context_owner(s), k);
+    let from = if Links_has(imports, local)
+    {
+        Links_get(imports, local)
+    }
+    else
+    {
+        Context_owner(s)
+    };
+    resolve(with_Context_owner(s, from), k, qualify(from, k))
+}
+
+fn resolve(s: Context, k: Text, path: Text) -> Ty
+{
+    let defs = Index_declarations(Context_index(s));
+    if !Definitions_has(defs, path)
+    {
+        builtin(k)
+    }
+    else
+    {
+        declared(s, path, Definitions_get(defs, path))
+    }
+}
+
+fn declared(s: Context, path: Text, n: Node) -> Ty
+{
+    let seen = Context_seen(s);
+    if Node_tag(n) == "type" && Node_tag(child(n, 0)) != "collection"
+    {
+        if NameSet_has(seen, path)
+        {
+            named("@cycle")
+        }
+        else
+        {
+            alias(with_Context_seen(s, NameSet_insert(seen, path)), n, child(n, 0))
+        }
+    }
+    else
+    {
+        named(path)
+    }
+}
+
+fn alias(s: Context, n: Node, a: Node) -> Ty
+{
+    let tag = Node_tag(a);
+    if tag == "linear" || tag == "borrow"
+    {
+        wrap(tag, ty(s, Node_value(a)))
+    }
+    else
+    {
+        signature(s, n)
+    }
+}
+
+fn argument(s: Context, n: Node, i: Int) -> Ty
+{
+    ty(s, Node_value(child(n, i)))
+}
+
+fn singleton(t: Ty) -> Args
+{
+    Args_push(Args_empty(), t)
+}
+
+fn pure(args: Args, result_ty: Ty) -> Ty
+{
+    fn_ty(args, result_ty, Names_empty(), false)
+}
+
+fn before(a: Text, b: Text, i: Int) -> Bool
+{
+    if i == text_len(a) || i == text_len(b)
+    {
+        i < text_len(b)
+    }
+    else
+    {
+        if text_at(a, i) == text_at(b, i)
+        {
+            before(a, b, i + 1)
+        }
+        else
+        {
+            char_code(text_at(a, i)) < char_code(text_at(b, i))
+        }
+    }
+}
+
+fn insert(xs: Names, v: Text, i: Int) -> Names
+{
+    if i == Names_len(xs)
+    {
+        Names_push(xs, v)
+    }
+    else
+    {
+        if before(v, Names_get(xs, i), 0)
+        {
+            Names_set(insert(xs, Names_get(xs, i), i + 1), i, v)
+        }
+        else
+        {
+            insert(xs, v, i + 1)
+        }
+    }
+}
+
+fn effects(n: Node, i: Int, xs: Names) -> Names
+{
+    if i == shape(n) || Node_tag(child(n, i)) != "effect"
+    {
+        xs
+    }
+    else
+    {
+        effects(n, i + 1, insert(xs, Node_value(child(n, i)), 0))
+    }
+}
+
+fn parameters(s: Context, n: Node, i: Int, args: Args) -> Ty
+{
+    let p = child(n, i);
+    let tag = Node_tag(p);
+    if tag == "result"
+    {
+        fn_ty(
+            args,
+            ty(s, Node_value(p)),
+            effects(n, i + 1, Names_empty()),
+            Node_tag(child(n, 0)) == "once"
+        )
+    }
+    else
+    {
+        if tag == "once"
+        {
+            parameters(s, n, i + 1, args)
+        }
+        else
+        {
+            parameters(
+                s,
+                n,
+                i + 1,
+                Args_push(
+                    args,
+                    if tag == "field"
+                    {
+                        argument(s, p, 0)
+                    }
+                    else
+                    {
+                        ty(s, Node_value(p))
+                    }
+                )
+            )
+        }
+    }
+}
+
+fn signature(s: Context, n: Node) -> Ty
+{
+    parameters(s, n, 0, Args_empty())
+}
+
+fn valid_args(xs: Args, i: Int) -> Bool
+{
+    i == Args_len(xs) || (valid_type(Args_get(xs, i)) && valid_args(xs, i + 1))
+}
+
+fn distinct(xs: Names, i: Int) -> Bool
+{
+    i >= Names_len(xs) || (Names_get(xs, i - 1) != Names_get(xs, i) && distinct(xs, i + 1))
+}
+
+fn valid_type(t: Ty) -> Bool
+{
+    let args = Ty_args(t);
+    if Ty_kind(t) == "name"
+    {
+        Ty_name(t) != "@cycle"
+    }
+    else
+    {
+        if Ty_kind(t) == "fn"
+        {
+            distinct(Ty_needs(t), 1) && valid_args(args, 0) && !borrowed(result_type(t))
+                && valid_type(result_type(t))
+        }
+        else
+        {
+            !linear_ty(Args_get(args, 0)) && !transient(Args_get(args, 0)) && valid_args(args, 0)
+        }
+    }
+}
+
+fn define(s: Context, key: Text, t: Ty, body: Text) -> Context
+{
+    let w = Context_world(s);
+    let link = join("M[\"", qualify(Context_owner(s), key), "\"]");
+    let statement = if Context_emit(s) && body != ""
+    {
+        cat(join(link, "=", body), ";\n")
+    }
+    else
+    {
+        ""
+    };
+    let extended = with_World_globals(w, Globals_put(World_globals(w), key, t));
+    if !valid_type(t)
+    {
+        fail(s, cat("invalid or cyclic signature ", key))
+    }
+    else
+    {
+        Context(
+            Context_index(s),
+            Context_owner(s),
+            extended,
+            Links_put(Context_globals(s), key, link),
+            cat(Context_js(s), statement),
+            Context_emit(s),
+            Context_error(s),
+            Context_seen(s)
+        )
+    }
+}

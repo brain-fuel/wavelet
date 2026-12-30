@@ -1,0 +1,334 @@
+module Lisp
+
+import Stream (
+    Pos,
+    Read,
+    here,
+    peek,
+    next,
+    expect,
+    name,
+    stuck,
+    kind,
+    node,
+    rest,
+    tree,
+    leaf,
+    rich,
+    range
+)
+import Syntax (
+    Node,
+    Children,
+    attach,
+    one,
+    empty
+)
+import Prefix (
+    boolean_or_number,
+    binary_name,
+    error_node,
+    field_node,
+    option_match
+)
+
+export
+    lisp_decl,
+    lisp_expr
+
+fn form(c: Pos, tag: Text) -> Bool
+{
+    peek(c, "(") && peek(next(c), tag)
+}
+
+fn normalized(op: Text) -> Text
+{
+    if op == "="
+    {
+        "=="
+    }
+    else
+    {
+        if op == "!"
+        {
+            "not"
+        }
+        else
+        {
+            binary_name(op)
+        }
+    }
+}
+
+fn count_args(op: Text) -> Int
+{
+    if op == "not"
+    {
+        1
+    }
+    else
+    {
+        if op == "if"
+        {
+            3
+        }
+        else
+        {
+            if op == "+" || op == "-" || op == "*" || op == "/" || op == "%" || op == "<"
+                || op == ">" || op == "<=" || op == ">=" || op == "==" || op == "!=" || op == "and"
+                || op == "or"
+            {
+                2
+            }
+            else
+            {
+                -1
+            }
+        }
+    }
+}
+
+fn operator_error(head: Pos, n: Int) -> Read
+{
+    let length = if n == 3
+    {
+        "3"
+    }
+    else
+    {
+        if n == 2
+        {
+            "2"
+        }
+        else
+        {
+            "1"
+        }
+    };
+    let text = text_concat(text_concat("'", here(head)), "' expects ");
+    error_node(head, text_concat(text, text_concat(length, " arguments")))
+}
+
+fn apply_form(c: Pos, head: Pos, args: Children, after: Pos) -> Read
+{
+    let op = normalized(here(head));
+    let n = count_args(op);
+    if op == "-" && Children_len(args) == 1
+    {
+        Read(after, tree(c, "neg", "", args))
+    }
+    else
+    {
+        if n > 0
+        {
+            if Children_len(args) == n
+            {
+                Read(after, tree(c, op, "", args))
+            }
+            else
+            {
+                operator_error(head, n)
+            }
+        }
+        else
+        {
+            if kind(head) == 1
+            {
+                Read(after, tree(c, "call", here(head), args))
+            }
+            else
+            {
+                error_node(head, text_concat(text_concat("invalid call '", here(head)), "'"))
+            }
+        }
+    }
+}
+
+fn arguments(start: Pos, head: Pos, c: Pos, args: Children) -> Read
+{
+    if stuck(c)
+    {
+        Read(c, leaf(c, "error"))
+    }
+    else
+    {
+        if peek(c, ")")
+        {
+            apply_form(start, head, args, next(c))
+        }
+        else
+        {
+            next_arg(start, head, c, args)
+        }
+    }
+}
+
+fn scalar(c: Pos) -> Read
+{
+    if boolean_or_number(c)
+    {
+        Read(next(c), leaf(c, "literal"))
+    }
+    else
+    {
+        if peek(c, "(")
+        {
+            arguments(c, next(c), next(next(c)), empty())
+        }
+        else
+        {
+            Read(name(c), leaf(c, "var"))
+        }
+    }
+}
+
+fn lisp_expr(c: Pos) -> Read
+{
+    if rich(c) && form(c, "match")
+    {
+        option_match(next(c), lisp_expr)
+    }
+    else
+    {
+        range(c, scalar(c))
+    }
+}
+
+fn parameters(c: Pos, out: Node) -> Read
+{
+    if stuck(c)
+    {
+        Read(c, out)
+    }
+    else
+    {
+        if peek(c, "]")
+        {
+            Read(next(c), out)
+        }
+        else
+        {
+            field(c, out)
+        }
+    }
+}
+
+fn effects(c: Pos, out: Node) -> Read
+{
+    if stuck(c)
+    {
+        Read(c, out)
+    }
+    else
+    {
+        if peek(c, ")")
+        {
+            Read(next(c), out)
+        }
+        else
+        {
+            effects(name(c), attach(out, leaf(c, "effect")))
+        }
+    }
+}
+
+fn contracts(c: Pos, out: Node) -> Read
+{
+    if form(c, "requires") || form(c, "ensures")
+    {
+        contract(c, out)
+    }
+    else
+    {
+        Read(c, out)
+    }
+}
+
+fn bindings(c: Pos, out: Node) -> Read
+{
+    if stuck(c)
+    {
+        Read(c, out)
+    }
+    else
+    {
+        if peek(c, "]")
+        {
+            Read(next(c), out)
+        }
+        else
+        {
+            binding(c, out)
+        }
+    }
+}
+
+fn definition(c: Pos) -> Read
+{
+    let id = expect(expect(c, "("), "defn");
+    let params = parameters(expect(name(id), "["), tree(c, "fn", here(id), empty()));
+    let ty = expect(rest(params), "->");
+    let sig = attach(node(params), leaf(ty, "result"));
+    let at = name(ty);
+    let header = if form(at, "needs")
+    {
+        effects(next(next(at)), sig)
+    }
+    else
+    {
+        Read(at, sig)
+    };
+    let clauses = contracts(rest(header), node(header));
+    let block = rest(clauses);
+    let local = form(block, "let");
+    let decls = if local
+    {
+        bindings(expect(next(next(block)), "["), node(clauses))
+    }
+    else
+    {
+        clauses
+    };
+    let value = lisp_expr(rest(decls));
+    let close = expect(rest(value), ")");
+    let end = if local
+    {
+        expect(close, ")")
+    }
+    else
+    {
+        close
+    };
+    Read(end, attach(node(decls), tree(rest(decls), "body", "", one(node(value)))))
+}
+
+fn lisp_decl(c: Pos) -> Read
+{
+    range(c, definition(c))
+}
+
+fn next_arg(start: Pos, head: Pos, c: Pos, args: Children) -> Read
+{
+    let part = lisp_expr(c);
+    arguments(start, head, rest(part), Children_push(args, node(part)))
+}
+
+fn field(c: Pos, out: Node) -> Read
+{
+    let ty = expect(name(c), ":");
+    parameters(name(ty), attach(out, field_node(c, ty, here(ty))))
+}
+
+fn contract(c: Pos, out: Node) -> Read
+{
+    let op = next(c);
+    let goal = lisp_expr(next(op));
+    let clause = tree(op, here(op), "", one(node(goal)));
+    contracts(expect(rest(goal), ")"), attach(out, clause))
+}
+
+fn binding(c: Pos, out: Node) -> Read
+{
+    let value = lisp_expr(name(c));
+    bindings(rest(value), attach(out, tree(c, "let", here(c), one(node(value)))))
+}

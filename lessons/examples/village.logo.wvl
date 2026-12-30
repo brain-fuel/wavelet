@@ -1,0 +1,20 @@
+to house :size
+  repeat 4 [
+    forward :size
+    right 90
+  ]
+  forward :size
+  right 30
+  repeat 3 [
+    forward :size
+    right 120
+  ]
+  left 30
+  back :size
+end
+
+penup left 90 forward 145 right 90
+repeat 3 [
+  pendown house 75
+  penup right 90 forward 105 left 90
+]

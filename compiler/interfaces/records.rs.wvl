@@ -1,0 +1,159 @@
+module InterfaceRecords
+
+import TypeData (
+    Ty,
+    Args,
+    Names,
+    World,
+    Layouts,
+    NamesByOp,
+    NameSet,
+    named,
+    linear_ty,
+    transient
+)
+import Syntax (
+    Node
+)
+import ResolveScope (
+    child,
+    shape
+)
+import InterfaceIndex (
+    Context,
+    qualify,
+    decimal,
+    join,
+    cat,
+    argument,
+    singleton,
+    pure,
+    define,
+    fail
+)
+
+export
+    record
+
+fn fields(s: Context, n: Node, i: Int, out: Args) -> Args
+{
+    if i == shape(n)
+    {
+        out
+    }
+    else
+    {
+        fields(s, n, i + 1, Args_push(out, argument(s, child(n, i), 0)))
+    }
+}
+
+fn valid(types: Args, i: Int) -> Bool
+{
+    i == Args_len(types)
+        || (!linear_ty(Args_get(types, i)) && !transient(Args_get(types, i)) && valid(types, i + 1))
+}
+
+fn constructor(s: Context, t: Ty, n: Node, ordinal: Int) -> Context
+{
+    let args = fields(s, n, 0, Args_empty());
+    let w = Context_world(s);
+    let key = Node_value(n);
+    let updated = with_World_constructors(w, NameSet_insert(World_constructors(w), key));
+    let body = join("(...xs)=>Object.freeze([", decimal(ordinal), ",...xs])");
+    if valid(args, 0)
+    {
+        define(with_Context_world(s, updated), key, pure(args, t), body)
+    }
+    else
+    {
+        fail(s, "borrowed, mutable or linear field")
+    }
+}
+
+fn field(s: Context, t: Ty, key: Text, index: Text, member: Ty) -> Context
+{
+    let getter = define(s, key, pure(singleton(t), member), join("x=>x[", index, "]"));
+    let body = join("(x,v)=>{const y=x.slice();y[", index, "]=v;return Object.freeze(y)}");
+    define(getter, cat("with_", key), pure(Args_push(singleton(t), member), t), body)
+}
+
+fn accessors(s: Context, t: Ty, n: Node, i: Int) -> Context
+{
+    if i == shape(n)
+    {
+        s
+    }
+    else
+    {
+        accessors(
+            field(
+                s,
+                t,
+                join(Node_value(n), "_", Node_value(child(n, i))),
+                decimal(i + 1),
+                argument(s, child(n, i), 0)
+            ),
+            t,
+            n,
+            i + 1
+        )
+    }
+}
+
+fn variants(s: Context, t: Ty, n: Node, i: Int) -> Context
+{
+    if i == shape(n)
+    {
+        s
+    }
+    else
+    {
+        variants(constructor(s, t, child(n, i), i), t, n, i + 1)
+    }
+}
+
+fn names(n: Node, i: Int, out: Names) -> Names
+{
+    if i == shape(n)
+    {
+        out
+    }
+    else
+    {
+        names(n, i + 1, Names_push(out, Node_value(child(n, i))))
+    }
+}
+
+fn layout(s: Context, name: Text, path: Text, tags: Names) -> Context
+{
+    let w = Context_world(s);
+    let table = NamesByOp_put(World_matchers(w), cat("match_", name), path);
+    with_Context_world(
+        s,
+        with_World_layouts(with_World_matchers(w, table), Layouts_put(World_layouts(w), path, tags))
+    )
+}
+
+fn record(s: Context, n: Node) -> Context
+{
+    let k = Node_value(n);
+    let path = qualify(Context_owner(s), k);
+    let single = Node_tag(n) == "struct";
+    let tags = if single
+    {
+        Names_push(Names_empty(), k)
+    }
+    else
+    {
+        names(n, 0, Names_empty())
+    };
+    let start = layout(s, k, path, tags);
+    if single
+    {
+        accessors(constructor(start, named(path), n, 0), named(path), n, 0)
+    }
+    else
+    {
+        variants(start, named(path), n, 0)
+    }
+}

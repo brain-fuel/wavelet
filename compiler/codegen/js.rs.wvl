@@ -1,0 +1,492 @@
+module JSCodegen
+
+import IRData (
+    Regs,
+    Test,
+    Tests,
+    Op,
+    Ops,
+    Root,
+    Roots,
+    Block
+)
+import TypeData (
+    Names
+)
+
+export
+    Links,
+    emit
+
+// The adapter supplies trusted references for imported declarations and
+// primitive services, and decoded literal values indexed by source position.
+type Links = Map<Text,
+    Text>
+
+struct Context
+{
+    code: Ops,
+    symbols: Links,
+    literals: Links
+}
+
+struct Pattern
+{
+    guard: Text,
+    context: Context
+}
+
+fn cat(a: Text, b: Text) -> Text
+{
+    text_concat(a, b)
+}
+
+fn join(a: Text, b: Text, c: Text) -> Text
+{
+    cat(a, cat(b, c))
+}
+
+fn decimal(x: Int) -> Text
+{
+    let digit = char_text(char_of(48 + x % 10));
+    if x < 10
+    {
+        digit
+    }
+    else
+    {
+        cat(decimal(x / 10), digit)
+    }
+}
+
+fn local(k: Text) -> Text
+{
+    cat("v_", k)
+}
+
+fn bind_local(c: Context, k: Text, expr: Text) -> Context
+{
+    with_Context_symbols(c, Links_put(Context_symbols(c), k, expr))
+}
+
+fn lookup(c: Context, k: Text) -> Text
+{
+    Links_get(Context_symbols(c), k)
+}
+
+fn literal(c: Context, op: Op, k: Text, v: Text) -> Text
+{
+    let site = join(decimal(Op_line(op)), ":", decimal(Op_column(op)));
+    if k == "const.Int"
+    {
+        join("BigInt(\"", v, "\")")
+    }
+    else
+    {
+        if k == "const.Bool"
+        {
+            if v == "true" || v == "True"
+            {
+                "true"
+            }
+            else
+            {
+                "false"
+            }
+        }
+        else
+        {
+            Links_get(Context_literals(c), site)
+        }
+    }
+}
+
+fn child(c: Context, args: Regs, i: Int) -> Text
+{
+    expression(c, Regs_get(args, i))
+}
+
+fn arguments_js(c: Context, args: Regs, i: Int, out: Text) -> Text
+{
+    if i == Regs_len(args)
+    {
+        out
+    }
+    else
+    {
+        arguments_js(
+            c,
+            args,
+            i + 1,
+            join(
+                out,
+                if i == 0
+                {
+                    ""
+                }
+                else
+                {
+                    ","
+                },
+                child(c, args, i)
+            )
+        )
+    }
+}
+
+fn tuple(c: Context, args: Regs) -> Text
+{
+    join("(", arguments_js(c, args, 0, ""), ")")
+}
+
+fn field(value: Text, i: Int) -> Text
+{
+    cat(value, join("[", decimal(i), "]"))
+}
+
+fn checked(p: Pattern, test: Test, value: Text, i: Int) -> Pattern
+{
+    if i == Tests_len(Test_children(test))
+    {
+        p
+    }
+    else
+    {
+        checked(
+            pattern(p, Tests_get(Test_children(test), i), field(value, i + 1)),
+            test,
+            value,
+            i + 1
+        )
+    }
+}
+
+fn pattern(p: Pattern, test: Test, value: Text) -> Pattern
+{
+    let binder = Test_binder(test);
+    let tag = Test_ordinal(test);
+    if tag < 0
+    {
+        if binder == "_"
+        {
+            p
+        }
+        else
+        {
+            with_Pattern_context(p, bind_local(Pattern_context(p), binder, value))
+        }
+    }
+    else
+    {
+        checked(
+            with_Pattern_guard(
+                p,
+                join(Pattern_guard(p), "&&", join(field(value, 0), "===", decimal(tag)))
+            ),
+            test,
+            value,
+            0
+        )
+    }
+}
+
+fn branch(p: Pattern, r: Int) -> Text
+{
+    join("if(", Pattern_guard(p), join(")return (", expression(Pattern_context(p), r), ");"))
+}
+
+fn arms(c: Context, op: Op, temp: Text, i: Int, out: Text) -> Text
+{
+    if i == Tests_len(Op_tests(op))
+    {
+        out
+    }
+    else
+    {
+        arms(
+            c,
+            op,
+            temp,
+            i + 1,
+            cat(
+                out,
+                branch(
+                    pattern(Pattern("true", c), Tests_get(Op_tests(op), i), temp),
+                    Regs_get(Op_inputs(op), i + 1)
+                )
+            )
+        )
+    }
+}
+
+fn select_arm(c: Context, op: Op, r: Int) -> Text
+{
+    let temp = cat("$", decimal(r));
+    let body = arms(c, op, temp, 0, join("(", temp, "=>{"));
+    join(body, "throw Error(\"nonexhaustive switch\")})(", cat(child(c, Op_inputs(op), 0), ")"))
+}
+
+fn comparison(k: Text) -> Text
+{
+    if k == "and"
+    {
+        "&&"
+    }
+    else
+    {
+        if k == "or"
+        {
+            "||"
+        }
+        else
+        {
+            if text_len(k) > 2
+            {
+                if text_at(k, 0) == '='
+                {
+                    "==="
+                }
+                else
+                {
+                    "!=="
+                }
+            }
+            else
+            {
+                k
+            }
+        }
+    }
+}
+
+fn binary(k: Text, a: Text, b: Text) -> Text
+{
+    let math = k == "+" || k == "-" || k == "*" || k == "/" || k == "%";
+    if k == "invoke"
+    {
+        join(a, "(", cat(b, ")"))
+    }
+    else
+    {
+        if k == "bind"
+        {
+            join(a, ".bind(null,", cat(b, ")"))
+        }
+        else
+        {
+            if math
+            {
+                join("word(", join(a, k, b), ")")
+            }
+            else
+            {
+                join("(", join(a, comparison(k), b), ")")
+            }
+        }
+    }
+}
+
+fn unary(k: Text, a: Text) -> Text
+{
+    if k == "neg"
+    {
+        join("word(-", a, ")")
+    }
+    else
+    {
+        if k == "not"
+        {
+            join("(!", a, ")")
+        }
+        else
+        {
+            if k == "inc" || k == "dec"
+            {
+                join(
+                    "word(",
+                    a,
+                    if k == "inc"
+                    {
+                        "+1n)"
+                    }
+                    else
+                    {
+                        "-1n)"
+                    }
+                )
+            }
+            else
+            {
+                join(
+                    "(",
+                    a,
+                    if k == "zero"
+                    {
+                        "===0n)"
+                    }
+                    else
+                    {
+                        "!==0n)"
+                    }
+                )
+            }
+        }
+    }
+}
+
+fn operation(c: Context, k: Text, args: Regs) -> Text
+{
+    let a = child(c, args, 0);
+    if k == "if"
+    {
+        join("(", join(a, "?", child(c, args, 1)), join(":", child(c, args, 2), ")"))
+    }
+    else
+    {
+        if Regs_len(args) == 1
+        {
+            unary(k, a)
+        }
+        else
+        {
+            binary(k, a, child(c, args, 1))
+        }
+    }
+}
+
+fn expression(c: Context, r: Int) -> Text
+{
+    let op = Ops_get(Context_code(c), r);
+    let k = Op_code(op);
+    let key = Op_value(op);
+    let args = Op_inputs(op);
+    if k == "var"
+    {
+        lookup(c, key)
+    }
+    else
+    {
+        if k == "switch"
+        {
+            select_arm(c, op, r)
+        }
+        else
+        {
+            if k == "dispatch"
+            {
+                cat("dispatch", tuple(c, args))
+            }
+            else
+            {
+                if k == "call" || k == "call0" || k == "call1" || k == "call2"
+                {
+                    join(
+                        "applyWavelet(",
+                        lookup(c, key),
+                        join(",[", arguments_js(c, args, 0, ""), "])")
+                    )
+                }
+                else
+                {
+                    if Regs_len(args) == 0
+                    {
+                        literal(c, op, k, key)
+                    }
+                    else
+                    {
+                        operation(c, k, args)
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn next_root(c: Context, roots: Roots, i: Int, out: Text, item: Root, value: Text) -> Text
+{
+    let key = Root_action(item);
+    let name = if key == "body"
+    {
+        "result"
+    }
+    else
+    {
+        Root_name(item)
+    };
+    let js = if key == "body"
+    {
+        "$result"
+    }
+    else
+    {
+        local(name)
+    };
+    let decl = join("const ", js, join("=", value, ";\n"));
+    let check = join("if(!(", value, join("))throw Error(\"", key, " failed\");\n"));
+    if key == "body" || key == "let"
+    {
+        statements(bind_local(c, name, js), roots, i + 1, cat(out, decl))
+    }
+    else
+    {
+        statements(c, roots, i + 1, cat(out, check))
+    }
+}
+
+fn statements(c: Context, roots: Roots, i: Int, out: Text) -> Text
+{
+    if i == Roots_len(roots)
+    {
+        cat(out, "return $result;\n};")
+    }
+    else
+    {
+        next_root(
+            c,
+            roots,
+            i,
+            out,
+            Roots_get(roots, i),
+            expression(c, Root_register(Roots_get(roots, i)))
+        )
+    }
+}
+
+fn parameters(c: Context, b: Block, i: Int, out: Text) -> Text
+{
+    if i == Names_len(Block_params(b))
+    {
+        statements(c, Block_roots(b), 0, cat(out, ")=>{\n"))
+    }
+    else
+    {
+        parameter(c, b, i, out, Names_get(Block_params(b), i))
+    }
+}
+
+fn parameter(c: Context, b: Block, i: Int, out: Text, name: Text) -> Text
+{
+    parameters(
+        bind_local(c, name, local(name)),
+        b,
+        i + 1,
+        join(
+            out,
+            if i == 0
+            {
+                ""
+            }
+            else
+            {
+                ","
+            },
+            local(name)
+        )
+    )
+}
+
+fn emit(b: Block, globals: Links, literals: Links) -> Text
+{
+    let c = Context(Block_code(b), globals, literals);
+    parameters(c, b, 0, cat(lookup(c, Block_name(b)), "=("))
+}

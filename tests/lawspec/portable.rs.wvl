@@ -1,0 +1,106 @@
+module LawPortableChecks
+
+import LawReader (
+    Spec,
+    readSpec
+)
+import LawPortable (
+    program
+)
+
+export
+    main,
+    passing,
+    failing,
+    overflow,
+    example,
+    seeded,
+    masked
+
+fn sample() -> Spec
+{
+    readSpec(
+        "unit portable.good\nfunction flip (x :: Bool) -> Bool is not x end function\nfunction clamp (n :: Int32) -> Int32 is if n < 0 then 0 else n end if end function\nfunction encode (b :: Bool) -> Int32 is if flip b then 0 else 1 end if end function\nfunction decode (n :: Int32) -> Bool is n = 1 end function\nlaw \"|flip twice| is definition: apply law \"|involution| flip end definition example \"|turn| : x = true expect flip x = false end example end law\nlaw \"|limits| is definition: apply law \"|idempotent| clamp end definition end law\nlaw \"|recover| is definition: apply law \"|left inverse| decode encode end definition end law\nend unit"
+    )
+}
+
+fn emit(body: Text, extra: Text) -> Text
+{
+    let head =
+        "unit portable.check\nfunction id (x :: Bool) -> Bool is x end function\nfunction f (n :: Int32) -> Int32 is ";
+    let tail =
+        " end function\nlaw \"|first| is definition: apply law \"|idempotent| id end definition end law\nlaw \"|second| is definition: apply law \"|involution| f end definition ";
+    let source = text_concat(
+        text_concat(head, body),
+        text_concat(tail, text_concat(extra, " end law end unit"))
+    );
+    program(readSpec(source), 42, 16)
+}
+
+fn passing() -> Text
+{
+    program(sample(), 2147483646, 512)
+}
+
+fn failing() -> Text
+{
+    emit("if n < 0 then 0 else n end if", "")
+}
+
+fn overflow() -> Text
+{
+    emit("(n + 1) - 1", "")
+}
+
+fn example() -> Text
+{
+    emit("n", "example \"|bad example| : x = 3 expect f x = 2 end example")
+}
+
+fn seeded() -> Text
+{
+    emit("if n = 42 then 0 else n end if", "")
+}
+
+fn masked() -> Text
+{
+    emit("if n = n then n else n * n end if", "")
+}
+
+fn main() -> Int
+{
+    let s = sample();
+    let args = program(s, 0, 1) == "" && program(s, 2147483647, 1) == "" && program(s, 1, 0) == ""
+        && program(s, 1, 513) == "";
+    let valid = passing() != "" && failing() != "" && overflow() != "" && example() != ""
+        && seeded() != "" && masked() != "";
+    if !args
+    {
+        1
+    }
+    else
+    {
+        if program(readSpec("bad"), 42, 1) != ""
+        {
+            2
+        }
+        else
+        {
+            if !valid
+            {
+                3
+            }
+            else
+            {
+                if passing() != program(s, 2147483646, 512)
+                {
+                    4
+                }
+                else
+                {
+                    42
+                }
+            }
+        }
+    }
+}

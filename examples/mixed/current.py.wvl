@@ -1,0 +1,4 @@
+def current() -> Int needs Clock:
+    ensures result >= 0
+    t = now()
+    return t if t >= 0 else 0

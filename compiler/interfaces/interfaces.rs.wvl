@@ -1,0 +1,271 @@
+module Interfaces
+
+import ResolveImports (
+    Files,
+    Source,
+    unit_name,
+    declarations
+)
+import ResolveScope (
+    shape,
+    child,
+    input_name
+)
+import TypeData (
+    World,
+    NameSet
+)
+import Syntax (
+    Node
+)
+import JSCodegen (
+    Links
+)
+import InterfaceIndex (
+    Context,
+    Index,
+    Definitions,
+    index,
+    at,
+    qualify,
+    cat,
+    signature,
+    define,
+    fail,
+    valid_type,
+    ty
+)
+import InterfaceLiterals (
+    Values,
+    collect_values
+)
+import InterfaceRecords (
+    record
+)
+import InterfaceCollections (
+    collection
+)
+
+export
+    Project,
+    Units,
+    Interface,
+    interfaces
+
+struct Interface
+{
+    world: World,
+    globals: Links,
+    literals: Links
+}
+
+type Units = Vec<Interface>
+
+struct Project
+{
+    units: Units,
+    js: Text,
+    error: Text
+}
+
+struct ModuleState
+{
+    context: Context,
+    values: Values
+}
+
+fn declaration(s: Context, n: Node) -> Context
+{
+    let tag = Node_tag(n);
+    if tag == "fn"
+    {
+        define(s, Node_value(n), signature(s, n), "")
+    }
+    else
+    {
+        if tag == "struct" || tag == "enum"
+        {
+            record(s, n)
+        }
+        else
+        {
+            if tag != "type"
+            {
+                s
+            }
+            else
+            {
+                if input_name(n) != "type"
+                {
+                    collection(s, n)
+                }
+                else
+                {
+                    if valid_type(ty(s, Node_value(n)))
+                    {
+                        s
+                    }
+                    else
+                    {
+                        fail(s, "invalid or cyclic type alias")
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn depend(s: Context, key: Text) -> Context
+{
+    let defs = Index_declarations(Context_index(s));
+    if Definitions_has(defs, key)
+    {
+        declaration(s, Definitions_get(defs, key))
+    }
+    else
+    {
+        fail(s, cat("missing export ", key))
+    }
+}
+
+fn imports(s: Context, n: Node, i: Int) -> Context
+{
+    if i == shape(n) || Context_error(s) != ""
+    {
+        s
+    }
+    else
+    {
+        imports(depend(s, qualify(Node_value(n), Node_value(child(n, i)))), n, i + 1)
+    }
+}
+
+fn add(s: Context, n: Node) -> Context
+{
+    let imported = Node_tag(n) == "import";
+    let start = with_Context_emit(with_Context_owner(s, Node_value(n)), false);
+    if imported
+    {
+        restore(s, imports(start, n, 0))
+    }
+    else
+    {
+        declaration(s, n)
+    }
+}
+
+fn restore(s: Context, next: Context) -> Context
+{
+    with_Context_emit(with_Context_owner(next, Context_owner(s)), true)
+}
+
+fn process(state: ModuleState, src: Source, i: Int) -> ModuleState
+{
+    if i == declarations(src) || Context_error(ModuleState_context(state)) != ""
+        || Values_error(ModuleState_values(state)) != ""
+    {
+        state
+    }
+    else
+    {
+        step(state, src, i, at(src, i))
+    }
+}
+
+fn step(state: ModuleState, src: Source, i: Int, n: Node) -> ModuleState
+{
+    let c = add(ModuleState_context(state), n);
+    let values = collect_values(ModuleState_values(state), n);
+    process(ModuleState(c, values), src, i + 1)
+}
+
+fn grants_enabled(src: Source, i: Int) -> Bool
+{
+    i < declarations(src)
+        && (
+        Node_tag(at(src, i)) == "grants"
+            || (Node_tag(at(src, i)) != "fn" && grants_enabled(src, i + 1))
+    )
+}
+
+fn append(p: Project, c: Context, v: Values) -> Project
+{
+    let unit = Interface(Context_world(c), Context_globals(c), Values_literals(v));
+    let error = if Context_error(c) != ""
+    {
+        Context_error(c)
+    }
+    else
+    {
+        Values_error(v)
+    };
+    Project(Units_push(Project_units(p), unit), cat(Project_js(p), Context_js(c)), error)
+}
+
+fn compile_module(p: Project, table: Index, src: Source, base: Interface) -> Project
+{
+    let initial = Context(
+        table,
+        unit_name(src),
+        Interface_world(base),
+        Interface_globals(base),
+        "",
+        true,
+        "",
+        NameSet_empty()
+    );
+    let state = process(ModuleState(initial, Values(Links_empty(), "")), src, 0);
+    append(p, ModuleState_context(state), ModuleState_values(state))
+}
+
+fn modules(
+    p: Project,
+    table: Index,
+    files: Files,
+    primitives: Interface,
+    granted: Interface,
+    i: Int
+) -> Project
+{
+    if i == Files_len(files) || Project_error(p) != ""
+    {
+        p
+    }
+    else
+    {
+        next_file(p, table, files, primitives, granted, i, Files_get(files, i))
+    }
+}
+
+fn next_file(
+    p: Project,
+    table: Index,
+    files: Files,
+    primitives: Interface,
+    granted: Interface,
+    i: Int,
+    src: Source
+) -> Project
+{
+    let base = if grants_enabled(src, 0)
+    {
+        granted
+    }
+    else
+    {
+        primitives
+    };
+    if unit_name(src) == ""
+    {
+        with_Project_error(p, "expected named module")
+    }
+    else
+    {
+        modules(compile_module(p, table, src, base), table, files, primitives, granted, i + 1)
+    }
+}
+
+fn interfaces(files: Files, primitives: Interface, granted: Interface) -> Project
+{
+    modules(Project(Units_empty(), "", ""), index(files), files, primitives, granted, 0)
+}

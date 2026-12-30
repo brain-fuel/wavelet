@@ -1,0 +1,158 @@
+module WasmBytes
+
+export
+    put,
+    duo,
+    trio,
+    uint,
+    sint,
+    sized,
+    spelling,
+    section,
+    load,
+    store_local,
+    constant,
+    trap_if,
+    call_index,
+    arithmetic
+
+fn put(out: Buffer, x: Int) -> Buffer needs { State }
+{
+    buffer_push(out, x)
+}
+
+fn duo(out: Buffer, a: Int, b: Int) -> Buffer needs { State }
+{
+    put(put(out, a), b)
+}
+
+fn trio(out: Buffer, a: Int, b: Int, c: Int) -> Buffer needs { State }
+{
+    put(duo(out, a, b), c)
+}
+
+fn uint(out: Buffer, n: Int) -> Buffer needs { State }
+{
+    if n < 128
+    {
+        put(out, n)
+    }
+    else
+    {
+        uint(put(out, 128 + n % 128), n / 128)
+    }
+}
+// Arithmetic division truncates. Correct a negative remainder to produce a
+// floor quotient, then terminate only when the final sign bit is correct.
+fn sint(out: Buffer, n: Int) -> Buffer needs { State }
+{
+    let r = n % 128;
+    let lower = if r < 0
+    {
+        r + 128
+    }
+    else
+    {
+        r
+    };
+    let next = if r < 0
+    {
+        n / 128 - 1
+    }
+    else
+    {
+        n / 128
+    };
+    if (next == 0 && lower < 64) || (next == -1 && lower >= 64)
+    {
+        put(out, lower)
+    }
+    else
+    {
+        sint(put(out, 128 + lower), next)
+    }
+}
+
+fn sized(out: Buffer, data: Bytes) -> Buffer needs { State }
+{
+    buffer_append(uint(out, byte_len(data)), data)
+}
+
+fn spelling(out: Buffer, value: Text) -> Buffer needs { State }
+{
+    sized(out, utf8(value))
+}
+
+fn section(out: Buffer, tag: Int, data: Buffer) -> Buffer needs { State }
+{
+    sized(put(out, tag), buffer_freeze(data))
+}
+
+fn load(out: Buffer, i: Int) -> Buffer needs { State }
+{
+    uint(put(out, 32), i)
+}
+
+fn store_local(out: Buffer, i: Int) -> Buffer needs { State }
+{
+    uint(put(out, 33), i)
+}
+
+fn constant(out: Buffer, x: Int) -> Buffer needs { State }
+{
+    sint(put(out, 66), x)
+}
+
+fn call_index(out: Buffer, i: Int) -> Buffer needs { State }
+{
+    uint(put(out, 16), i)
+}
+
+fn trap_if(out: Buffer) -> Buffer needs { State }
+{
+    put(trio(out, 4, 64, 0), 11)
+}
+
+// Three private functions implement checked signed arithmetic. Parameters
+// 0 and 1 are evaluated once by the caller. Local 2 is the wrapped result.
+fn checked_add_sub(out: Buffer, subtract: Bool) -> Buffer needs { State }
+{
+    let first = put(load(load(out, 0), 2), 133);
+    let lhs = if subtract
+    {
+        0
+    }
+    else
+    {
+        2
+    };
+    let second = put(load(load(first, lhs), 1), 133);
+    // (a xor result) and (a xor b) is negative on subtraction overflow.
+    // For addition substitute result for a in the second xor.
+    trap_if(put(constant(put(second, 131), 0), 83))
+}
+
+fn checked_product(out: Buffer) -> Buffer needs { State }
+{
+    let guarded = trio(load(out, 0), 80, 4, 64);
+    let nonzero = put(guarded, 5);
+    let quotient = put(load(load(nonzero, 2), 0), 127);
+    // i64.div_s also traps on MIN / -1, the singular overflow case.
+    put(trap_if(put(load(quotient, 1), 82)), 11)
+}
+
+fn arithmetic(out: Buffer, opcode: Int) -> Buffer needs { State }
+{
+    let locals = trio(buffer_new(), 1, 1, 126);
+    let operation = put(load(load(locals, 0), 1), opcode);
+    let saved = store_local(operation, 2);
+    let checked = if opcode == 126
+    {
+        checked_product(saved)
+    }
+    else
+    {
+        checked_add_sub(saved, opcode == 125)
+    };
+    sized(out, buffer_freeze(put(load(checked, 2), 11)))
+}

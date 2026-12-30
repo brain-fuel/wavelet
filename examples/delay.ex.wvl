@@ -1,0 +1,15 @@
+def delay(now_s: Int, due: Int) -> Int do
+  requires now_s >= 0
+  requires due >= 0
+  ensures result >= 0
+  ensures result <= due
+  remaining = due - now_s
+  if remaining > 0 do remaining else 0 end
+end
+
+def main(due: Int) -> Unit needs Clock, Console do
+  requires due >= 0
+  t = now()
+  safe = if t >= 0 do t else 0 end
+  safe |> delay(due) |> print()
+end

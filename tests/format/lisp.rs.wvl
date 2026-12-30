@@ -1,0 +1,65 @@
+module FormatLispChecks
+
+import FormatLisp (
+    layout
+)
+
+export
+    main
+
+fn stable(input: Text, expected: Text) -> Bool
+{
+    let first = layout(input);
+    first == expected && layout(first) == first
+}
+
+fn definitions() -> Bool
+{
+    let raw =
+        "module   Sample\r\nimport one.module(A,B)\r\nimport Two(x,y)\r\nexport x,pi\r\n(defn pi[]->Int 3)(defn zero[]->Int 0)";
+    let headers = "module Sample\nimport one.module (A, B)\nimport Two (x, y)\nexport x, pi\n";
+    let forms = "\n(defn pi [] -> Int\n  3)\n\n(defn zero [] -> Int\n  0)\n";
+    stable(raw, text_concat(headers, forms))
+}
+
+fn rich() -> Bool
+{
+    let raw =
+        "(defn pick[T][choice:Option[T] fallback:T]->T(match choice[Some item item][None fallback]))";
+    let clean =
+        "(defn pick[T] [choice: Option[T] fallback: T] -> T\n  (match choice\n    [Some item item]\n    [None fallback]))\n";
+    let law = "(law double-flip [x: Bool]\n  (= (not (not x)) x)\n  (by cases x))\n";
+    let flow = "(flow roundtrip [s: Stack[n] / Stack[n]]\n  (push s 10)\n  (pop s))\n";
+    stable(raw, clean) && stable(law, law) && stable(flow, flow)
+}
+
+fn remarks() -> Bool
+{
+    let raw = "; count\n(defn a[]->Int(let[x(+ 1 2); first\ny(+ x 3)](+ x y)))";
+    let clean =
+        "; count\n(defn a [] -> Int\n  (let [x (+ 1 2)  ; first\n        y (+ x 3)]\n    (+ x y)))\n";
+    let quoted = "(defn show [] -> Text\n  \"α; ) [ π🐢\"  ; name\n)\n";
+    stable(raw, clean) && stable(quoted, quoted)
+}
+
+fn wrapped() -> Bool
+{
+    let source =
+        "(defn long-heading [this-is-a-very-long-name: Text other-name: Option[T] yet-another-name: Bool] -> Option[T] other-name)";
+    let clean =
+        "(defn long-heading\n  [this-is-a-very-long-name: Text\n   other-name: Option[T]\n   yet-another-name: Bool] -> Option[T]\n  other-name)\n";
+    stable(source, clean)
+}
+
+fn main() -> Int
+{
+    let ok = definitions() && rich() && remarks() && wrapped();
+    if ok && stable(" ( + (now) 2 ) ", "(+ (now) 2)\n") && stable(" ", "")
+    {
+        42
+    }
+    else
+    {
+        0
+    }
+}

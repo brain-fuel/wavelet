@@ -1,0 +1,680 @@
+module Kernel
+
+import KernelTerm (
+    Term,
+    Terms,
+    tick,
+    valid,
+    positive,
+    get_arg,
+    atom,
+    variable,
+    universe,
+    one,
+    two,
+    three,
+    four,
+    ap,
+    pi_ty,
+    bad,
+    good
+)
+import KernelReduce (
+    lift,
+    subst,
+    head,
+    normal,
+    converts
+)
+
+export
+    check,
+    infer,
+    normalize,
+    Answer
+
+struct Answer
+{
+    value: Term,
+    error: Text
+}
+
+// Entries in the context are types in the scope outside their own binders.
+// Reverse indexing plus weakening interprets each variable at the use site.
+fn lookup(i: Int, env: Terms, meter: Stack) -> Term needs { State }
+{
+    if i < Terms_len(env)
+    {
+        lift(Terms_get(env, Terms_len(env) - i - 1), i + 1, meter)
+    }
+    else
+    {
+        bad()
+    }
+}
+
+fn expect(t: Term, ty: Term, env: Terms, meter: Stack) -> Bool needs { State }
+{
+    converts(synth(t, env, meter), ty, meter)
+}
+
+fn level(t: Term, env: Terms, meter: Stack) -> Int needs { State }
+{
+    let ty = head(synth(t, env, meter), meter);
+    if Term_tag(ty) == "U"
+    {
+        Term_index(ty)
+    }
+    else
+    {
+        -1
+    }
+}
+
+fn join_levels(a: Int, b: Int) -> Term
+{
+    if a < 0 || b < 0
+    {
+        bad()
+    }
+    else
+    {
+        if a > b
+        {
+            universe(a)
+        }
+        else
+        {
+            universe(b)
+        }
+    }
+}
+
+fn abstraction(a: Term, ty: Term) -> Term
+{
+    if good(ty)
+    {
+        pi_ty(a, ty)
+    }
+    else
+    {
+        bad()
+    }
+}
+
+fn binder(t: Term, env: Terms, meter: Stack) -> Term needs { State }
+{
+    let a = get_arg(t, 0);
+    let body = get_arg(t, 1);
+    let rank = level(a, env, meter);
+    let extended = Terms_push(env, a);
+    if rank < 0
+    {
+        bad()
+    }
+    else
+    {
+        if Term_tag(t) == "pi"
+        {
+            join_levels(rank, level(body, extended, meter))
+        }
+        else
+        {
+            abstraction(a, synth(body, extended, meter))
+        }
+    }
+}
+
+fn application(t: Term, env: Terms, meter: Stack) -> Term needs { State }
+{
+    let f = head(synth(get_arg(t, 0), env, meter), meter);
+    let x = get_arg(t, 1);
+    if Term_tag(f) == "pi" && expect(x, get_arg(f, 0), env, meter)
+    {
+        subst(get_arg(f, 1), x, meter)
+    }
+    else
+    {
+        bad()
+    }
+}
+
+fn telescope(ty: Term, domain: Term, meter: Stack) -> Term needs { State }
+{
+    if Term_tag(ty) == "pi" && converts(get_arg(ty, 0), domain, meter)
+    {
+        head(get_arg(ty, 1), meter)
+    }
+    else
+    {
+        bad()
+    }
+}
+
+fn family(m: Term, domain: Term, env: Terms, meter: Stack) -> Bool needs { State }
+{
+    let ty = head(synth(m, env, meter), meter);
+    Term_tag(telescope(ty, domain, meter)) == "U"
+}
+
+fn bool_case(t: Term, env: Terms, meter: Stack) -> Term needs { State }
+{
+    let m = get_arg(t, 0);
+    let x = get_arg(t, 3);
+    let b = atom("Bool");
+    if family(m, b, env, meter) && expect(x, b, env, meter)
+        && expect(get_arg(t, 1), ap(m, atom("false")), env, meter)
+        && expect(get_arg(t, 2), ap(m, atom("true")), env, meter)
+    {
+        ap(m, x)
+    }
+    else
+    {
+        bad()
+    }
+}
+
+fn nat_step(m: Term, meter: Stack) -> Term needs { State }
+{
+    let ih = ap(lift(m, 1, meter), variable(0));
+    let out = ap(lift(m, 2, meter), one("succ", variable(1)));
+    pi_ty(atom("Nat"), pi_ty(ih, out))
+}
+
+fn nat_case(t: Term, env: Terms, meter: Stack) -> Term needs { State }
+{
+    let m = get_arg(t, 0);
+    let x = get_arg(t, 3);
+    let n = atom("Nat");
+    if family(m, n, env, meter) && expect(x, n, env, meter)
+        && expect(get_arg(t, 1), ap(m, atom("zero")), env, meter)
+        && expect(get_arg(t, 2), nat_step(m, meter), env, meter)
+    {
+        ap(m, x)
+    }
+    else
+    {
+        bad()
+    }
+}
+
+fn vector_cons(t: Term, a: Term, env: Terms, meter: Stack) -> Term needs { State }
+{
+    let k = get_arg(t, 1);
+    if expect(k, atom("Nat"), env, meter) && expect(get_arg(t, 2), a, env, meter)
+        && expect(get_arg(t, 3), two("Vec", a, k), env, meter)
+    {
+        two("Vec", a, one("succ", k))
+    }
+    else
+    {
+        bad()
+    }
+}
+// k, x, xs, ih enter one at a time. The output family under four binders
+// refers to the rebuilt cons and successor length, never to the old tail.
+fn vector_step(a: Term, m: Term, meter: Stack) -> Term needs { State }
+{
+    let tail = two("Vec", lift(a, 2, meter), variable(1));
+    let ih = ap(ap(lift(m, 3, meter), variable(2)), variable(0));
+    let cons = four("cons", lift(a, 4, meter), variable(3), variable(2), variable(1));
+    let out = ap(ap(lift(m, 4, meter), one("succ", variable(3))), cons);
+    pi_ty(atom("Nat"), pi_ty(lift(a, 1, meter), pi_ty(tail, pi_ty(ih, out))))
+}
+
+fn vector_case(t: Term, a: Term, env: Terms, meter: Stack) -> Term needs { State }
+{
+    let m = get_arg(t, 1);
+    let k = get_arg(t, 4);
+    let xs = get_arg(t, 5);
+    let mt = head(synth(m, env, meter), meter);
+    let next = telescope(mt, atom("Nat"), meter);
+    let range = telescope(next, two("Vec", lift(a, 1, meter), variable(0)), meter);
+    if Term_tag(range) == "U" && expect(k, atom("Nat"), env, meter)
+        && expect(xs, two("Vec", a, k), env, meter)
+        && expect(get_arg(t, 2), ap(ap(m, atom("zero")), one("nil", a)), env, meter)
+        && expect(get_arg(t, 3), vector_step(a, m, meter), env, meter)
+    {
+        ap(ap(m, k), xs)
+    }
+    else
+    {
+        bad()
+    }
+}
+
+fn vector(t: Term, env: Terms, meter: Stack) -> Term needs { State }
+{
+    let a = get_arg(t, 0);
+    let k = Term_tag(t);
+    if !expect(a, universe(0), env, meter)
+    {
+        bad()
+    }
+    else
+    {
+        if k == "nil"
+        {
+            two("Vec", a, atom("zero"))
+        }
+        else
+        {
+            if k == "Vec"
+            {
+                if expect(get_arg(t, 1), atom("Nat"), env, meter)
+                {
+                    universe(0)
+                }
+                else
+                {
+                    bad()
+                }
+            }
+            else
+            {
+                if k == "cons"
+                {
+                    vector_cons(t, a, env, meter)
+                }
+                else
+                {
+                    vector_case(t, a, env, meter)
+                }
+            }
+        }
+    }
+}
+
+fn equality(t: Term, env: Terms, meter: Stack) -> Term needs { State }
+{
+    let a = get_arg(t, 0);
+    let x = get_arg(t, 1);
+    let rank = level(a, env, meter);
+    if rank < 0 || !expect(x, a, env, meter)
+    {
+        bad()
+    }
+    else
+    {
+        if Term_tag(t) == "refl"
+        {
+            three("Eq", a, x, x)
+        }
+        else
+        {
+            if expect(get_arg(t, 2), a, env, meter)
+            {
+                universe(rank)
+            }
+            else
+            {
+                bad()
+            }
+        }
+    }
+}
+
+fn transport(t: Term, env: Terms, meter: Stack) -> Term needs { State }
+{
+    let m = get_arg(t, 0);
+    let eq = head(synth(get_arg(t, 1), env, meter), meter);
+    if Term_tag(eq) == "Eq" && family(m, get_arg(eq, 0), env, meter)
+        && expect(get_arg(t, 2), ap(m, get_arg(eq, 1)), env, meter)
+    {
+        ap(m, get_arg(eq, 2))
+    }
+    else
+    {
+        bad()
+    }
+}
+
+fn sum_case(t: Term, env: Terms, meter: Stack) -> Term needs { State }
+{
+    let out = get_arg(t, 0);
+    let ty = head(synth(get_arg(t, 3), env, meter), meter);
+    let raised = lift(out, 1, meter);
+    if level(out, env, meter) >= 0 && Term_tag(ty) == "sum"
+        && expect(get_arg(t, 1), pi_ty(get_arg(ty, 0), raised), env, meter)
+        && expect(get_arg(t, 2), pi_ty(get_arg(ty, 1), raised), env, meter)
+    {
+        out
+    }
+    else
+    {
+        bad()
+    }
+}
+
+fn inject(t: Term, env: Terms, meter: Stack) -> Term needs { State }
+{
+    let a = get_arg(t, 0);
+    let slot = if Term_tag(t) == "inl"
+    {
+        0
+    }
+    else
+    {
+        1
+    };
+    if level(a, env, meter) < 0
+    {
+        bad()
+    }
+    else
+    {
+        inject_as(head(a, meter), slot, get_arg(t, 1), env, meter)
+    }
+}
+
+fn inject_as(ty: Term, slot: Int, x: Term, env: Terms, meter: Stack) -> Term needs { State }
+{
+    if Term_tag(ty) == "sum" && expect(x, get_arg(ty, slot), env, meter)
+    {
+        ty
+    }
+    else
+    {
+        bad()
+    }
+}
+
+fn fold_as(ty: Term, x: Term, env: Terms, meter: Stack) -> Term needs { State }
+{
+    if Term_tag(ty) == "mu" && expect(x, subst(get_arg(ty, 0), ty, meter), env, meter)
+    {
+        ty
+    }
+    else
+    {
+        bad()
+    }
+}
+
+fn unfolded(ty: Term, meter: Stack) -> Term needs { State }
+{
+    if Term_tag(ty) == "mu"
+    {
+        subst(get_arg(ty, 0), ty, meter)
+    }
+    else
+    {
+        bad()
+    }
+}
+
+fn recursive(t: Term, env: Terms, meter: Stack) -> Term needs { State }
+{
+    let a = get_arg(t, 0);
+    if Term_tag(t) == "mu"
+    {
+        if positive(a, 0, true, meter)
+            && expect(a, universe(0), Terms_push(env, universe(0)), meter)
+        {
+            universe(0)
+        }
+        else
+        {
+            bad()
+        }
+    }
+    else
+    {
+        if Term_tag(t) == "unfold"
+        {
+            unfolded(head(synth(a, env, meter), meter), meter)
+        }
+        else
+        {
+            if level(a, env, meter) >= 0
+            {
+                fold_as(head(a, meter), get_arg(t, 1), env, meter)
+            }
+            else
+            {
+                bad()
+            }
+        }
+    }
+}
+
+fn compound(t: Term, env: Terms, meter: Stack) -> Term needs { State }
+{
+    let k = Term_tag(t);
+    if k == "boolElim"
+    {
+        bool_case(t, env, meter)
+    }
+    else
+    {
+        if k == "natElim"
+        {
+            nat_case(t, env, meter)
+        }
+        else
+        {
+            if k == "Vec" || k == "cons" || k == "nil" || k == "vecElim"
+            {
+                vector(t, env, meter)
+            }
+            else
+            {
+                if k == "Eq" || k == "refl"
+                {
+                    equality(t, env, meter)
+                }
+                else
+                {
+                    if k == "transport"
+                    {
+                        transport(t, env, meter)
+                    }
+                    else
+                    {
+                        if k == "sum"
+                        {
+                            join_levels(
+                                level(get_arg(t, 0), env, meter),
+                                level(get_arg(t, 1), env, meter)
+                            )
+                        }
+                        else
+                        {
+                            if k == "inl" || k == "inr"
+                            {
+                                inject(t, env, meter)
+                            }
+                            else
+                            {
+                                if k == "case"
+                                {
+                                    sum_case(t, env, meter)
+                                }
+                                else
+                                {
+                                    recursive(t, env, meter)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn synth(t: Term, env: Terms, meter: Stack) -> Term needs { State }
+{
+    let k = Term_tag(t);
+    if !tick(meter)
+    {
+        bad()
+    }
+    else
+    {
+        if k == "U"
+        {
+            universe(Term_index(t) + 1)
+        }
+        else
+        {
+            if k == "var"
+            {
+                lookup(Term_index(t), env, meter)
+            }
+            else
+            {
+                if k == "lam" || k == "pi"
+                {
+                    binder(t, env, meter)
+                }
+                else
+                {
+                    if k == "app"
+                    {
+                        application(t, env, meter)
+                    }
+                    else
+                    {
+                        if k == "Bool" || k == "Nat"
+                        {
+                            universe(0)
+                        }
+                        else
+                        {
+                            if k == "false" || k == "true"
+                            {
+                                atom("Bool")
+                            }
+                            else
+                            {
+                                if k == "zero"
+                                {
+                                    atom("Nat")
+                                }
+                                else
+                                {
+                                    if k == "succ"
+                                    {
+                                        if expect(get_arg(t, 0), atom("Nat"), env, meter)
+                                        {
+                                            atom("Nat")
+                                        }
+                                        else
+                                        {
+                                            bad()
+                                        }
+                                    }
+                                    else
+                                    {
+                                        compound(t, env, meter)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn finish(t: Term, meter: Stack, message: Text) -> Answer needs { State }
+{
+    let remaining = stack_pop(meter);
+    if remaining < 0
+    {
+        Answer(bad(), "checking budget exhausted")
+    }
+    else
+    {
+        if good(t)
+        {
+            Answer(t, "")
+        }
+        else
+        {
+            Answer(bad(), message)
+        }
+    }
+}
+
+fn check(t: Term, claim: Term, fuel: Int) -> Answer needs { State }
+{
+    let meter = stack_push(stack_new(), fuel);
+    let shaped = valid(t, meter) && valid(claim, meter);
+    let ty = if shaped && level(claim, Terms_empty(), meter) >= 0
+    {
+        synth(t, Terms_empty(), meter)
+    }
+    else
+    {
+        bad()
+    };
+    let answer = if converts(ty, claim, meter)
+    {
+        ty
+    }
+    else
+    {
+        bad()
+    };
+    let reason = if shaped
+    {
+        "type mismatch or ill-typed declaration"
+    }
+    else
+    {
+        "malformed term"
+    };
+    finish(answer, meter, reason)
+}
+
+fn compute(t: Term, infer_only: Bool, fuel: Int) -> Answer needs { State }
+{
+    let meter = stack_push(stack_new(), fuel);
+    let shaped = valid(t, meter);
+    let ty = if shaped
+    {
+        synth(t, Terms_empty(), meter)
+    }
+    else
+    {
+        bad()
+    };
+    let target = if infer_only
+    {
+        ty
+    }
+    else
+    {
+        t
+    };
+    let answer = if good(ty)
+    {
+        normal(target, meter)
+    }
+    else
+    {
+        bad()
+    };
+    let reason = if shaped
+    {
+        "ill-typed term"
+    }
+    else
+    {
+        "malformed term"
+    };
+    finish(answer, meter, reason)
+}
+
+fn infer(t: Term, fuel: Int) -> Answer needs { State }
+{
+    compute(t, true, fuel)
+}
+
+fn normalize(t: Term, fuel: Int) -> Answer needs { State }
+{
+    compute(t, false, fuel)
+}

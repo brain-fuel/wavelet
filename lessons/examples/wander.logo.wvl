@@ -1,0 +1,4 @@
+repeat 160 [
+  forward 14
+  right random 360
+]

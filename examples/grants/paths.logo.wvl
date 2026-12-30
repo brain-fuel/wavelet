@@ -1,0 +1,9 @@
+module build.paths
+grants
+
+export
+    filename
+
+to filename :tree as Directory :i as Int -> Text needs Files
+  output source_path :tree :i
+end

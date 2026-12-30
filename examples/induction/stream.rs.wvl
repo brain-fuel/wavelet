@@ -1,0 +1,26 @@
+fn invariant(value: Nat) -> Bool
+{
+    even(value)
+}
+
+fn Direct(outbox: Sender, n: Nat) -> Process
+{
+    let sent = send(outbox, n);
+    Direct(outbox, succ(succ(n)))
+}
+
+fn Routed(outbox: Sender, n: Nat) -> Process
+{
+    let wire = channel();
+    let writer = spawn(PublishNat(wire, n));
+    let payload = receive(wire);
+    let sent = send(outbox, payload);
+    Routed(outbox, succ(succ(n)))
+}
+
+fn main() -> Process
+{
+    let start = base(0);
+    let live = progress(ready_receiver, weak_fairness);
+    equivalent(Direct, Routed)
+}

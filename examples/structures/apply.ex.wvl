@@ -1,0 +1,15 @@
+module compiler.apply
+
+import compiler.visitor (
+    Visitor
+)
+import compiler.syntax (
+    Token
+)
+
+export
+    visit_current
+
+def visit_current(visitor: Visitor, token: Token) -> Int do
+  token |> visitor()
+end

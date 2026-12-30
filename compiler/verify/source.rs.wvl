@@ -1,0 +1,541 @@
+module SourceProof
+
+import SMT (
+    Words,
+    Table,
+    Expr,
+    Trees,
+    Param,
+    Params,
+    Goal,
+    Goals,
+    cat,
+    join3,
+    space,
+    unary,
+    binary,
+    ternary,
+    op_name,
+    bounds,
+    decimal,
+    assertion,
+    declare,
+    consistency,
+    request,
+    link_vars
+)
+
+export
+    Function,
+    Functions,
+    generate
+
+struct Function
+{
+    name: Text,
+    loc: Text,
+    params: Params,
+    returns: Text,
+    pre: Trees,
+    post: Trees,
+    names: Words,
+    bindings: Trees,
+    body: Expr
+}
+
+type Functions = Map<Text,
+    Function>
+
+struct State
+{
+    functions: Functions,
+    name: Text,
+    index: Int,
+    prefix: Text,
+    goals: Goals
+}
+
+struct Value
+{
+    state: State,
+    term: Text
+}
+
+struct Scope
+{
+    state: State,
+    env: Table
+}
+
+struct Arguments
+{
+    state: State,
+    args: Words
+}
+
+fn append(s: State, text: Text) -> State
+{
+    with_State_prefix(s, cat(State_prefix(s), text))
+}
+
+fn symbol(s: State) -> Text
+{
+    cat("w", decimal(State_index(s) + 1))
+}
+
+fn advance(s: State, line: Text) -> State
+{
+    with_State_index(append(s, line), State_index(s) + 1)
+}
+
+fn fits(x: Text) -> Text
+{
+    binary("and", binary("<=", "(- 2147483648)", x), binary("<=", x, "2147483647"))
+}
+
+fn fresh(s: State, ty: Text) -> Value
+{
+    let x = symbol(s);
+    let sort = if ty == "Checked32"
+    {
+        "Int"
+    }
+    else
+    {
+        ty
+    };
+    let limits = if ty == "Checked32"
+    {
+        assertion(binary("or", binary("=", x, "4294967296"), fits(x)))
+    }
+    else
+    {
+        if ty == "Int"
+        {
+            assertion(bounds(x))
+        }
+        else
+        {
+            ""
+        }
+    };
+    if ty == "Unit"
+    {
+        Value(s, "true")
+    }
+    else
+    {
+        Value(advance(s, cat(declare(x, sort), limits)), x)
+    }
+}
+
+fn alias(s: State, sort: Text, term: Text) -> Value
+{
+    let x = symbol(s);
+    let line = join3("(define-fun ", space(space(x, "()"), space(sort, term)), ")\n");
+    Value(advance(s, line), x)
+}
+
+// Take a snapshot of the solver prefix before extending it with this claim.
+// A discharged fact may help later goals, never its own proof.
+fn check(s: State, guard: Text, pred: Text, loc: Text, kind: Text, assumed: Bool) -> State
+{
+    let goal = binary("=>", guard, pred);
+    let next = append(s, assertion(goal));
+    if assumed
+    {
+        next
+    }
+    else
+    {
+        emit_goal(s, loc, kind, next, goal)
+    }
+}
+
+fn emit_goal(s: State, loc: Text, kind: Text, next: State, goal: Text) -> State
+{
+    let row = request(State_name(s), loc, kind, State_prefix(s), goal);
+    with_State_goals(next, Goals_push(State_goals(s), row))
+}
+
+fn checked_add(s: State, x: Text, y: Text, guard: Text, loc: Text) -> Value
+{
+    let left = check(s, guard, fits(x), loc, "Int32 input domain", false);
+    let right = check(left, guard, fits(y), loc, "Int32 input domain", false);
+    let sum = alias(right, "Int", binary("+", x, y));
+    let exact = Value_term(sum);
+    let ok = alias(Value_state(sum), "Bool", fits(exact));
+    let encoded = alias(Value_state(ok), "Int", ternary("ite", Value_term(ok), exact, "4294967296"));
+    let over = binary(">", x, binary("-", "2147483647", y));
+    let under = binary("<", x, binary("-", "(- 2147483648)", y));
+    let headroom = alias(
+        Value_state(encoded),
+        "Bool",
+        ternary("ite", binary(">=", y, "0"), over, under)
+    );
+    let expected = ternary("ite", Value_term(headroom), "4294967296", exact);
+    let pred = binary("=", Value_term(encoded), expected);
+    Value(
+        check(Value_state(headroom), guard, pred, loc, "Int32.addChecked tag and payload", false),
+        Value_term(encoded)
+    )
+}
+
+fn division(s: State, guard: Text, x: Text, y: Text, op: Text, loc: Text, assumed: Bool) -> Value
+{
+    let nonzero = check(s, guard, binary("distinct", y, "0"), loc, "division by zero", assumed);
+    let bad = binary("and", binary("=", x, "(- 9223372036854775808)"), binary("=", y, "(- 1)"));
+    let safe = check(nonzero, guard, unary("not", bad), loc, "division overflow", assumed);
+    let mag = alias(safe, "Int", binary("div", unary("abs", x), unary("abs", y)));
+    let same = binary("=", binary("<", x, "0"), binary("<", y, "0"));
+    let q = alias(
+        Value_state(mag),
+        "Int",
+        ternary("ite", same, Value_term(mag), unary("-", Value_term(mag)))
+    );
+    if op == "/"
+    {
+        q
+    }
+    else
+    {
+        alias(Value_state(q), "Int", binary("-", x, binary("*", Value_term(q), y)))
+    }
+}
+
+fn under(s: State, path: Text, test: Text, positive: Bool) -> Value
+{
+    alias(
+        s,
+        "Bool",
+        binary(
+            "and",
+            path,
+            if positive
+            {
+                test
+            }
+            else
+            {
+                unary("not", test)
+            }
+        )
+    )
+}
+
+fn child(e: Expr, i: Int) -> Expr
+{
+    Trees_get(Expr_children(e), i)
+}
+
+fn eval(s: State, e: Expr, env: Table, path: Text, assumed: Bool) -> Value
+{
+    let op = Expr_op(e);
+    if op == "literal"
+    {
+        Value(s, Expr_value(e))
+    }
+    else
+    {
+        if op == "var"
+        {
+            Value(s, Table_get(env, Expr_value(e)))
+        }
+        else
+        {
+            if op == "call"
+            {
+                eval_call(s, e, env, path, assumed)
+            }
+            else
+            {
+                eval_other(s, e, env, path, assumed)
+            }
+        }
+    }
+}
+
+fn eval_call(s: State, e: Expr, env: Table, path: Text, assumed: Bool) -> Value
+{
+    let args = arguments(s, Expr_children(e), env, path, assumed, 0, Words_empty());
+    call(Arguments_state(args), e, Arguments_args(args), path)
+}
+
+fn eval_other(s: State, e: Expr, env: Table, path: Text, assumed: Bool) -> Value
+{
+    let left = eval(s, child(e, 0), env, path, assumed);
+    operation(Value_state(left), e, env, path, assumed, Value_term(left))
+}
+
+fn operation(s: State, e: Expr, env: Table, path: Text, assumed: Bool, x: Text) -> Value
+{
+    let op = Expr_op(e);
+    if op == "if"
+    {
+        select_value(s, e, env, path, assumed, x)
+    }
+    else
+    {
+        if op == "not"
+        {
+            alias(s, "Bool", unary("not", x))
+        }
+        else
+        {
+            if op == "neg"
+            {
+                negate(s, e, path, assumed, x)
+            }
+            else
+            {
+                eval_pair(s, e, env, path, assumed, x, op)
+            }
+        }
+    }
+}
+
+fn select_value(s: State, e: Expr, env: Table, path: Text, assumed: Bool, x: Text) -> Value
+{
+    let t = under(s, path, x, true);
+    let yes = eval(Value_state(t), child(e, 1), env, Value_term(t), assumed);
+    let f = under(Value_state(yes), path, x, false);
+    let no = eval(Value_state(f), child(e, 2), env, Value_term(f), assumed);
+    Value(Value_state(no), ternary("ite", x, Value_term(yes), Value_term(no)))
+}
+
+fn negate(s: State, e: Expr, path: Text, assumed: Bool, x: Text) -> Value
+{
+    let v = alias(s, "Int", unary("-", x));
+    Value(
+        check(
+            Value_state(v),
+            path,
+            bounds(Value_term(v)),
+            Expr_loc(e),
+            "negation overflow",
+            assumed
+        ),
+        Value_term(v)
+    )
+}
+
+fn eval_pair(s: State, e: Expr, env: Table, path: Text, assumed: Bool, x: Text, op: Text) -> Value
+{
+    let guard = if op == "and" || op == "or"
+    {
+        under(s, path, x, op == "and")
+    }
+    else
+    {
+        Value(s, path)
+    };
+    let right = eval(Value_state(guard), child(e, 1), env, Value_term(guard), assumed);
+    pair(Value_state(right), e, path, assumed, x, Value_term(right))
+}
+
+fn pair(s: State, e: Expr, path: Text, assumed: Bool, x: Text, y: Text) -> Value
+{
+    let op = Expr_op(e);
+    if op == "/" || op == "%"
+    {
+        division(s, path, x, y, op, Expr_loc(e), assumed)
+    }
+    else
+    {
+        if op == "+" || op == "-" || op == "*"
+        {
+            arithmetic(s, e, path, assumed, x, y, op)
+        }
+        else
+        {
+            alias(s, "Bool", binary(op_name(op), x, y))
+        }
+    }
+}
+
+fn arithmetic(s: State, e: Expr, path: Text, assumed: Bool, x: Text, y: Text, op: Text) -> Value
+{
+    let v = alias(s, "Int", binary(op, x, y));
+    let msg = join3("integer overflow at '", op, "'");
+    Value(
+        check(Value_state(v), path, bounds(Value_term(v)), Expr_loc(e), msg, assumed),
+        Value_term(v)
+    )
+}
+
+fn arguments(s: State, exprs: Trees, env: Table, guard: Text, assumed: Bool, i: Int, args: Words) -> Arguments
+{
+    if i == Trees_len(exprs)
+    {
+        Arguments(s, args)
+    }
+    else
+    {
+        more_arguments(s, exprs, env, guard, assumed, i, args)
+    }
+}
+
+fn more_arguments(
+    s: State,
+    exprs: Trees,
+    env: Table,
+    guard: Text,
+    assumed: Bool,
+    i: Int,
+    args: Words
+) -> Arguments
+{
+    let v = eval(s, Trees_get(exprs, i), env, guard, assumed);
+    arguments(Value_state(v), exprs, env, guard, assumed, i + 1, Words_push(args, Value_term(v)))
+}
+
+fn call(s: State, e: Expr, args: Words, path: Text) -> Value
+{
+    let name = Expr_value(e);
+    if name == "now"
+    {
+        fresh(s, "Int")
+    }
+    else
+    {
+        if name == "print"
+        {
+            Value(s, "true")
+        }
+        else
+        {
+            if name == "add_checked"
+            {
+                checked_add(s, Words_get(args, 0), Words_get(args, 1), path, Expr_loc(e))
+            }
+            else
+            {
+                summary(s, e, args, path, name)
+            }
+        }
+    }
+}
+
+fn summary(s: State, e: Expr, args: Words, path: Text, name: Text) -> Value
+{
+    let f = Functions_get(State_functions(s), name);
+    let env = link_vars(Function_params(f), args, 0, Table_empty());
+    let pre = clauses(s, Function_pre(f), env, path, Expr_loc(e), cat("requires of ", name), 0);
+    let x = fresh(pre, Function_returns(f));
+    let post = clauses(
+        Value_state(x),
+        Function_post(f),
+        Table_put(env, "result", Value_term(x)),
+        path,
+        "",
+        "assume",
+        0
+    );
+    Value(post, Value_term(x))
+}
+
+fn clauses(s: State, items: Trees, env: Table, path: Text, loc: Text, kind: Text, i: Int) -> State
+{
+    if i == Trees_len(items)
+    {
+        s
+    }
+    else
+    {
+        more_clauses(s, items, env, path, loc, kind, i)
+    }
+}
+
+fn more_clauses(s: State, items: Trees, env: Table, path: Text, loc: Text, kind: Text, i: Int) -> State
+{
+    let e = Trees_get(items, i);
+    let pred = eval(s, e, env, path, kind == "assume");
+    let at = if loc == ""
+    {
+        Expr_loc(e)
+    }
+    else
+    {
+        loc
+    };
+    let next = if kind == "pre"
+    {
+        append(Value_state(pred), assertion(Value_term(pred)))
+    }
+    else
+    {
+        check(Value_state(pred), path, Value_term(pred), at, kind, kind == "assume")
+    };
+    clauses(next, items, env, path, loc, kind, i + 1)
+}
+
+fn inputs(s: State, params: Params, env: Table, i: Int) -> Scope
+{
+    if i == Params_len(params)
+    {
+        Scope(s, env)
+    }
+    else
+    {
+        more_inputs(s, params, env, i)
+    }
+}
+
+fn more_inputs(s: State, params: Params, env: Table, i: Int) -> Scope
+{
+    let p = Params_get(params, i);
+    let v = fresh(s, Param_sort(p));
+    inputs(Value_state(v), params, Table_put(env, Param_label(p), Value_term(v)), i + 1)
+}
+
+fn body(s: State, f: Function, env: Table, i: Int) -> Value
+{
+    if i == Words_len(Function_names(f))
+    {
+        eval(s, Function_body(f), env, "true", false)
+    }
+    else
+    {
+        more_bindings(s, f, env, i)
+    }
+}
+
+fn more_bindings(s: State, f: Function, env: Table, i: Int) -> Value
+{
+    let v = eval(s, Trees_get(Function_bindings(f), i), env, "true", false);
+    body(Value_state(v), f, Table_put(env, Words_get(Function_names(f), i), Value_term(v)), i + 1)
+}
+
+fn generate(functions: Functions, name: Text) -> Goals
+{
+    let f = Functions_get(functions, name);
+    let initial = State(
+        functions,
+        name,
+        0,
+        "(set-option :timeout 5000)\n(set-option :produce-models true)\n",
+        Goals_empty()
+    );
+    let params = inputs(initial, Function_params(f), Table_empty(), 0);
+    let env = Scope_env(params);
+    let pre = clauses(Scope_state(params), Function_pre(f), env, "true", "", "pre", 0);
+    let v = body(pre, f, env, 0);
+    let post = clauses(
+        Value_state(v),
+        Function_post(f),
+        Table_put(env, "result", Value_term(v)),
+        "true",
+        "",
+        "ensures",
+        0
+    );
+    let goals = State_goals(post);
+    if Trees_len(Function_pre(f)) == 0
+    {
+        goals
+    }
+    else
+    {
+        Goals_push(goals, request(name, Function_loc(f), consistency(), State_prefix(pre), ""))
+    }
+}

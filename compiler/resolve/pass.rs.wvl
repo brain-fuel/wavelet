@@ -1,0 +1,92 @@
+module Resolver
+
+import Reader (
+    Cursor,
+    first
+)
+import Syntax (
+    Node,
+    Children
+)
+import ResolveImports (
+    Files,
+    Source,
+    declarations,
+    environment,
+    unit_name
+)
+import ResolveBind (
+    Context,
+    Link,
+    Links,
+    elaborate
+)
+import ResolveScope (
+    Fault,
+    Site,
+    Table,
+    Scope,
+    bad
+)
+import ResolveSpans (
+    Ranges,
+    Mark,
+    ranges
+)
+
+export
+    Decl,
+    Decls,
+    Resolution,
+    resolve
+// Each declaration is stored with its direct symbol edges and source map.
+// This per-declaration split bounds the copying cost of persistent vectors.
+struct Decl
+{
+    syntax: Node,
+    symbols: Links,
+    spans: Ranges
+}
+
+type Decls = Vec<Decl>
+
+struct Resolution
+{
+    path: Text,
+    name: Text,
+    items: Decls,
+    issue: Fault
+}
+
+fn loop(src: Source, globals: Scope, c: Cursor, i: Int, out: Decls) -> Resolution
+{
+    if i == declarations(src) || bad(globals)
+    {
+        Resolution(Source_path(src), unit_name(src), out, Scope_error(globals))
+    }
+    else
+    {
+        step(src, globals, c, i, out, Children_get(Source_tree(src), i))
+    }
+}
+
+fn step(src: Source, globals: Scope, c: Cursor, i: Int, out: Decls, n: Node) -> Resolution
+{
+    let start = Context(Source_path(src), globals, Table_empty(), Links_empty());
+    let resolved = elaborate(start, n);
+    let mark = if Node_tag(n) == "fn"
+    {
+        ranges(c, n)
+    }
+    else
+    {
+        Mark(c, c, Ranges_empty())
+    };
+    let decl = Decl(n, Context_links(resolved), Mark_spans(mark));
+    loop(src, Context_globals(resolved), Mark_next(mark), i + 1, Decls_push(out, decl))
+}
+
+fn resolve(files: Files, src: Source, data: Bytes) -> Resolution
+{
+    loop(src, environment(files, src), first(data), 0, Decls_empty())
+}

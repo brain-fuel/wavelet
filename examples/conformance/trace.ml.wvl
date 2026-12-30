@@ -1,0 +1,5 @@
+main : Int -> Int -> Int needs Console
+main a b =
+  let left = print a in
+  let right = print b in
+  a / b

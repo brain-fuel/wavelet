@@ -1,0 +1,9 @@
+fn eighth() -> Int
+{
+    45
+}
+
+fn right(heading: Int) -> Int
+{
+    (heading + eighth()) % 360
+}

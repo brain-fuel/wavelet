@@ -1,0 +1,137 @@
+fn posix(p: Int) -> Bool
+{
+    (less(integer(1), p) && less(p, integer(64))) || (less(integer(79), p) && less(p, integer(126)))
+}
+
+fn windows(w: Int) -> Bool
+{
+    less(integer(1), w) && less(w, integer(4294967296)) && equal(w, integer(259)) == false
+        && (less(w, integer(536870912)) || less(integer(536936447), w))
+}
+
+fn exit_pair(p: Int, w: Int) -> Int
+{
+    if is_int(p) && is_int(w)
+    {
+        scan_exit(p, w, reserved(), 0, false)
+    }
+    else
+    {
+        fail("exit codes require integers")
+    }
+}
+
+fn scan_exit(p: Int, w: Int, rows: Int, i: Int, found: Bool) -> Int
+{
+    if i == size(rows)
+    {
+        validate_status(p, w, found)
+    }
+    else
+    {
+        if equal(p, field(index(rows, i), "posix")) && equal(w, field(index(rows, i), "windows"))
+        {
+            pack_exit(p, w)
+        }
+        else
+        {
+            scan_exit(p, w, rows, i + 1, found || equal(w, field(index(rows, i), "windows")))
+        }
+    }
+}
+
+fn validate_status(p: Int, w: Int, blocked: Bool) -> Int
+{
+    if posix(p)
+    {
+        if windows(w) && blocked == false
+        {
+            pack_exit(p, w)
+        }
+        else
+        {
+            fail(join_text("invalid windows exit code ", render(w)))
+        }
+    }
+    else
+    {
+        fail(join_text("invalid posix exit code ", render(p)))
+    }
+}
+
+fn pack_exit(p: Int, w: Int) -> Int
+{
+    write(write(allocate("ExitCode"), "posix", p), "windows", w)
+}
+
+fn encode(x: Int, profile: Int) -> Int
+{
+    if equal(profile, "posix") || equal(profile, "windows")
+    {
+        field(x, profile)
+    }
+    else
+    {
+        fail("unknown exit profile")
+    }
+}
+
+fn option(item: Int) -> Int
+{
+    sum_type("None", unit_type(), "Some", item)
+}
+
+fn outcome(error: Int, item: Int) -> Int
+{
+    sum_type("Ok", item, "Error", error)
+}
+
+fn pair(x: Int, y: Int) -> Int
+{
+    node("record", two("first", "second"), two(x, y))
+}
+
+fn inject(t: Int, label: Int, v: Int) -> Int
+{
+    node(
+        "inject",
+        two(t, label),
+        singleton(
+            if is_none(v)
+            {
+                literal_unit()
+            }
+            else
+            {
+                v
+            }
+        )
+    )
+}
+
+fn canonical(t: Int) -> Int
+{
+    if equal(t, "Int")
+    {
+        "Int64"
+    }
+    else
+    {
+        t
+    }
+}
+
+fn literal(t: Int, x: Int) -> Int
+{
+    node("fixed", two(canonical(t), x), freeze(buffer()))
+}
+
+fn operation(t: Int, op: Int, x: Int, y: Int) -> Int
+{
+    node("seed", two(canonical(t), op), two(x, y))
+}
+
+fn exit_node(code: Int) -> Int
+{
+    node("exit", code, freeze(buffer()))
+}

@@ -1,0 +1,396 @@
+module FormatTokens
+
+import Octets (
+    at,
+    gap,
+    width,
+    blank,
+    alpha,
+    digit,
+    op_pair,
+    word_end
+)
+
+export
+    Token,
+    Tokens,
+    pieceAt,
+    tokens,
+    raw,
+    row,
+    col,
+    comment,
+    pad,
+    cat,
+    join,
+    decimal
+
+struct Token
+{
+    raw: Text,
+    line: Int,
+    col: Int,
+    comment: Bool,
+    invalid: Bool
+}
+
+type Items = Vec<Token>
+type Blocks = Vec<Items>
+
+struct Tokens
+{
+    blocks: Blocks,
+    tail: Items,
+    size: Int
+}
+
+struct Scan
+{
+    pos: Int,
+    line: Int,
+    column: Int,
+    tokens: Tokens
+}
+
+struct Source
+{
+    bytes: Bytes,
+    dialect: Text
+}
+
+// Append into small immutable pages so a long input never copies its
+// entire token array for each character or word.
+fn appendToken(t: Tokens, v: Token) -> Tokens
+{
+    let items = Items_push(Tokens_tail(t), v);
+    if Items_len(items) == 128
+    {
+        Tokens(Blocks_push(Tokens_blocks(t), items), Items_empty(), Tokens_size(t) + 1)
+    }
+    else
+    {
+        Tokens(Tokens_blocks(t), items, Tokens_size(t) + 1)
+    }
+}
+
+fn pieceAt(t: Tokens, i: Int) -> Token
+{
+    let index = i / 128;
+    let page = if index < Blocks_len(Tokens_blocks(t))
+    {
+        Blocks_get(Tokens_blocks(t), index)
+    }
+    else
+    {
+        Tokens_tail(t)
+    };
+    Items_get(page, i % 128)
+}
+
+fn cat(a: Text, b: Text) -> Text
+{
+    text_concat(a, b)
+}
+
+fn join(a: Text, b: Text, c: Text) -> Text
+{
+    cat(a, cat(b, c))
+}
+
+fn pad(n: Int) -> Text
+{
+    if n <= 0
+    {
+        ""
+    }
+    else
+    {
+        if n < 16
+        {
+            text_slice("                ", 0, n)
+        }
+        else
+        {
+            cat(pad(n / 2), pad(n - n / 2))
+        }
+    }
+}
+
+fn decimal(n: Int) -> Text
+{
+    let d = char_text(char_of(48 + n % 10));
+    if n < 10
+    {
+        d
+    }
+    else
+    {
+        cat(decimal(n / 10), d)
+    }
+}
+
+fn has(ts: Tokens, i: Int) -> Bool
+{
+    i >= 0 && i < Tokens_size(ts)
+}
+
+fn raw(ts: Tokens, i: Int) -> Text
+{
+    if has(ts, i)
+    {
+        Token_raw(pieceAt(ts, i))
+    }
+    else
+    {
+        ""
+    }
+}
+
+fn row(ts: Tokens, i: Int) -> Int
+{
+    if has(ts, i)
+    {
+        Token_line(pieceAt(ts, i))
+    }
+    else
+    {
+        0
+    }
+}
+
+fn col(ts: Tokens, i: Int) -> Int
+{
+    if has(ts, i)
+    {
+        Token_col(pieceAt(ts, i))
+    }
+    else
+    {
+        0
+    }
+}
+
+fn comment(ts: Tokens, i: Int) -> Bool
+{
+    has(ts, i) && Token_comment(pieceAt(ts, i))
+}
+
+fn remark(d: Text, a: Int, b: Int) -> Bool
+{
+    (d == "rs" && a == 47 && b == 47) || ((d == "py" || d == "ex") && a == 35)
+        || (d == "ml" && a == 45 && b == 45) || ((d == "logo" || d == "lisp") && a == 59)
+}
+
+fn pair(a: Int, b: Int) -> Bool
+{
+    op_pair(a, b) || (a == 61 && b == 62) || (a == 58 && b == 58) || (a == 46 && b == 46)
+}
+// A negative offset marks a closed quote. Divide long runs so literals
+// and line comments do not use a stack frame per character.
+fn until(src: Bytes, i: Int, limit: Int, q: Int) -> Int
+{
+    if i < 0 || i >= limit || gap(src, i) > 0
+    {
+        i
+    }
+    else
+    {
+        if limit - i > 64
+        {
+            until(src, until(src, i, i + (limit - i) / 2, q), limit, q)
+        }
+        else
+        {
+            if q > 0 && at(src, i) == q
+            {
+                0 - (i + 1)
+            }
+            else
+            {
+                if q > 0 && at(src, i) == 92 && i + 1 < byte_len(src) && gap(src, i + 1) == 0
+                {
+                    until(src, i + 1 + width(src, i + 1), limit, q)
+                }
+                else
+                {
+                    until(src, i + width(src, i), limit, q)
+                }
+            }
+        }
+    }
+}
+
+fn trim(b: Bytes, i: Int) -> Int
+{
+    if i > 0 && blank(at(b, i - 1))
+    {
+        trim(b, i - 1)
+    }
+    else
+    {
+        i
+    }
+}
+
+fn phrase(s: Scan, b: Bytes, i: Int) -> Scan
+{
+    let end = until(b, i + 2, byte_len(b), 124);
+    if end < 0 && at(b, -end) != 34
+    {
+        push(s, b, -end, false, false)
+    }
+    else
+    {
+        quote(s, b, i)
+    }
+}
+
+fn push(s: Scan, b: Bytes, end: Int, note: Bool, bad: Bool) -> Scan
+{
+    let text = decode_utf8(
+        byte_slice(
+            b,
+            Scan_pos(s),
+            if note
+            {
+                trim(b, end)
+            }
+            else
+            {
+                end
+            }
+        )
+    );
+    let t = Token(text, Scan_line(s), Scan_column(s), note, bad);
+    Scan(end, Scan_line(s), Scan_column(s) + text_len(text), appendToken(Scan_tokens(s), t))
+}
+
+fn quote(s: Scan, b: Bytes, i: Int) -> Scan
+{
+    let j = until(b, i + 1, byte_len(b), at(b, i));
+    push(
+        s,
+        b,
+        if j < 0
+        {
+            -j
+        }
+        else
+        {
+            j
+        },
+        false,
+        j >= 0
+    )
+}
+
+fn item(s: Scan, b: Bytes, d: Text, i: Int, a: Int, n: Int) -> Scan
+{
+    let ts = Scan_tokens(s);
+    let make = d == "logo" && a == 34 && raw(ts, Tokens_size(ts) - 1) == "make";
+    if gap(b, i) > 0
+    {
+        Scan(i + gap(b, i), Scan_line(s) + 1, 1, ts)
+    }
+    else
+    {
+        if blank(a)
+        {
+            Scan(i + 1, Scan_line(s), Scan_column(s) + 1, ts)
+        }
+        else
+        {
+            if remark(d, a, n)
+            {
+                push(s, b, until(b, i, byte_len(b), 0), true, false)
+            }
+            else
+            {
+                if a == 34 && n == 124 && alpha(at(b, i + 2))
+                {
+                    phrase(s, b, i)
+                }
+                else
+                {
+                    if make
+                    {
+                        push(s, b, word_end(b, i + 1, false), false, !alpha(n))
+                    }
+                    else
+                    {
+                        if a == 98 && n == 34
+                        {
+                            quote(s, b, i + 1)
+                        }
+                        else
+                        {
+                            if a == 34 || a == 39
+                            {
+                                quote(s, b, i)
+                            }
+                            else
+                            {
+                                if alpha(a) || digit(a)
+                                {
+                                    push(s, b, word_end(b, i + 1, d == "lisp"), false, false)
+                                }
+                                else
+                                {
+                                    push(
+                                        s,
+                                        b,
+                                        i + (
+                                            if pair(a, n)
+                                            {
+                                                2
+                                            }
+                                            else
+                                            {
+                                                width(b, i)
+                                            }
+                                        ),
+                                        false,
+                                        a == 0
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn walk(src: Source, s: Scan, limit: Int) -> Scan
+{
+    let i = Scan_pos(s);
+    let b = Source_bytes(src);
+    if i >= limit
+    {
+        s
+    }
+    else
+    {
+        if limit - i > 96
+        {
+            walk(src, walk(src, s, i + (limit - i) / 2), limit)
+        }
+        else
+        {
+            walk(src, item(s, b, Source_dialect(src), i, at(b, i), at(b, i + 1)), limit)
+        }
+    }
+}
+
+fn tokens(input: Text, dialect: Text) -> Tokens
+{
+    let b = utf8(input);
+    Scan_tokens(
+        walk(
+            Source(b, dialect),
+            Scan(0, 1, 1, Tokens(Blocks_empty(), Items_empty(), 0)),
+            byte_len(b)
+        )
+    )
+}

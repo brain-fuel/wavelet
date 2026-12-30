@@ -1,0 +1,5 @@
+foreign Path "node:path"
+{
+    fn basename(Text) -> Text
+    fn join(Text, Text) -> Text
+}

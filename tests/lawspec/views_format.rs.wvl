@@ -1,0 +1,52 @@
+module LawFormattedReplay
+
+import Formatter (
+    Formatted,
+    format
+)
+import LawViews (
+    render
+)
+import LawReplay (
+    matches
+)
+import LawPortableChecks (
+    passing,
+    overflow,
+    seeded,
+    example,
+    failing,
+    masked
+)
+
+export
+    main
+
+fn stable(source: Text, d: Text, style: Int) -> Bool needs { State }
+{
+    let printed = format(render(source, d), d);
+    let text = Formatted_text(printed);
+    let again = format(text, d);
+    Formatted_error(printed) == "" && Formatted_error(again) == "" && Formatted_text(again) == text
+        && matches(source, text, style)
+}
+
+fn all(source: Text) -> Bool needs { State }
+{
+    stable(source, "rs", 1) && stable(source, "py", 2) && stable(source, "ml", 3)
+        && stable(source, "logo", 4) && stable(source, "ex", 5) && stable(source, "lisp", 6)
+}
+
+fn main() -> Int needs { State }
+{
+    let checked = all(passing()) && all(overflow()) && all(seeded()) && all(example())
+        && all(failing()) && all(masked());
+    if checked
+    {
+        42
+    }
+    else
+    {
+        0
+    }
+}

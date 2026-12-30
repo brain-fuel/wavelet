@@ -1,0 +1,191 @@
+module seed.index
+
+import seed.bytes (
+    read_bytes,
+    raw_line
+)
+import seed.integer (
+    midpoint
+)
+import seed.text (
+    starts_definition
+)
+import seed.memory (
+    checked_span
+)
+import seed.encoding (
+    write_span,
+    last_stop
+)
+import seed.parsing (
+    signature_end
+)
+import seed.collections (
+    Index,
+    Names,
+    empty_index,
+    record_name,
+    repeated
+)
+import seed.testing (
+    laws
+)
+import std.diagnostics (
+    Diagnostic,
+    Result,
+    Errors,
+    number,
+    render
+)
+
+export
+    main,
+    encoded_index
+
+struct Artifacts
+{
+    scan: Scan,
+    index: Bytes
+}
+
+struct Scan
+{
+    start: Int,
+    row: Int,
+    index: Index,
+    errors: Errors,
+    total: Int
+}
+
+fn accept(scan: Scan, line: Text, end: Int, spans: Buffer) -> Scan needs { State }
+{
+    let start = Scan_start(scan) + 3;
+    let width = checked_span(start, Scan_start(scan) + end);
+    let written = write_span(spans, start, start + width);
+    let name = text_slice(line, 3, end);
+    let updated = record_name(Scan_index(scan), name);
+    with_Scan_total(with_Scan_index(scan, updated), Scan_total(scan) + 1)
+}
+
+fn collect(scan: Scan, line: Text, spans: Buffer) -> Scan needs { State }
+{
+    let parsed = signature_end(line, Scan_row(scan), Scan_start(scan));
+    cases(
+        parsed,
+        Ok(end), accept(scan, line, end, spans),
+        Err(error), with_Scan_errors(scan, Errors_push(Scan_errors(scan), error))
+    )
+}
+
+fn newline(scan: Scan, input: Bytes, stop: Int, spans: Buffer) -> Scan needs { State }
+{
+    let line = raw_line(input, Scan_start(scan), stop);
+    let next = if starts_definition(line)
+    {
+        collect(scan, line, spans)
+    }
+    else
+    {
+        scan
+    };
+    with_Scan_row(with_Scan_start(next, stop + 1), Scan_row(scan) + 1)
+}
+
+// Divide the byte interval before visiting it. Lines may cross any split.
+fn visit(input: Bytes, lo: Int, hi: Int, scan: Scan, spans: Buffer) -> Scan needs { State }
+{
+    if hi - lo <= 64
+    {
+        leaf(input, lo, hi, scan, spans)
+    }
+    else
+    {
+        split(input, lo, hi, midpoint(lo, hi), scan, spans)
+    }
+}
+
+fn split(input: Bytes, lo: Int, hi: Int, middle: Int, scan: Scan, spans: Buffer) -> Scan needs { State }
+{
+    let first = visit(input, lo, middle, scan, spans);
+    visit(input, middle, hi, first, spans)
+}
+
+fn leaf(input: Bytes, i: Int, stop: Int, scan: Scan, spans: Buffer) -> Scan needs { State }
+{
+    if i == stop
+    {
+        scan
+    }
+    else
+    {
+        leaf(
+            input,
+            i + 1,
+            stop,
+            if byte_at(input, i) == 10
+            {
+                newline(scan, input, i, spans)
+            }
+            else
+            {
+                scan
+            },
+            spans
+        )
+    }
+}
+
+fn field(n: Int) -> Text
+{
+    text_concat(number(n), " ")
+}
+
+fn summary(scan: Scan, index: Bytes) -> Text
+{
+    let errors = Scan_errors(scan);
+    let table = Scan_index(scan);
+    let total = Scan_total(scan);
+    let counts = text_concat(field(total), field(Names_len(Index_names(table))));
+    let offsets = text_concat(field(repeated(table)), field(last_stop(index)));
+    let first = if Errors_len(errors) > 0
+    {
+        text_concat("\n", render(Errors_get(errors, 0)))
+    }
+    else
+    {
+        ""
+    };
+    let report = text_concat(
+        text_concat(counts, offsets),
+        text_concat(number(Errors_len(errors)), first)
+    );
+    if laws(total) && total * 8 == byte_len(index)
+    {
+        report
+    }
+    else
+    {
+        "index invariant failed"
+    }
+}
+
+fn analyze() -> Artifacts needs { Input, State }
+{
+    let input = read_bytes(buffer_new());
+    let spans = buffer_new();
+    let empty = Scan(0, 1, empty_index(), Errors_empty(), 0);
+    let scan = visit(input, 0, byte_len(input), empty, spans);
+    let last = newline(scan, input, byte_len(input), spans);
+    Artifacts(last, buffer_freeze(spans))
+}
+
+fn main() -> Text needs { Input, State }
+{
+    let result_file = analyze();
+    summary(Artifacts_scan(result_file), Artifacts_index(result_file))
+}
+
+fn encoded_index() -> Bytes needs { Input, State }
+{
+    Artifacts_index(analyze())
+}

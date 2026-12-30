@@ -1,0 +1,5 @@
+; Round up without adding 59 to a possibly large timestamp difference.
+(defn minutes [seconds: Int] -> Int
+  (requires (>= seconds 0))
+  (ensures (>= result 0))
+  (if (= seconds 0) 0 (+ 1 (whole-minutes (- seconds 1)))))

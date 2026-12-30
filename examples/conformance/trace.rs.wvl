@@ -1,0 +1,6 @@
+fn main(a: Int, b: Int) -> Int needs { Console }
+{
+    let left = print(a);
+    let right = print(b);
+    a / b
+}

@@ -1,0 +1,717 @@
+// A clock uses exact host integer addition. Only the owner may advance it.
+fn bad(code: Int, message: Int) -> Int
+{
+    error(code, message, integer(0))
+}
+
+fn nat(x: Int) -> Bool
+{
+    is_int(x) && !less(x, integer(0))
+}
+
+fn flag(x: Int) -> Bool
+{
+    host_type(x, "bool")
+}
+
+fn bytes(x: Int) -> Bool
+{
+    host_type(x, "bytes")
+}
+
+fn cancel_token() -> Int
+{
+    write(allocate("Cancellation"), "cancelled", boolean(false))
+}
+
+fn cancel(token: Int) -> Int
+{
+    let changed = write(token, "cancelled", boolean(true));
+    none()
+}
+
+fn clock(start: Int) -> Int
+{
+    let c = write(allocate("Clock"), "_revoked", boolean(false));
+    if nat(start)
+    {
+        write(c, "_now", start)
+    }
+    else
+    {
+        bad("InvalidInput", "expected nonnegative nanoseconds")
+    }
+}
+
+fn clock_advance(c: Int, n: Int) -> Int
+{
+    let value = if nat(n)
+    {
+        plus(field(c, "_now"), n)
+    }
+    else
+    {
+        bad("InvalidInput", "expected nonnegative nanoseconds")
+    };
+    let moved = write(c, "_now", value);
+    none()
+}
+
+fn clock_read(c: Int) -> Int
+{
+    if truth(field(c, "_revoked"))
+    {
+        bad("Revoked", "clock revoked")
+    }
+    else
+    {
+        field(c, "_now")
+    }
+}
+
+fn clock_revoke(c: Int) -> Int
+{
+    let changed = write(c, "_revoked", boolean(true));
+    none()
+}
+
+fn valid_limits(xs: Int, i: Int) -> Int
+{
+    if i == size(xs)
+    {
+        iterate(xs)
+    }
+    else
+    {
+        if nat(index(xs, i))
+        {
+            valid_limits(xs, i + 1)
+        }
+        else
+        {
+            bad("InvalidInput", "invalid write limit")
+        }
+    }
+}
+
+fn memory(src: Int, limits: Int, fail_ops: Int) -> Int
+{
+    let data = if bytes(src)
+    {
+        src
+    }
+    else
+    {
+        bad("InvalidInput", "expected Bytes")
+    };
+    let m = write(allocate("Memory"), "_source", data);
+    let cursor = write(m, "_offset", integer(0));
+    let budget = write(m, "_limits", valid_limits(array(limits), 0));
+    let ops = write(m, "_fail", unique(fail_ops));
+    let output_data = write(m, "_output", new_bytes());
+    let durable = write(m, "durable", immutable(new_bytes()));
+    write(m, "events", buffer())
+}
+
+fn claim(m: Int) -> Int
+{
+    let claimed = if truth(field(m, "_claimed"))
+    {
+        bad("Busy", "provider already claimed")
+    }
+    else
+    {
+        write(m, "_claimed", boolean(true))
+    };
+    none()
+}
+
+fn output(m: Int) -> Int
+{
+    immutable(field(m, "_output"))
+}
+
+fn read_memory(m: Int, n: Int) -> Int
+{
+    let i = field(m, "_offset");
+    let data = if contains(field(m, "_fail"), "read")
+    {
+        os_error()
+    }
+    else
+    {
+        cut(field(m, "_source"), i, plus(i, n))
+    };
+    let advanced = write(m, "_offset", plus(i, integer(size(data))));
+    data
+}
+
+fn write_memory(m: Int, data: Int) -> Int
+{
+    let n = take(field(m, "_limits"), integer(size(data)));
+    let block = immutable(cut(data, integer(0), n));
+    let sent = append_data(field(m, "_output"), block);
+    let event = push(field(m, "events"), two("write", block));
+    let code = if contains(field(m, "_fail"), "write")
+    {
+        "IO"
+    }
+    else
+    {
+        ""
+    };
+    write(write(allocate("WriteResult"), "committed", integer(size(block))), "error", code)
+}
+
+fn record(m: Int, op: Int) -> Int
+{
+    let failed = contains(field(m, "_fail"), op);
+    let event = push(
+        field(m, "events"),
+        two(
+            op,
+            if failed
+            {
+                "error"
+            }
+            else
+            {
+                "ok"
+            }
+        )
+    );
+    if failed
+    {
+        os_error()
+    }
+    else
+    {
+        none()
+    }
+}
+
+fn flush_memory(m: Int) -> Int
+{
+    record(m, "flush")
+}
+
+fn close_memory(m: Int) -> Int
+{
+    record(m, "close")
+}
+
+fn sync_memory(m: Int) -> Int
+{
+    let event = record(m, "sync");
+    let snapshot = write(m, "durable", output(m));
+    none()
+}
+
+// The descriptor-relative open, close and no-follow checks remain platform code.
+fn directory(root: Int, create: Int) -> Int
+{
+    let d = if flag(create)
+    {
+        allocate("Directory")
+    }
+    else
+    {
+        bad("InvalidInput", "expected create flag")
+    };
+    let path = write(d, "_root", root);
+    let status = write(d, "_used", boolean(false));
+    let mode = write(d, "_create", create);
+    write(d, "_fd", none())
+}
+
+fn path_error() -> Int
+{
+    bad("InvalidPath", "invalid path")
+}
+
+fn valid_parts(names: Int, i: Int) -> Int
+{
+    if i == size(names)
+    {
+        names
+    }
+    else
+    {
+        if equal(index(names, i), ".") || equal(index(names, i), "..") || size(index(names, i)) == 0
+        {
+            path_error()
+        }
+        else
+        {
+            valid_parts(names, i + 1)
+        }
+    }
+}
+
+fn components(path: Int) -> Int
+{
+    if !host_type(path, "str") || contains(path, "\u0000") || contains(path, "\\")
+        || contains(path, ":") || !utf8_ok(path)
+    {
+        path_error()
+    }
+    else
+    {
+        valid_parts(split_path(path), 0)
+    }
+}
+
+fn stream(provider: Int, capacity: Int, newline: Int, token: Int) -> Int
+{
+    let s = if nat(capacity)
+    {
+        allocate("Stream")
+    }
+    else
+    {
+        bad("InvalidInput", "invalid buffer capacity")
+    };
+    let eol = if bytes(newline) && (equal(newline, utf8("\n")) || equal(newline, utf8("\r\n")))
+    {
+        newline
+    }
+    else
+    {
+        bad("InvalidInput", "expected LF or CRLF")
+    };
+    let p = write(s, "_provider", provider);
+    let cancel_key = write(
+        s,
+        "_token",
+        if is_none(token)
+        {
+            cancel_token()
+        }
+        else
+        {
+            token
+        }
+    );
+    let cap = write(s, "_capacity", capacity);
+    let lf = write(s, "_newline", eol);
+    let views = write(s, "_views", registry());
+    let state = write(s, "_state", "new");
+    let loan = write(s, "_loan", none());
+    let data = write(s, "_buffer", new_bytes());
+    let dirty = write(s, "_dirty", boolean(false));
+    let sink = write(s, "_sink", stream_sink(provider));
+    let bytes_sent = write(s, "committed", integer(0));
+    write(s, "close_error", none())
+}
+
+fn enter_stream(s: Int) -> Int
+{
+    let acquired = if equal(field(s, "_state"), "new")
+    {
+        reserve(field(s, "_provider"))
+    }
+    else
+    {
+        bad("Closed", "cannot reopen stream")
+    };
+    write(s, "_state", "open")
+}
+
+fn revoke(s: Int) -> Int
+{
+    let changed = if equal(field(s, "_state"), "open")
+    {
+        write(s, "_state", "revoked")
+    }
+    else
+    {
+        s
+    };
+    none()
+}
+
+fn live(s: Int) -> Int
+{
+    let state = field(s, "_state");
+    if !equal(state, "open")
+    {
+        error(
+            if equal(state, "revoked")
+            {
+                "Revoked"
+            }
+            else
+            {
+                "Closed"
+            },
+            join_text("stream ", state),
+            field(s, "committed")
+        )
+    }
+    else
+    {
+        if truth(field(field(s, "_token"), "cancelled"))
+        {
+            error("Cancelled", "cancelled", field(s, "committed"))
+        }
+        else
+        {
+            s
+        }
+    }
+}
+
+fn rights(values: Int) -> Int
+{
+    let base = unique(values);
+    let r = if contains(base, "read")
+    {
+        include(base, "read_text")
+    }
+    else
+    {
+        base
+    };
+    if contains(base, "write")
+    {
+        include(r, "write_text")
+    }
+    else
+    {
+        r
+    }
+}
+
+fn new_view(s: Int) -> Int
+{
+    write(allocate("View"), "_owner", s)
+}
+
+fn grant(s: Int, requested: Int) -> Int
+{
+    let owner = live(s);
+    let keys = rights(requested);
+    if size(keys) == 0 || !subset(keys, rights(rights_of(field(owner, "_provider"))))
+    {
+        bad("Denied", "owner lacks requested right")
+    }
+    else
+    {
+        register(field(owner, "_views"), new_view(owner), keys)
+    }
+}
+
+fn require_view(v: Int, keys: Int) -> Int
+{
+    let s = live(field(v, "_owner"));
+    if !subset(keys, lookup(field(s, "_views"), v))
+    {
+        bad("Denied", "missing stream right")
+    }
+    else
+    {
+        if is_none(field(s, "_loan"))
+        {
+            s
+        }
+        else
+        {
+            bad("Busy", "exclusive writer borrow active")
+        }
+    }
+}
+
+fn require_right(v: Int, key: Int) -> Int
+{
+    require_view(v, push(buffer(), key))
+}
+
+fn narrow(v: Int, keys: Int) -> Int
+{
+    grant(require_view(v, keys), keys)
+}
+
+fn fetch(v: Int, key: Int, n: Int) -> Int
+{
+    let s = require_right(v, key);
+    let data = if nat(n) && less(integer(0), n) && less(n, integer(2147483648))
+    {
+        input_block(field(s, "_provider"), n)
+    }
+    else
+    {
+        bad("InvalidInput", "invalid read size")
+    };
+    if bytes(data) && size(data) <= number(n)
+    {
+        data
+    }
+    else
+    {
+        bad("Provider", "invalid read result")
+    }
+}
+
+fn read(v: Int, n: Int) -> Int
+{
+    fetch(v, "read", n)
+}
+
+fn read_line(v: Int) -> Int
+{
+    line_loop(v, new_bytes())
+}
+
+fn line_loop(v: Int, line: Int) -> Int
+{
+    let b = fetch(v, "read_text", integer(1));
+    let n = size(line);
+    if size(b) == 0
+    {
+        if n == 0
+        {
+            none()
+        }
+        else
+        {
+            as_text(immutable(line))
+        }
+    }
+    else
+    {
+        if number(index(b, 0)) == 10
+        {
+            if n > 0 && number(index(line, n - 1)) == 13
+            {
+                as_text(immutable(cut(line, integer(0), integer(n - 1))))
+            }
+            else
+            {
+                as_text(immutable(line))
+            }
+        }
+        else
+        {
+            line_loop(v, append_data(line, b))
+        }
+    }
+}
+
+// Re-check revocation and account for each prefix before retrying.
+fn failure(s: Int, op: Int) -> Int
+{
+    if equal(op, "sync_io")
+    {
+        s
+    }
+    else
+    {
+        write(s, "_state", "failed")
+    }
+}
+
+fn send_io(s: Int, data: Int) -> Int
+{
+    send_loop(s, readonly(data), 0)
+}
+
+fn send_loop(s: Int, data: Int, i: Int) -> Int
+{
+    if i == size(data)
+    {
+        none()
+    }
+    else
+    {
+        advance(
+            s,
+            data,
+            i,
+            output_block(field(live(s), "_sink"), cut(data, integer(i), integer(size(data))))
+        )
+    }
+}
+
+fn advance(s: Int, data: Int, i: Int, r: Int) -> Int
+{
+    let n = field(r, "committed");
+    let updated = write(s, "committed", plus(field(s, "committed"), n));
+    let code = field(r, "error");
+    if size(code) > 0 || number(n) == 0
+    {
+        bad(
+            if size(code) > 0
+            {
+                code
+            }
+            else
+            {
+                "NoProgress"
+            },
+            "write failed"
+        )
+    }
+    else
+    {
+        send_loop(s, data, i + number(n))
+    }
+}
+
+fn drain(s: Int) -> Int
+{
+    let buf = field(s, "_buffer");
+    let data = immutable(buf);
+    let reset = clear(buf);
+    if size(data) == 0
+    {
+        none()
+    }
+    else
+    {
+        trap(s, "send_io", data)
+    }
+}
+
+fn queue(s: Int, data: Int) -> Int
+{
+    let cap = field(s, "_capacity");
+    let buf = field(s, "_buffer");
+    let dirty = write(s, "_dirty", boolean(true));
+    let room = if less(cap, integer(size(buf) + size(data)))
+    {
+        drain(s)
+    }
+    else
+    {
+        none()
+    };
+    if !less(integer(size(data)), cap)
+    {
+        trap(s, "send_io", data)
+    }
+    else
+    {
+        if equal(integer(size(append_data(buf, data))), cap)
+        {
+            drain(s)
+        }
+        else
+        {
+            none()
+        }
+    }
+}
+
+fn enqueue(s: Int, data: Int) -> Int
+{
+    if size(data) == 0
+    {
+        none()
+    }
+    else
+    {
+        queue(s, data)
+    }
+}
+
+fn write_bytes(v: Int, data: Int) -> Int
+{
+    let s = require_right(v, "write");
+    if bytes(data)
+    {
+        enqueue(s, data)
+    }
+    else
+    {
+        bad("InvalidInput", "expected Bytes")
+    }
+}
+
+fn write_text(v: Int, text: Int, line: Int) -> Int
+{
+    let s = require_right(v, "write_text");
+    if is_text(text) && flag(line)
+    {
+        enqueue(
+            s,
+            if truth(line)
+            {
+                plus(text_bytes(text), field(s, "_newline"))
+            }
+            else
+            {
+                text_bytes(text)
+            }
+        )
+    }
+    else
+    {
+        bad("InvalidInput", "expected Text and line flag")
+    }
+}
+
+fn bind_text(v: Int, line: Int) -> Int
+{
+    let key = identity();
+    let s = write(require_right(v, "write_text"), "_loan", key);
+    closure(v, key, line)
+}
+
+fn saturate(v: Int, key: Int, line: Int, text: Int) -> Int
+{
+    let s = live(field(v, "_owner"));
+    let used = if same(field(s, "_loan"), key)
+    {
+        write(s, "_loan", none())
+    }
+    else
+    {
+        bad("Consumed", "writer already used")
+    };
+    write_text(v, text, line)
+}
+
+fn flush_io(s: Int, unit: Int) -> Int
+{
+    let sent = io_action(field(s, "_provider"), "flush");
+    let changed = write(s, "_dirty", boolean(false));
+    none()
+}
+
+fn sync_io(s: Int, unit: Int) -> Int
+{
+    io_action(field(s, "_provider"), "sync")
+}
+
+fn flush_owner(s: Int) -> Int
+{
+    let sent = drain(live(s));
+    trap(live(s), "flush_io", none())
+}
+
+fn flush(v: Int) -> Int
+{
+    flush_owner(require_right(v, "write_text"))
+}
+
+fn sync(v: Int) -> Int
+{
+    let s = require_view(v, two("write_text", "sync"));
+    let flushed = flush_owner(s);
+    trap(live(s), "sync_io", none())
+}
+
+fn exit_stream(s: Int, exc_type: Int, exc: Int, tb: Int) -> Int
+{
+    let dirty = is_none(exc) && !equal(field(s, "_state"), "failed") && truth(field(s, "_dirty"));
+    on_exit(s, exc, dirty)
+}
+
+fn shutdown(s: Int, suppress: Int) -> Int
+{
+    let status = write(s, "_state", "closed");
+    let views = clear(field(s, "_views"));
+    let bytes_discarded = clear(field(s, "_buffer"));
+    let loan = write(s, "_loan", none());
+    finish_close(s, suppress)
+}

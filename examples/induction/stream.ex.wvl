@@ -1,0 +1,22 @@
+def invariant(value: Nat) -> Bool do
+  even(value)
+end
+
+def Direct(outbox: Sender, n: Nat) -> Process do
+  sent = send(outbox, n)
+  Direct(outbox, succ(succ(n)))
+end
+
+def Routed(outbox: Sender, n: Nat) -> Process do
+  wire = channel()
+  writer = spawn(PublishNat(wire, n))
+  payload = receive(wire)
+  sent = send(outbox, payload)
+  Routed(outbox, succ(succ(n)))
+end
+
+def main() -> Process do
+  start = base(0)
+  live = progress(ready_receiver, weak_fairness)
+  equivalent(Direct, Routed)
+end

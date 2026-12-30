@@ -1,0 +1,235 @@
+module UI
+
+import DOM (
+    Element,
+    create,
+    exists,
+    append,
+    remove,
+    setAttr,
+    setStyle,
+    setText,
+    setInt,
+    on,
+    subscribed,
+    find,
+    focus
+)
+
+export
+    Property,
+    Props,
+    Html,
+    Children,
+    props,
+    attr,
+    style,
+    number,
+    listen,
+    children,
+    child,
+    one,
+    pair,
+    three,
+    h,
+    leaf,
+    button,
+    mount,
+    replace,
+    replaceFocused,
+    decimal
+
+// Hiccup-style nodes are data. A leaf is plain text even when its content
+// contains markup. An event property subscribes the element's id to the
+// application's event handler. Use a distinct id for each control.
+enum Property
+{
+    Attribute(name: Text, value: Text),
+    Style(name: Text, value: Text),
+    Integer(name: Text, value: Int),
+    Listen(kind: Text)
+}
+
+type Props = Vec<Property>
+type Children = Vec<Html>
+
+enum Html
+{
+    Tag(name: Text, properties: Props, children: Children),
+    Leaf(name: Text, properties: Props, text: Text)
+}
+
+fn props() -> Props
+{
+    Props_empty()
+}
+
+fn attr(p: Props, name: Text, value: Text) -> Props
+{
+    Props_push(p, Attribute(name, value))
+}
+
+fn number(p: Props, name: Text, value: Int) -> Props
+{
+    Props_push(p, Integer(name, value))
+}
+
+fn style(p: Props, name: Text, value: Text) -> Props
+{
+    Props_push(p, Style(name, value))
+}
+
+fn listen(p: Props, kind: Text) -> Props
+{
+    Props_push(p, Listen(kind))
+}
+
+fn children() -> Children
+{
+    Children_empty()
+}
+
+fn child(nodes: Children, next: Html) -> Children
+{
+    Children_push(nodes, next)
+}
+
+fn one(a: Html) -> Children
+{
+    child(children(), a)
+}
+
+fn pair(a: Html, b: Html) -> Children
+{
+    child(one(a), b)
+}
+
+fn three(a: Html, b: Html, c: Html) -> Children
+{
+    child(pair(a, b), c)
+}
+
+fn h(tag: Text, p: Props, nodes: Children) -> Html
+{
+    Tag(tag, p, nodes)
+}
+
+fn leaf(tag: Text, p: Props, content: Text) -> Html
+{
+    Leaf(tag, p, content)
+}
+
+fn button(id: Text, p: Props, content: Text) -> Html
+{
+    leaf("button", listen(attr(attr(p, "id", id), "type", "button"), "click"), content)
+}
+
+fn digits(x: Int) -> Text
+{
+    let n = x % 10;
+    let last = char_text(
+        char_of(
+            48 + if n < 0
+            {
+                -n
+            }
+            else
+            {
+                n
+            }
+        )
+    );
+    if x / 10 == 0
+    {
+        last
+    }
+    else
+    {
+        text_concat(digits(x / 10), last)
+    }
+}
+
+fn decimal(x: Int) -> Text
+{
+    if x < 0
+    {
+        text_concat("-", digits(x))
+    }
+    else
+    {
+        digits(x)
+    }
+}
+
+fn applyProperty(e: Element, p: Property) -> Bool
+{
+    cases(
+        p,
+        Attribute(k, v), setAttr(e, k, v),
+        Style(k, v), setStyle(e, k, v),
+        Integer(k, v), setInt(e, k, v),
+        Listen(k), subscribed(on(e, k))
+    )
+}
+
+fn applyAll(e: Element, p: Props, i: Int) -> Bool
+{
+    i == Props_len(p) || (applyProperty(e, Props_get(p, i)) && applyAll(e, p, i + 1))
+}
+
+fn mountChildren(e: Element, nodes: Children, i: Int) -> Bool
+{
+    i == Children_len(nodes) || (mount(e, Children_get(nodes, i)) && mountChildren(e, nodes, i + 1))
+}
+
+fn fill(e: Element, view: Html) -> Bool
+{
+    cases(
+        view,
+        Tag(_, p, nodes), applyAll(e, p, 0) && mountChildren(e, nodes, 0),
+        Leaf(_, p, s), applyAll(e, p, 0) && setText(e, s)
+    )
+}
+
+fn discard(e: Element) -> Bool
+{
+    let removed = remove(e);
+    false
+}
+// Construct off-screen first. An unsupported property or child discards
+// the new subtree and its listeners without changing the previous view.
+fn render(parent: Element, view: Html, clear: Bool) -> Bool
+{
+    let tag = cases(view, Tag(name, _, _), name, Leaf(name, _, _), name);
+    let e = create(tag);
+    if !exists(e)
+    {
+        false
+    }
+    else
+    {
+        if exists(parent) && fill(e, view) && (!clear || setText(parent, "")) && append(parent, e)
+        {
+            true
+        }
+        else
+        {
+            discard(e)
+        }
+    }
+}
+
+fn mount(parent: Element, view: Html) -> Bool
+{
+    render(parent, view, false)
+}
+
+fn replace(parent: Element, view: Html) -> Bool
+{
+    render(parent, view, true)
+}
+
+fn replaceFocused(parent: Element, view: Html, id: Text) -> Bool
+{
+    replace(parent, view) && (id == "" || focus(find(id)))
+}

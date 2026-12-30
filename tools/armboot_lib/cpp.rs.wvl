@@ -1,0 +1,536 @@
+module CppEmitter
+
+import IRData (
+    Regs,
+    Test,
+    Tests,
+    Op,
+    Ops,
+    Root,
+    Roots,
+    Block
+)
+import JSCodegen (
+    Links
+)
+import TypeData (
+    Names
+)
+import BuildFiles (
+    cat,
+    join,
+    decimal
+)
+
+export
+    emit
+
+// Native bootstrap backend. globals holds quoted ABI names. direct holds
+// arity-qualified C++ symbols. Local binders always take precedence.
+struct Frame
+{
+    code: Ops,
+    globals: Links,
+    direct: Links,
+    literals: Links,
+    locals: Links,
+    owner: Text,
+    arity: Int
+}
+
+struct Pattern
+{
+    guard: Text,
+    frame: Frame
+}
+
+fn local(c: Frame, k: Text, x: Text) -> Frame
+{
+    with_Frame_locals(c, Links_put(Frame_locals(c), k, x))
+}
+
+fn variable(c: Frame, k: Text) -> Text
+{
+    if Links_has(Frame_locals(c), k)
+    {
+        Links_get(Frame_locals(c), k)
+    }
+    else
+    {
+        join("::lookup(", Links_get(Frame_globals(c), k), ")")
+    }
+}
+
+fn child(c: Frame, args: Regs, i: Int) -> Text
+{
+    expression(c, Regs_get(args, i))
+}
+
+fn items(c: Frame, args: Regs, i: Int, out: Text) -> Text
+{
+    if i == Regs_len(args)
+    {
+        cat(out, "}")
+    }
+    else
+    {
+        items(
+            c,
+            args,
+            i + 1,
+            join(
+                out,
+                if i == 0
+                {
+                    ""
+                }
+                else
+                {
+                    ","
+                },
+                child(c, args, i)
+            )
+        )
+    }
+}
+
+fn tuple(c: Frame, args: Regs) -> Text
+{
+    items(c, args, 0, "Args{")
+}
+
+fn access(path: Text, i: Int) -> Text
+{
+    join("::field(", path, join(",", decimal(i), ")"))
+}
+
+fn children(p: Pattern, test: Test, path: Text, i: Int) -> Pattern
+{
+    let fields = Test_children(test);
+    if i == Tests_len(fields)
+    {
+        p
+    }
+    else
+    {
+        children(pattern(p, Tests_get(fields, i), access(path, i + 1)), test, path, i + 1)
+    }
+}
+
+fn pattern(p: Pattern, test: Test, path: Text) -> Pattern
+{
+    let binder = Test_binder(test);
+    let tag = Test_ordinal(test);
+    let previous = Pattern_guard(p);
+    if tag < 0
+    {
+        if binder == "_"
+        {
+            p
+        }
+        else
+        {
+            with_Pattern_frame(p, local(Pattern_frame(p), binder, path))
+        }
+    }
+    else
+    {
+        let_guard(
+            p,
+            test,
+            path,
+            join(
+                previous,
+                if previous == ""
+                {
+                    ""
+                }
+                else
+                {
+                    " && "
+                },
+                join("::number(", access(path, 0), cat(")==", decimal(tag)))
+            )
+        )
+    }
+}
+
+fn let_guard(p: Pattern, test: Test, path: Text, guard: Text) -> Pattern
+{
+    children(with_Pattern_guard(p, guard), test, path, 0)
+}
+
+fn alternative(p: Pattern, r: Int) -> Text
+{
+    let guard = Pattern_guard(p);
+    join(
+        "if(",
+        if guard == ""
+        {
+            "true"
+        }
+        else
+        {
+            guard
+        },
+        join(") return ", expression(Pattern_frame(p), r), ";")
+    )
+}
+
+fn arms(c: Frame, op: Op, path: Text, i: Int, out: Text) -> Text
+{
+    if i == Tests_len(Op_tests(op))
+    {
+        cat(out, "throw std::runtime_error(\"nonexhaustive match\");})()")
+    }
+    else
+    {
+        arms(
+            c,
+            op,
+            path,
+            i + 1,
+            cat(
+                out,
+                alternative(
+                    pattern(Pattern("", c), Tests_get(Op_tests(op), i), path),
+                    Regs_get(Op_inputs(op), i + 1)
+                )
+            )
+        )
+    }
+}
+
+fn select_arm(c: Frame, op: Op, r: Int) -> Text
+{
+    let path = cat("scrutinee", decimal(r));
+    arms(
+        c,
+        op,
+        path,
+        0,
+        join("([&]() -> V {const V ", path, join("=", child(c, Op_inputs(op), 0), ";"))
+    )
+}
+
+fn opcode(k: Text) -> Text
+{
+    if k == "+"
+    {
+        "add"
+    }
+    else
+    {
+        if k == "-"
+        {
+            "sub"
+        }
+        else
+        {
+            if k == "*"
+            {
+                "mul"
+            }
+            else
+            {
+                if k == "/"
+                {
+                    "divide"
+                }
+                else
+                {
+                    if k == "%"
+                    {
+                        "rem"
+                    }
+                    else
+                    {
+                        if k == "<"
+                        {
+                            "lt"
+                        }
+                        else
+                        {
+                            if k == "<="
+                            {
+                                "le"
+                            }
+                            else
+                            {
+                                if k == ">"
+                                {
+                                    "gt"
+                                }
+                                else
+                                {
+                                    if k == ">="
+                                    {
+                                        "ge"
+                                    }
+                                    else
+                                    {
+                                        if text_at(k, 0) == '='
+                                        {
+                                            "eq"
+                                        }
+                                        else
+                                        {
+                                            "ne"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn is_call(k: Text) -> Bool
+{
+    k == "call" || k == "call0" || k == "call1" || k == "call2"
+}
+
+fn application(c: Frame, key: Text, args: Regs) -> Text
+{
+    let full = join(key, ".", decimal(Regs_len(args)));
+    let params = tuple(c, args);
+    if Links_has(Frame_locals(c), key)
+    {
+        join("::apply(", variable(c, key), join(",", params, ")"))
+    }
+    else
+    {
+        if Links_has(Frame_direct(c), full)
+        {
+            join(Links_get(Frame_direct(c), full), "(", cat(params, ")"))
+        }
+        else
+        {
+            join("::call(", Links_get(Frame_globals(c), key), join(",", params, ")"))
+        }
+    }
+}
+
+fn branch(c: Frame, args: Regs) -> Text
+{
+    join(
+        "(::truth(",
+        child(c, args, 0),
+        join(") ? ", child(c, args, 1), join(" : ", child(c, args, 2), ")"))
+    )
+}
+
+fn logic(c: Frame, k: Text, args: Regs) -> Text
+{
+    let sep = if k == "and"
+    {
+        ") && ::truth("
+    }
+    else
+    {
+        ") || ::truth("
+    };
+    join("::boolean(::truth(", child(c, args, 0), join(sep, child(c, args, 1), "))"))
+}
+
+fn operation(c: Frame, k: Text, args: Regs) -> Text
+{
+    if k == "if"
+    {
+        branch(c, args)
+    }
+    else
+    {
+        if k == "and" || k == "or"
+        {
+            logic(c, k, args)
+        }
+        else
+        {
+            if k == "not"
+            {
+                join("::boolean(!::truth(", child(c, args, 0), "))")
+            }
+            else
+            {
+                if k == "neg"
+                {
+                    join("binary(Op::sub,Args{::integer(0),", child(c, args, 0), "})")
+                }
+                else
+                {
+                    if k == "bind" || k == "invoke"
+                    {
+                        join("apply_pair(", tuple(c, args), ")")
+                    }
+                    else
+                    {
+                        if k == "dispatch"
+                        {
+                            join("dispatch(", tuple(c, args), ")")
+                        }
+                        else
+                        {
+                            join("binary(Op::", opcode(k), join(",", tuple(c, args), ")"))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn expression(c: Frame, r: Int) -> Text
+{
+    let op = Ops_get(Frame_code(c), r);
+    let k = Op_code(op);
+    let args = Op_inputs(op);
+    if k == "var"
+    {
+        variable(c, Op_value(op))
+    }
+    else
+    {
+        if k == "switch"
+        {
+            select_arm(c, op, r)
+        }
+        else
+        {
+            if is_call(k)
+            {
+                application(c, Op_value(op), args)
+            }
+            else
+            {
+                if Regs_len(args) == 0
+                {
+                    Links_get(Frame_literals(c), decimal(r))
+                }
+                else
+                {
+                    operation(c, k, args)
+                }
+            }
+        }
+    }
+}
+// Tail calls update all arguments together, after evaluating each in order.
+fn terminal(c: Frame, r: Int) -> Text
+{
+    let op = Ops_get(Frame_code(c), r);
+    let args = Op_inputs(op);
+    let key = Op_value(op);
+    if Op_code(op) == "if"
+    {
+        join(
+            join("if(::truth(", child(c, args, 0), ")){\n"),
+            terminal(c, Regs_get(args, 1)),
+            join("\n}else{\n", terminal(c, Regs_get(args, 2)), "\n}")
+        )
+    }
+    else
+    {
+        if is_call(Op_code(op)) && key == Frame_owner(c) && !Links_has(Frame_locals(c), key)
+            && Regs_len(args) == Frame_arity(c)
+        {
+            join("a=", tuple(c, args), ";\ncontinue;")
+        }
+        else
+        {
+            join("return ", expression(c, r), ";")
+        }
+    }
+}
+
+fn statement(c: Frame, roots: Roots, i: Int, out: Text, item: Root, value: Text) -> Text
+{
+    let k = Root_action(item);
+    let id = cat("v", decimal(i));
+    let name = if k == "body"
+    {
+        "result"
+    }
+    else
+    {
+        Root_name(item)
+    };
+    if k == "requires" || k == "ensures"
+    {
+        statements(
+            c,
+            roots,
+            i + 1,
+            join(
+                out,
+                join("if(!::truth(", value, ")) throw std::runtime_error(\""),
+                cat(k, " failed\");\n")
+            )
+        )
+    }
+    else
+    {
+        statements(
+            local(c, name, id),
+            roots,
+            i + 1,
+            join(out, join("const V ", id, "="), cat(value, ";\n"))
+        )
+    }
+}
+
+fn current(c: Frame, roots: Roots, i: Int, out: Text, item: Root) -> Text
+{
+    if Root_action(item) == "body" && i + 1 == Roots_len(roots)
+    {
+        join(out, terminal(c, Root_register(item)), "\n}")
+    }
+    else
+    {
+        statement(c, roots, i, out, item, expression(c, Root_register(item)))
+    }
+}
+
+fn statements(c: Frame, roots: Roots, i: Int, out: Text) -> Text
+{
+    if i == Roots_len(roots)
+    {
+        join(out, "return ", cat(variable(c, "result"), ";\n}"))
+    }
+    else
+    {
+        current(c, roots, i, out, Roots_get(roots, i))
+    }
+}
+
+fn parameters(c: Frame, b: Block, i: Int) -> Text
+{
+    if i == Frame_arity(c)
+    {
+        statements(c, Block_roots(b), 0, "Args a=input;\nfor(;;){\n")
+    }
+    else
+    {
+        parameters(local(c, Names_get(Block_params(b), i), join("a[", decimal(i), "]")), b, i + 1)
+    }
+}
+
+fn emit(b: Block, globals: Links, direct: Links, literals: Links) -> Text
+{
+    parameters(
+        Frame(
+            Block_code(b),
+            globals,
+            direct,
+            literals,
+            Links_empty(),
+            Block_name(b),
+            Names_len(Block_params(b))
+        ),
+        b,
+        0
+    )
+}

@@ -1,0 +1,5 @@
+fn boost(x: Int) -> Int
+{
+    let inc = add_two(2);
+    inc(select(x))
+}

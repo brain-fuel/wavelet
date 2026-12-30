@@ -1,0 +1,206 @@
+module UnaryLaws
+
+import LawReader (
+    Spec,
+    Laws,
+    Law,
+    readSpec,
+    validSpec
+)
+import LawConcrete (
+    runLaw,
+    runExamples
+)
+import LawFinite (
+    Domain,
+    Report,
+    Verdict,
+    passed
+)
+import LawPortable (
+    program
+)
+
+export
+    main,
+    source,
+    passing,
+    failing,
+    vacuous,
+    restricted,
+    overflow,
+    guarded,
+    impossible,
+    unsafe,
+    broken,
+    badExample
+
+// Also accepted by standalone LawSpec 0.31.1, language profile 1.0-rc.2.
+fn cat(a: Text, b: Text) -> Text
+{
+    text_concat(a, b)
+}
+
+fn source() -> Text
+{
+    let codec =
+        "unit beta.flags\nfunction encode (b :: Bool) -> Int32 is if b then 1 else 0 end if end function\nfunction decode (n :: Int32) -> Bool is n = 1 end function\n";
+    let pair =
+        "function positive (x :: Int32) -> Bool is x > 0 end function\nfunction other (x :: Int32) -> Bool is 0 < x end function\n";
+    let predicates =
+        "function valid (x :: Int32) -> Bool is x = 0 || x = 1 end function\nfunction agrees (b :: Bool) -> Bool is decode (encode b) = b end function\n";
+    let claims =
+        "law \"|same predicate| is definition: apply law \"|equivalent| positive other end definition end law\nlaw \"|valid flags| is definition: apply law \"|satisfies| agrees end definition end law\n";
+    let trips =
+        "law \"|flags round trip| is definition: apply law \"|round trip identity is preserved| encode decode end definition example \"|flag|: x = true expect encode x = 1 end example end law\nlaw \"|on valid tags| is definition: apply law \"|left inverse when| valid encode decode end definition example \"|tag|: x = 0 expect decode x = false end example end law\nend unit\n";
+    cat(cat(codec, pair), cat(predicates, cat(claims, trips)))
+}
+
+fn statement(guard: Text, kind: Text) -> Text
+{
+    let a =
+        "unit limits function ident (x :: Int32) -> Int32 is x end function function safe (x :: Int32) -> Bool is ";
+    let b =
+        " end function function inc (x :: Int32) -> Int32 is x + 1 end function function dec (x :: Int32) -> Int32 is x - 1 end function law \"|bound| is definition: apply law \"|";
+    cat(cat(a, guard), cat(b, cat(kind, " end definition end law end unit")))
+}
+
+fn condition(guard: Text) -> Text
+{
+    statement(guard, "left inverse when| safe dec inc")
+}
+
+fn guarded() -> Text
+{
+    condition("x < 2147483647")
+}
+
+fn impossible() -> Text
+{
+    condition("false")
+}
+
+fn unsafe() -> Text
+{
+    condition("true")
+}
+
+fn broken() -> Text
+{
+    statement("true", "equivalent| inc dec")
+}
+
+fn lower(t: Text) -> Text
+{
+    program(readSpec(t), 42, 16)
+}
+
+fn passing() -> Text
+{
+    lower(source())
+}
+
+fn failing() -> Text
+{
+    lower(broken())
+}
+
+fn vacuous() -> Text
+{
+    lower(impossible())
+}
+
+fn restricted() -> Text
+{
+    lower(guarded())
+}
+
+fn overflow() -> Text
+{
+    lower(unsafe())
+}
+
+fn accepts(s: Spec) -> Bool
+{
+    let whole = Domain(-2, 2);
+    let flags = Domain(0, 1);
+    let last = runLaw(s, 3, whole, 5);
+    validSpec(s) && Laws_len(Spec_laws(s)) == 4
+        && Law_predicate(Laws_get(Spec_laws(s), 3)) == "valid" && passed(runExamples(s, 2, 1))
+        && passed(runExamples(s, 3, 1)) && passed(runLaw(s, 0, whole, 5))
+        && passed(runLaw(s, 1, flags, 2)) && passed(runLaw(s, 2, flags, 2))
+        && !passed(runLaw(s, 2, whole, 5)) && passed(last) && Report_skipped(last) == 3
+        && Report_accepted(last) == 2
+}
+
+fn negative() -> Bool
+{
+    let range = Domain(2147483646, 2147483647);
+    let incomplete = runLaw(readSpec(impossible()), 0, range, 2);
+    let counter = runLaw(readSpec(broken()), 0, Domain(4, 4), 1);
+    passed(runLaw(readSpec(guarded()), 0, range, 2)) && !passed(incomplete)
+        && Report_skipped(incomplete) == 2 && !passed(runLaw(readSpec(unsafe()), 0, range, 2))
+        && cases(
+        Report_verdict(counter),
+        Counterexample(x, y, z, a, b), x == 4 && a == 5 && b == 3,
+        _, false
+    )
+}
+
+fn reject(kind: Text) -> Bool
+{
+    !validSpec(readSpec(statement("true", kind)))
+}
+
+// A guard restricts the quantified law. An explicit example is still
+// checked even when the chosen input lies outside the guard.
+fn explicit(test: Text) -> Text
+{
+    let start =
+        "unit guard function positive (x :: Int32) -> Bool is x > 0 end function function ident (x :: Int32) -> Int32 is x end function ";
+    let law =
+        "law \"|restricted| is definition: apply law \"|left inverse when| positive ident ident end definition example \"|zero|: x = 0 expect ";
+    cat(cat(start, law), cat(test, " end example end law end unit"))
+}
+
+fn badExample() -> Text
+{
+    lower(explicit("ident x = 1"))
+}
+
+fn exampleChecks() -> Bool
+{
+    let s = readSpec(explicit("ident x = 1"));
+    validSpec(s) && passed(runLaw(s, 0, Domain(0, 1), 2)) && !passed(runExamples(s, 0, 1))
+        && !validSpec(readSpec(explicit("positive x = false")))
+        && !validSpec(readSpec(explicit("ident x = false")))
+}
+
+fn main() -> Int
+{
+    if !accepts(readSpec(source()))
+    {
+        1
+    }
+    else
+    {
+        if !negative()
+        {
+            2
+        }
+        else
+        {
+            if reject("satisfies| ident") && reject("equivalent| ident safe")
+                && reject("left inverse when| ident dec inc")
+                && reject("left inverse when| dec inc")
+                && reject("round trip identity is preserved| safe inc") && exampleChecks()
+            {
+                42
+            }
+            else
+            {
+                3
+            }
+        }
+    }
+}

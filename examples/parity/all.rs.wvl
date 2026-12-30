@@ -1,0 +1,39 @@
+fn pick<T>(choice: Option<T>, fallback: T) -> T
+{
+    match choice
+    {
+        Some(item) => item,
+        None => fallback
+    }
+}
+
+fn add_two(a: Int, b: Int) -> Int
+    requires
+    {
+        a >= 0
+    }
+    ensures
+    {
+        result >= b
+    }
+{
+    a + b
+}
+
+fn main(x: Int) -> Int
+{
+    let inc = add_two(2);
+    inc(pick::<Int>(Some::<Int>(x), 0))
+}
+
+flow roundtrip(s: Stack<n> / Stack<n>)
+{
+    push(s, 10);
+    pop(s);
+}
+
+law double_flip(x: Bool)
+{
+    !!x == x;
+    by cases x;
+}

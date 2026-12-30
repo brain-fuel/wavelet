@@ -1,0 +1,39 @@
+// The courier grants both workers permission to receive on one bounded FIFO.
+fn Feed(inbox: Sender) -> Process
+{
+    let first = send(inbox, 7);
+    let second = send(inbox, 11);
+    send(inbox, 13)
+}
+
+fn Once(gate: Receiver) -> Process
+{
+    let inbox = receive_receiver(gate);
+    let value = receive(inbox);
+    emit_pair(delivered, 1, value)
+}
+
+fn Twice(gate: Receiver) -> Process
+{
+    let inbox = receive_receiver(gate);
+    let first = receive(inbox);
+    let log = emit_pair(delivered, 2, first);
+    let second = receive(inbox);
+    emit_pair(delivered, 2, second)
+}
+
+fn main() -> Process
+{
+    let gate = channel();
+    let inbox = mailbox(2);
+    let idle = channel();
+    let writer = spawn(Feed(inbox));
+    let worker = spawn(Once(gate));
+    let other = spawn(Twice(gate));
+    let waiting = spawn(Observe(idle));
+    let left = send_receiver(gate, inbox);
+    let right = send_receiver(gate, inbox);
+    let retired = cancel(waiting);
+    let guard = count(observed, 0);
+    count(delivered, 3)
+}

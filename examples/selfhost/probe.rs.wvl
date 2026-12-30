@@ -1,0 +1,21 @@
+module Probe
+
+import Octets (
+    digit,
+    alpha
+)
+
+export
+    main
+
+fn main() -> Int
+{
+    if digit(57) && alpha(65)
+    {
+        17
+    }
+    else
+    {
+        0
+    }
+}

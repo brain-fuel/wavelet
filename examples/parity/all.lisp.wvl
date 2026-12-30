@@ -1,0 +1,21 @@
+(defn pick[T] [choice: Option[T] fallback: T] -> T
+  (match choice
+    [Some item item]
+    [None fallback]))
+
+(defn add-two [a: Int b: Int] -> Int
+  (requires (>= a 0))
+  (ensures (>= result b))
+  (+ a b))
+
+(defn main [x: Int] -> Int
+  (let [inc (add-two 2)]
+    (inc (pick[Int] (Some[Int] x) 0))))
+
+(flow roundtrip [s: Stack[n] / Stack[n]]
+  (push s 10)
+  (pop s))
+
+(law double-flip [x: Bool]
+  (= (not (not x)) x)
+  (by cases x))

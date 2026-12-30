@@ -1,0 +1,92 @@
+module LawViewChecks
+
+import LawViews (
+    project,
+    render,
+    supported
+)
+import LawReader (
+    readSpec
+)
+import LawPortableChecks (
+    passing
+)
+
+export
+    main,
+    rs,
+    py,
+    ml,
+    logo,
+    ex,
+    lisp
+
+fn rs() -> Text
+{
+    render(passing(), "rs")
+}
+
+fn py() -> Text
+{
+    render(passing(), "py")
+}
+
+fn ml() -> Text
+{
+    render(passing(), "ml")
+}
+
+fn logo() -> Text
+{
+    render(passing(), "logo")
+}
+
+fn ex() -> Text
+{
+    render(passing(), "ex")
+}
+
+fn lisp() -> Text
+{
+    render(passing(), "lisp")
+}
+
+// Check the public surface as well as the semantic replay tests. A failed
+// parse, unsupported header or invalid generation request produces no file.
+fn signatures() -> Bool
+{
+    let src = "fn inc(x: Int) -> Int { x + 1 }";
+    render(src, "rs") == "fn inc(x: Int) -> Int\n{\n    x + 1\n}\n"
+        && render(src, "py") == "def inc(x: Int) -> Int:\n    return x + 1\n"
+        && render(src, "ml") == "inc : Int -> Int\ninc x =\n  x + 1\n"
+        && render(src, "logo") == "to inc :x -> Int\n  output :x + 1\nend\n"
+        && render(src, "ex") == "def inc(x: Int) -> Int do\n  x + 1\nend\n"
+        && render(src, "lisp") == "(defn inc [x: Int] -> Int\n  (+ x 1))\n"
+}
+
+fn narrow() -> Bool
+{
+    let source =
+        "unit flag function flip (x :: Bool) -> Bool is not x end function law \"|twice| is definition: apply law \"|involution| flip end definition end law end unit";
+    let model = readSpec(source);
+    project(model, "lisp", 42, 16) != "" && project(model, "lisp", 0, 16) == ""
+        && project(model, "ml", 1, 513) == "" && project(readSpec("broken"), "ml", 1, 1) == ""
+        && !supported("asm") && render("fn f() -> Int { 1 }", "asm") == ""
+        && render("fn f() -> Int {", "ex") == ""
+        && render("fn f() -> Int requires { true } { 1 }", "ml") == ""
+        && render("fn f() -> Int needs { Clock } { now() }", "logo") == ""
+        && render("fn f() -> Text { \"no\" }", "py") == ""
+}
+
+fn main() -> Int
+{
+    if signatures() && narrow() && rs() != "" && py() != "" && ml() != "" && logo() != ""
+        && ex() != "" && lisp() != ""
+    {
+        42
+    }
+    else
+    {
+        0
+    }
+}

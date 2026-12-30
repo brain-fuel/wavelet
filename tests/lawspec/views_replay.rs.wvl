@@ -1,0 +1,279 @@
+module LawReplay
+
+import Symbols (
+    empty_table
+)
+import Lexer (
+    StateRow,
+    Levels,
+    Lexed,
+    start_line,
+    close_layout
+)
+import TokenTree (
+    Tree,
+    Tokens,
+    blank_tree,
+    build_tree,
+    join_tree
+)
+import Syntax (
+    Node,
+    Children
+)
+import ViewUnit (
+    Output,
+    begin,
+    prepare,
+    finish,
+    signatures
+)
+import LawViews (
+    render
+)
+import LawPortableChecks (
+    passing,
+    overflow,
+    seeded,
+    example,
+    failing,
+    masked
+)
+
+export
+    main,
+    replay,
+    matches
+
+// Parse the projected program using the actual six Wavelet front ends.
+// Do not reuse the scalar parser used to drive the projection.
+fn eol(src: Bytes, i: Int) -> Int
+{
+    if i >= byte_len(src) || byte_at(src, i) == 10
+    {
+        i
+    }
+    else
+    {
+        eol(src, i + 1)
+    }
+}
+
+fn tokens(items: Tokens) -> Tree
+{
+    build_tree(items, 0, Tokens_len(items))
+}
+
+fn scan(src: Bytes, view: Int, row: StateRow, acc: Tree) -> Tree needs { State }
+{
+    let i = StateRow_offset(row);
+    if i >= byte_len(src)
+    {
+        join_tree(acc, tokens(close_layout(row, src)))
+    }
+    else
+    {
+        line(src, view, row, acc, eol(src, i))
+    }
+}
+
+fn line(src: Bytes, view: Int, row: StateRow, acc: Tree, end: Int) -> Tree needs { State }
+{
+    let items = start_line(view, src, row, end);
+    let next = StateRow(end + 1, StateRow_row(row) + 1, Lexed_levels(items), Lexed_table(items));
+    let tree = join_tree(acc, tokens(Lexed_tokens(items)));
+    if Lexed_fault(items) != 0
+    {
+        Nothing()
+    }
+    else
+    {
+        scan(src, view, next, tree)
+    }
+}
+
+fn parseFile(src: Text, view: Int) -> Output needs { State }
+{
+    let initial = StateRow(0, 1, Levels_push(Levels_empty(), 0), empty_table());
+    let tree = scan(utf8(src), view, initial, Nothing());
+    if blank_tree(tree)
+    {
+        Output(Children_empty(), "invalid token", "", 1, 1)
+    }
+    else
+    {
+        parseTokens(tree, view)
+    }
+}
+
+fn parseTokens(tree: Tree, view: Int) -> Output
+{
+    let file = prepare(tree, view, false, begin(false));
+    finish(file, signatures(file))
+}
+
+// Discard only source ranges. ML records its result type before the
+// parameter list, so compare the result independently of parameter order.
+fn result(xs: Children, i: Int) -> Text
+{
+    if i == Children_len(xs)
+    {
+        ""
+    }
+    else
+    {
+        if Node_tag(Children_get(xs, i)) == "result"
+        {
+            Node_value(Children_get(xs, i))
+        }
+        else
+        {
+            result(xs, i + 1)
+        }
+    }
+}
+
+fn skip(xs: Children, i: Int) -> Int
+{
+    if i == Children_len(xs)
+    {
+        i
+    }
+    else
+    {
+        advance(xs, i, Node_tag(Children_get(xs, i)))
+    }
+}
+
+fn advance(xs: Children, i: Int, tag: Text) -> Int
+{
+    if tag == "span" || tag == "result"
+    {
+        skip(xs, i + 1)
+    }
+    else
+    {
+        i
+    }
+}
+
+fn spelling(n: Node) -> Text
+{
+    let s = Node_value(n);
+    if Node_tag(n) == "literal" && s == "True"
+    {
+        "true"
+    }
+    else
+    {
+        if Node_tag(n) == "literal" && s == "False"
+        {
+            "false"
+        }
+        else
+        {
+            s
+        }
+    }
+}
+
+fn same(a: Node, b: Node) -> Bool
+{
+    let xs = Node_children(a);
+    let ys = Node_children(b);
+    Node_tag(a) == Node_tag(b) && spelling(a) == spelling(b) && result(xs, 0) == result(ys, 0)
+        && mismatch(xs, ys, 0) == ""
+}
+
+fn mismatch(xs: Children, ys: Children, i: Int) -> Text
+{
+    compare(xs, ys, skip(xs, i), skip(ys, i))
+}
+
+fn compare(xs: Children, ys: Children, i: Int, j: Int) -> Text
+{
+    if i == Children_len(xs) && j == Children_len(ys)
+    {
+        ""
+    }
+    else
+    {
+        if i == Children_len(xs) || j == Children_len(ys)
+        {
+            "different length"
+        }
+        else
+        {
+            if same(Children_get(xs, i), Children_get(ys, j))
+            {
+                compare(xs, ys, skip(xs, i + 1), skip(ys, j + 1))
+            }
+            else
+            {
+                text_concat("mismatch ", Node_value(Children_get(xs, i)))
+            }
+        }
+    }
+}
+
+fn check(xs: Children, src: Text, view: Int) -> Text needs { State }
+{
+    let out = parseFile(src, view);
+    if Output_message(out) != ""
+    {
+        Output_message(out)
+    }
+    else
+    {
+        mismatch(xs, Output_root(out), 0)
+    }
+}
+
+fn compareAll(xs: Children, src: Text) -> Bool needs { State }
+{
+    check(xs, render(src, "rs"), 1) == "" && check(xs, render(src, "py"), 2) == ""
+        && check(xs, render(src, "ml"), 3) == "" && check(xs, render(src, "logo"), 4) == ""
+        && check(xs, render(src, "ex"), 5) == "" && check(xs, render(src, "lisp"), 6) == ""
+}
+
+fn replay(src: Text) -> Bool needs { State }
+{
+    let out = parseFile(src, 1);
+    Output_message(out) == "" && Children_len(Output_root(out)) > 0
+        && compareAll(Output_root(out), src)
+}
+
+fn main() -> Int needs { State }
+{
+    let checked = replay(passing()) && replay(overflow()) && replay(seeded()) && replay(example())
+        && replay(failing()) && replay(masked());
+    if checked && rejects()
+    {
+        42
+    }
+    else
+    {
+        0
+    }
+}
+
+fn rejects() -> Bool needs { State }
+{
+    let source = readFixture();
+    let nodes = Output_root(parseFile(source, 1));
+    !replay("@") && !replay("") && check(nodes, "def main() -> Int:\n    return 1\n", 2) == ""
+        && check(nodes, "def main() -> Int:\n    return 2\n", 2) != ""
+        && check(nodes, "def main() -> Bool:\n    return 1\n", 2) != ""
+}
+
+fn readFixture() -> Text
+{
+    "fn main() -> Int { 1 }\n"
+}
+
+fn matches(reference: Text, projected: Text, view: Int) -> Bool needs { State }
+{
+    let out = parseFile(reference, 1);
+    Output_message(out) == "" && Children_len(Output_root(out)) > 0
+        && check(Output_root(out), projected, view) == ""
+}

@@ -1,0 +1,8 @@
+fn main() -> Int
+    ensures
+    {
+        result == 42
+    }
+{
+    answer(20)
+}

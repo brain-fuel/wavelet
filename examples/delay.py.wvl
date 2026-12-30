@@ -1,0 +1,14 @@
+# How long until the next event?
+def delay(now_s: Int, due: Int) -> Int:
+    requires now_s >= 0
+    requires due >= 0
+    ensures result >= 0
+    ensures result <= due
+    remaining = due - now_s
+    return remaining if remaining > 0 else 0
+
+def main(due: Int) -> Unit needs Clock, Console:
+    requires due >= 0
+    t = now()
+    safe = t if t >= 0 else 0
+    return print(delay(safe, due))

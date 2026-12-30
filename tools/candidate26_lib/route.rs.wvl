@@ -1,0 +1,77 @@
+module Route
+
+import seed.bool (
+    both
+)
+
+export
+    advance
+
+// North is zero and turns are clockwise. Reject a diagonal without
+// emitting either coordinate. Reduce the turn before adding the heading.
+fn bearing(start: Int, turn: Int) -> Int
+{
+    ((start + turn % 360) + 360) % 360
+}
+
+fn point(x: Int, y: Int, angle: Int, steps: Int) -> Int needs { Console }
+{
+    let dx = if angle == 90
+    {
+        steps
+    }
+    else
+    {
+        if angle == 270
+        {
+            -steps
+        }
+        else
+        {
+            0
+        }
+    };
+    let dy = if angle == 0
+    {
+        steps
+    }
+    else
+    {
+        if angle == 180
+        {
+            -steps
+        }
+        else
+        {
+            0
+        }
+    };
+    let east = print(x + dx);
+    let north = print(y + dy);
+    angle
+}
+
+fn advance(x: Int, y: Int, start: Int, turn: Int, steps: Int) -> Int needs { Console }
+    requires
+    {
+        start >= 0 && start < 360 && start % 90 == 0
+    }
+    requires
+    {
+        both(steps >= 0, steps <= 255)
+    }
+    ensures
+    {
+        result == -1 || (result >= 0 && result < 360 && result % 90 == 0)
+    }
+{
+    let angle = bearing(start, turn);
+    if angle % 90 == 0
+    {
+        point(x, y, angle, steps)
+    }
+    else
+    {
+        -1
+    }
+}

@@ -1,0 +1,306 @@
+module DOMEvents
+
+import Browser (
+    Float64
+)
+import DOM (
+    Element,
+    Subscription,
+    onWindow,
+    on
+)
+import DOMHost (
+    domCapture,
+    domCaptured,
+    domObserve,
+    domMotion,
+    domEventInt,
+    domEventReal,
+    domEventFlag,
+    domEventText,
+    domPrevent,
+    domStop
+)
+
+export
+    Event,
+    Modifiers,
+    PointerData,
+    WheelData,
+    WheelUnit,
+    KeyData,
+    current,
+    cancel,
+    stopPropagation,
+    capture,
+    releaseCapture,
+    captured,
+    observeResize,
+    observeMotion,
+    onNavigation,
+    onHashChange,
+    onContextLoss,
+    onContextRestore
+
+// Snapshot inside the event callback. Coordinates are local CSS pixels.
+// Wheel deltas preserve browser precision and units. Returning true from
+// the handler also requests cancellation of the default action.
+struct Modifiers
+{
+    alt: Bool,
+    control: Bool,
+    meta: Bool,
+    shift: Bool
+}
+
+struct PointerData
+{
+    id: Int,
+    device: Text,
+    primary: Bool,
+    button: Int,
+    buttons: Int,
+    x: Float64,
+    y: Float64,
+    pressure: Float64,
+    keys: Modifiers
+}
+
+enum WheelUnit
+{
+    Pixels,
+    Lines,
+    Pages
+}
+
+struct WheelData
+{
+    x: Float64,
+    y: Float64,
+    dx: Float64,
+    dy: Float64,
+    dz: Float64,
+    unit: WheelUnit,
+    keys: Modifiers
+}
+
+struct KeyData
+{
+    key: Text,
+    code: Text,
+    location: Int,
+    repeated: Bool,
+    composing: Bool,
+    keys: Modifiers
+}
+
+enum Event
+{
+    Pointer(kind: Text, id: Text, data: PointerData),
+    Wheel(id: Text, data: WheelData),
+    Keyboard(kind: Text, id: Text, data: KeyData),
+    Composition(kind: Text, id: Text, data: Text),
+    Resize(id: Text, width: Float64, height: Float64),
+    Motion(id: Text, reduced: Bool),
+    Navigation(kind: Text, id: Text),
+    Frame(id: Text, time: Float64),
+    Control(kind: Text, id: Text, x: Float64, y: Float64, value: Text),
+    ContextChange(id: Text, lost: Bool)
+}
+
+fn modifiers() -> Modifiers
+{
+    Modifiers(
+        domEventFlag("altKey"),
+        domEventFlag("ctrlKey"),
+        domEventFlag("metaKey"),
+        domEventFlag("shiftKey")
+    )
+}
+
+fn pointer(x: Float64, y: Float64) -> PointerData
+{
+    PointerData(
+        domEventInt("pointerId"),
+        domEventText("pointerType"),
+        domEventFlag("isPrimary"),
+        domEventInt("button"),
+        domEventInt("buttons"),
+        x,
+        y,
+        domEventReal("pressure"),
+        modifiers()
+    )
+}
+
+fn units(n: Int) -> WheelUnit
+{
+    if n == 1
+    {
+        Lines()
+    }
+    else
+    {
+        if n == 2
+        {
+            Pages()
+        }
+        else
+        {
+            Pixels()
+        }
+    }
+}
+
+fn wheel(x: Float64, y: Float64) -> WheelData
+{
+    let mode = units(domEventInt("deltaMode"));
+    WheelData(
+        x,
+        y,
+        domEventReal("deltaX"),
+        domEventReal("deltaY"),
+        domEventReal("deltaZ"),
+        mode,
+        modifiers()
+    )
+}
+
+fn keyData(value: Text) -> KeyData
+{
+    KeyData(
+        value,
+        domEventText("code"),
+        domEventInt("location"),
+        domEventFlag("repeat"),
+        domEventFlag("isComposing"),
+        modifiers()
+    )
+}
+
+fn current(kind: Text, id: Text, x: Float64, y: Float64, value: Text) -> Event
+{
+    let ptr = text_len(kind) >= 7 && text_slice(kind, 0, 7) == "pointer";
+    let ime = kind == "compositionstart" || kind == "compositionupdate" || kind == "compositionend";
+    if kind == "webglcontextlost" || kind == "webglcontextrestored"
+    {
+        ContextChange(id, kind == "webglcontextlost")
+    }
+    else
+    {
+        if ptr || kind == "gotpointercapture" || kind == "lostpointercapture"
+        {
+            Pointer(kind, id, pointer(x, y))
+        }
+        else
+        {
+            if kind == "wheel"
+            {
+                Wheel(id, wheel(x, y))
+            }
+            else
+            {
+                if kind == "keydown" || kind == "keyup"
+                {
+                    Keyboard(kind, id, keyData(value))
+                }
+                else
+                {
+                    if ime
+                    {
+                        Composition(kind, id, domEventText("data"))
+                    }
+                    else
+                    {
+                        if kind == "resize"
+                        {
+                            Resize(id, x, y)
+                        }
+                        else
+                        {
+                            if kind == "motion"
+                            {
+                                Motion(id, value == "true")
+                            }
+                            else
+                            {
+                                if kind == "popstate" || kind == "hashchange"
+                                {
+                                    Navigation(kind, id)
+                                }
+                                else
+                                {
+                                    if kind == "frame"
+                                    {
+                                        Frame(id, x)
+                                    }
+                                    else
+                                    {
+                                        Control(kind, id, x, y, value)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn cancel() -> Bool
+{
+    domPrevent()
+}
+
+fn stopPropagation() -> Bool
+{
+    domStop()
+}
+
+fn capture(e: Element, pointerId: Int) -> Bool
+{
+    domCapture(Element_handle(e), pointerId, true)
+}
+
+fn releaseCapture(e: Element, pointerId: Int) -> Bool
+{
+    domCapture(Element_handle(e), pointerId, false)
+}
+
+fn captured(e: Element, pointerId: Int) -> Bool
+{
+    domCaptured(Element_handle(e), pointerId)
+}
+
+fn observeResize(e: Element) -> Subscription
+{
+    Subscription(domObserve(Element_handle(e)))
+}
+
+fn observeMotion(id: Text) -> Subscription
+{
+    Subscription(domMotion(id))
+}
+
+fn onNavigation(id: Text) -> Subscription
+{
+    onWindow(id, "popstate")
+}
+
+fn onHashChange(id: Text) -> Subscription
+{
+    onWindow(id, "hashchange")
+}
+
+// Return true on loss to request restoration. Recreate GPU resources
+// on restore. Handles created before a loss have been invalidated.
+fn onContextLoss(e: Element) -> Subscription
+{
+    on(e, "webglcontextlost")
+}
+
+fn onContextRestore(e: Element) -> Subscription
+{
+    on(e, "webglcontextrestored")
+}

@@ -1,0 +1,4 @@
+repeat 5 [
+  forward 170
+  right 144
+]

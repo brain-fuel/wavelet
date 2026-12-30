@@ -1,0 +1,216 @@
+module IRProof
+
+import SMT (
+    Words,
+    Table,
+    Expr,
+    Trees,
+    Param,
+    Params,
+    Goal,
+    Goals,
+    cat,
+    unary,
+    binary,
+    op_name,
+    decimal,
+    assertion,
+    declare,
+    script
+)
+
+export
+    Proof,
+    Indices,
+    Ins,
+    Code,
+    Block,
+    Blocks,
+    symbol,
+    prove,
+    check_all,
+    formulas,
+    term,
+    initial_loc,
+    names,
+    choose
+
+struct Proof
+{
+    name: Text,
+    symbols: Params,
+    goals: Goals
+}
+
+type Indices = Vec<Int>
+
+struct Ins
+{
+    op: Text,
+    loc: Text,
+    args: Indices,
+    value: Text,
+    sort: Text,
+    yes: Int,
+    no: Int,
+    yargs: Indices,
+    nargs: Indices
+}
+
+type Code = Vec<Ins>
+
+struct Block
+{
+    params: Words,
+    code: Code
+}
+
+type Blocks = Vec<Block>
+
+fn initial_loc(bs: Blocks) -> Text
+{
+    Ins_loc(Code_get(Block_code(Blocks_get(bs, 0)), 0))
+}
+
+fn symbol(i: Int) -> Text
+{
+    cat("x", decimal(i))
+}
+
+fn choose(regs: Words, ids: Indices, i: Int, result: Words) -> Words
+{
+    if i == Indices_len(ids)
+    {
+        result
+    }
+    else
+    {
+        choose(regs, ids, i + 1, Words_push(result, Words_get(regs, Indices_get(ids, i))))
+    }
+}
+
+fn names(params: Params, i: Int, result: Words) -> Words
+{
+    if i == Params_len(params)
+    {
+        result
+    }
+    else
+    {
+        names(params, i + 1, Words_push(result, symbol(i)))
+    }
+}
+
+fn declarations(s: Params, i: Int, lines: Text) -> Text
+{
+    if i == Params_len(s)
+    {
+        lines
+    }
+    else
+    {
+        declarations(s, i + 1, cat(lines, declare(symbol(i), Param_sort(Params_get(s, i)))))
+    }
+}
+
+fn facts(path: Words, i: Int, lines: Text) -> Text
+{
+    if i == Words_len(path)
+    {
+        lines
+    }
+    else
+    {
+        facts(path, i + 1, cat(lines, assertion(Words_get(path, i))))
+    }
+}
+
+fn prove(p: Proof, loc: Text, kind: Text, path: Words, goal: Text) -> Proof
+{
+    let header = "(set-option :timeout 5000)\n(set-option :smt.random_seed 0)\n(set-logic QF_NIA)\n";
+    let prefix = declarations(Proof_symbols(p), 0, header);
+    let query = script(facts(path, 0, prefix), goal);
+    let row = Goal(Proof_name(p), loc, kind, query, path, Proof_symbols(p));
+    with_Proof_goals(p, Goals_push(Proof_goals(p), row))
+}
+
+fn child(e: Expr, i: Int) -> Expr
+{
+    Trees_get(Expr_children(e), i)
+}
+
+fn term(e: Expr, env: Table, old: Table) -> Text
+{
+    let op = Expr_op(e);
+    if op == "literal"
+    {
+        Expr_value(e)
+    }
+    else
+    {
+        if op == "var"
+        {
+            Table_get(env, Expr_value(e))
+        }
+        else
+        {
+            if op == "old"
+            {
+                term(child(e, 0), old, Table_empty())
+            }
+            else
+            {
+                if Trees_len(Expr_children(e)) == 1
+                {
+                    unary(op_name(op), term(child(e, 0), env, old))
+                }
+                else
+                {
+                    binary(op_name(op), term(child(e, 0), env, old), term(child(e, 1), env, old))
+                }
+            }
+        }
+    }
+}
+
+fn formulas(items: Trees, env: Table, old: Table, i: Int, path: Words) -> Words
+{
+    if i == Trees_len(items)
+    {
+        path
+    }
+    else
+    {
+        formulas(items, env, old, i + 1, Words_push(path, term(Trees_get(items, i), env, old)))
+    }
+}
+
+fn check_all(
+    p: Proof,
+    loc: Text,
+    kind: Text,
+    path: Words,
+    items: Trees,
+    env: Table,
+    old: Table,
+    i: Int
+) -> Proof
+{
+    if i == Trees_len(items)
+    {
+        p
+    }
+    else
+    {
+        check_all(
+            prove(p, loc, kind, path, term(Trees_get(items, i), env, old)),
+            loc,
+            kind,
+            path,
+            items,
+            env,
+            old,
+            i + 1
+        )
+    }
+}

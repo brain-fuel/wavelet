@@ -1,0 +1,12 @@
+fn main(a: Int, b: Int) -> Checked32
+    requires
+    {
+        a >= -2147483648 && a <= 2147483647
+    }
+    requires
+    {
+        b >= -2147483648 && b <= 2147483647
+    }
+{
+    add_checked(a, b)
+}

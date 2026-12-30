@@ -1,0 +1,13 @@
+module build.runner
+grants
+
+export
+    test_tree
+
+(defn test_tree [data: Bytes] -> Child
+  (needs Process)
+  (let [suite (tool "suite")
+        argv (argument (argument (arguments) "compiler tests") "x; y")
+        report (launch suite argv data)
+        closed (revoke_tool suite)]
+    report))

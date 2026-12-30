@@ -1,0 +1,14 @@
+to branch :size
+  if :size > 5 [
+    forward :size
+    left 28
+    branch (:size * 0.7)
+    right 56
+    branch (:size * 0.7)
+    left 28
+    back :size
+  ]
+end
+
+penup back 110 pendown
+branch 78

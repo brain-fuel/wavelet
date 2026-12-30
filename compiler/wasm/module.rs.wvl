@@ -1,0 +1,210 @@
+module WasmModule
+
+import TypeData (
+    Names,
+    FlagsByName
+)
+import WasmProfile (
+    Procedure,
+    Procedures,
+    targets,
+    inspect,
+    has_console
+)
+import WasmBytes (
+    put,
+    duo,
+    trio,
+    uint,
+    section,
+    spelling,
+    arithmetic
+)
+import WasmBody (
+    body
+)
+
+export
+    compile_wasm,
+    Binary
+
+struct Binary
+{
+    data: Bytes,
+    error: Text
+}
+
+fn header() -> Buffer needs { State }
+{
+    let magic = duo(duo(buffer_new(), 0, 97), 115, 109);
+    duo(duo(magic, 1, 0), 0, 0)
+}
+
+fn arguments(out: Buffer, count: Int) -> Buffer needs { State }
+{
+    if count == 0
+    {
+        duo(out, 1, 126)
+    }
+    else
+    {
+        arguments(put(out, 126), count - 1)
+    }
+}
+
+fn signatures(out: Buffer, fs: Procedures, i: Int) -> Buffer needs { State }
+{
+    if i == Procedures_len(fs)
+    {
+        out
+    }
+    else
+    {
+        signature(out, fs, i, Names_len(Procedure_signature(Procedures_get(fs, i))))
+    }
+}
+
+fn signature(out: Buffer, fs: Procedures, i: Int, count: Int) -> Buffer needs { State }
+{
+    let params = uint(put(out, 96), count);
+    signatures(arguments(params, count), fs, i + 1)
+}
+
+fn types(out: Buffer, fs: Procedures) -> Buffer needs { State }
+{
+    // Type 0 is the private arithmetic signature. Type 1 is Console.print.
+    let size = uint(buffer_new(), Procedures_len(fs) + 2);
+    let helpers = arguments(duo(size, 96, 2), 2);
+    let console = put(trio(helpers, 96, 1, 126), 0);
+    section(out, 1, signatures(console, fs, 0))
+}
+
+fn imports(out: Buffer, enabled: Bool) -> Buffer needs { State }
+{
+    let host = spelling(put(buffer_new(), 1), "wavelet");
+    let item = spelling(host, "print");
+    if enabled
+    {
+        section(out, 2, duo(item, 0, 1))
+    }
+    else
+    {
+        out
+    }
+}
+
+fn indexes(out: Buffer, count: Int, i: Int) -> Buffer needs { State }
+{
+    if i == count
+    {
+        out
+    }
+    else
+    {
+        indexes(uint(out, i + 2), count, i + 1)
+    }
+}
+
+fn functions(out: Buffer, count: Int) -> Buffer needs { State }
+{
+    let helpers = trio(uint(buffer_new(), count + 3), 0, 0, 0);
+    section(out, 3, indexes(helpers, count, 0))
+}
+
+fn count_public(fs: Procedures, i: Int, n: Int) -> Int
+{
+    if i == Procedures_len(fs)
+    {
+        n
+    }
+    else
+    {
+        count_public(
+            fs,
+            i + 1,
+            if Procedure_visible(Procedures_get(fs, i))
+            {
+                n + 1
+            }
+            else
+            {
+                n
+            }
+        )
+    }
+}
+
+fn export_item(out: Buffer, p: Procedure, index: Int) -> Buffer needs { State }
+{
+    if Procedure_visible(p)
+    {
+        uint(put(spelling(out, Procedure_label(p)), 0), index)
+    }
+    else
+    {
+        out
+    }
+}
+
+fn public_items(out: Buffer, fs: Procedures, base: Int, i: Int) -> Buffer needs { State }
+{
+    if i == Procedures_len(fs)
+    {
+        out
+    }
+    else
+    {
+        public_items(export_item(out, Procedures_get(fs, i), base + 3 + i), fs, base, i + 1)
+    }
+}
+
+fn exports_section(out: Buffer, fs: Procedures, base: Int) -> Buffer needs { State }
+{
+    let count = uint(buffer_new(), count_public(fs, 0, 0));
+    section(out, 7, public_items(count, fs, base, 0))
+}
+
+fn code(out: Buffer, fs: Procedures, table: FlagsByName, base: Int, i: Int) -> Buffer needs { State }
+{
+    if i == Procedures_len(fs)
+    {
+        out
+    }
+    else
+    {
+        code(body(out, Procedures_get(fs, i), table, base), fs, table, base, i + 1)
+    }
+}
+
+fn assemble(fs: Procedures, table: FlagsByName, base: Int) -> Bytes needs { State }
+{
+    let count = Procedures_len(fs);
+    let declarations = imports(types(header(), fs), base == 1);
+    let interface_bytes = exports_section(functions(declarations, count), fs, base);
+    let length = uint(buffer_new(), count + 3);
+    let private_code = arithmetic(arithmetic(arithmetic(length, 124), 125), 126);
+    let bodies = code(private_code, fs, table, base, 0);
+    buffer_freeze(section(interface_bytes, 10, bodies))
+}
+
+fn compile_wasm(fs: Procedures) -> Binary needs { State }
+{
+    let base = if has_console(fs, 0)
+    {
+        1
+    }
+    else
+    {
+        0
+    };
+    let table = targets(fs, base, 0, FlagsByName_empty());
+    let error = inspect(fs, table, 0);
+    if error == ""
+    {
+        Binary(assemble(fs, table, base), "")
+    }
+    else
+    {
+        Binary(buffer_freeze(buffer_new()), error)
+    }
+}

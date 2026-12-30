@@ -1,0 +1,9 @@
+fn ascii_alpha(b: Int) -> Bool
+{
+    (b >= 65 && b <= 90) || (b >= 97 && b <= 122)
+}
+
+fn ascii_blank(b: Int) -> Bool
+{
+    b == 32 || b == 9
+}

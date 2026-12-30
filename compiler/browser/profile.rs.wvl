@@ -1,0 +1,198 @@
+module BrowserProfile
+
+import Interfaces (
+    Interface
+)
+import TypeData (
+    World,
+    Ty,
+    Globals,
+    Names,
+    Layouts,
+    NameSet,
+    NamesByOp,
+    FlagsByName,
+    Args,
+    fn_ty,
+    named
+)
+import JSCodegen (
+    Links
+)
+import ResolveScope (
+    Site,
+    Table
+)
+import InterfaceIndex (
+    decimal,
+    join,
+    cat
+)
+
+export
+    Profile,
+    standard,
+    register
+
+struct Profile
+{
+    sites: Table,
+    core: Interface
+}
+
+fn start() -> Profile
+{
+    let w = World(
+        Globals_empty(),
+        Layouts_empty(),
+        NamesByOp_empty(),
+        NameSet_empty(),
+        FlagsByName_empty(),
+        false
+    );
+    Profile(Table_empty(), Interface(w, Links_empty(), Links_empty()))
+}
+
+fn site(p: Profile, prefix: Text, role: Text, name: Text) -> Profile
+{
+    let here = Site("@browser", role, name, 0, 0);
+    with_Profile_sites(p, Table_put(Profile_sites(p), cat(prefix, name), here))
+}
+
+fn add_type(p: Profile, name: Text) -> Profile
+{
+    site(p, "t:", "type", name)
+}
+
+fn register(p: Profile, name: Text, args: Args, result: Text) -> Profile
+{
+    primitive(p, name, args, result, Names_empty())
+}
+
+fn primitive(p: Profile, name: Text, args: Args, result: Text, effects: Names) -> Profile
+{
+    let i = Profile_core(p);
+    let w = Interface_world(i);
+    let scheme = fn_ty(args, named(result), effects, false);
+    let updated = with_World_globals(w, Globals_put(World_globals(w), name, scheme));
+    let links = Links_put(Interface_globals(i), name, cat("B.", name));
+    with_Profile_core(site(p, "v:", "primitive", name), Interface(updated, links, Links_empty()))
+}
+
+fn a(x: Text) -> Args
+{
+    Args_push(Args_empty(), named(x))
+}
+
+fn b(x: Text, y: Text) -> Args
+{
+    Args_push(a(x), named(y))
+}
+
+fn c(x: Text, y: Text, z: Text) -> Args
+{
+    Args_push(b(x, y), named(z))
+}
+
+fn forms(p: Profile, i: Int) -> Profile
+{
+    let name = if i == 0
+    {
+        "cases"
+    }
+    else
+    {
+        cat("cases", decimal(i))
+    };
+    let core = Profile_core(p);
+    let w = Interface_world(core);
+    let table = FlagsByName_put(
+        World_forms(w),
+        name,
+        if i == 0
+        {
+            0
+        }
+        else
+        {
+            2 * i + 1
+        }
+    );
+    let next = with_Profile_core(
+        site(p, "v:", "special", name),
+        with_Interface_world(core, with_World_forms(w, table))
+    );
+    if i == 16
+    {
+        next
+    }
+    else
+    {
+        forms(next, i + 1)
+    }
+}
+
+fn standard() -> Profile
+{
+    let p0 = start();
+    let p1 = add_type(p0, "Int");
+    let p2 = add_type(p1, "Bool");
+    let p3 = add_type(p2, "Text");
+    let p4 = add_type(p3, "Unit");
+    let p5 = add_type(p4, "Char");
+    let p6 = add_type(p5, "Bytes");
+    let p7 = site(p6, "v:", "special", "bind");
+    let p8 = site(p7, "v:", "special", "invoke");
+    let p9 = register(p8, "text_len", a("Text"), "Int");
+    let p10 = register(p9, "text_at", b("Text", "Int"), "Char");
+    let p11 = register(p10, "text_slice", c("Text", "Int", "Int"), "Text");
+    let p12 = register(p11, "text_concat", b("Text", "Text"), "Text");
+    let p13 = register(p12, "char_code", a("Char"), "Int");
+    let p14 = register(p13, "char_of", a("Int"), "Char");
+    let p15 = register(p14, "char_text", a("Char"), "Text");
+    let p16 = register(p15, "utf8", a("Text"), "Bytes");
+    let p17 = register(p16, "decode_utf8", a("Bytes"), "Text");
+    let p18 = register(p17, "byte_len", a("Bytes"), "Int");
+    let p19 = register(p18, "byte_at", b("Bytes", "Int"), "Int");
+    let p20 = register(p19, "byte_slice", c("Bytes", "Int", "Int"), "Bytes");
+    let p21 = register(p20, "host_f", a("Int"), "Browser.Float64");
+    let p22 = register(p21, "host_pi", Args_empty(), "Browser.Float64");
+    let p23 = register(p22, "host_roundInt", a("Browser.Float64"), "Int");
+    let p24 = register(p23, "host_floorInt", a("Browser.Float64"), "Int");
+    let p25 = register(p24, "host_lt", b("Browser.Float64", "Browser.Float64"), "Bool");
+    let p26 = register(p25, "host_le", b("Browser.Float64", "Browser.Float64"), "Bool");
+    let p27 = register(p26, "host_sin", a("Browser.Float64"), "Browser.Float64");
+    let p28 = register(p27, "host_cos", a("Browser.Float64"), "Browser.Float64");
+    let p29 = register(p28, "host_tan", a("Browser.Float64"), "Browser.Float64");
+    let p30 = register(p29, "host_asinh", a("Browser.Float64"), "Browser.Float64");
+    let p31 = register(p30, "host_asin", a("Browser.Float64"), "Browser.Float64");
+    let p32 = register(p31, "host_acos", a("Browser.Float64"), "Browser.Float64");
+    let p33 = register(p32, "host_sqrt", a("Browser.Float64"), "Browser.Float64");
+    let p34 = register(p33, "host_floor", a("Browser.Float64"), "Browser.Float64");
+    let p35 = register(p34, "host_add", b("Browser.Float64", "Browser.Float64"), "Browser.Float64");
+    let p36 = register(p35, "host_sub", b("Browser.Float64", "Browser.Float64"), "Browser.Float64");
+    let p37 = register(p36, "host_mul", b("Browser.Float64", "Browser.Float64"), "Browser.Float64");
+    let p38 = register(p37, "host_div", b("Browser.Float64", "Browser.Float64"), "Browser.Float64");
+    let p39 = register(p38, "host_pow", b("Browser.Float64", "Browser.Float64"), "Browser.Float64");
+    let p40 = register(
+        p39,
+        "host_atan2",
+        b("Browser.Float64", "Browser.Float64"),
+        "Browser.Float64"
+    );
+    let p41 = register(p40, "host_u8New", a("Int"), "Browser.U8Buffer");
+    let p42 = register(p41, "host_u8Len", a("Browser.U8Buffer"), "Int");
+    let p43 = register(p42, "host_u8Get", b("Browser.U8Buffer", "Int"), "Int");
+    let p44 = register(p43, "host_u8Set", c("Browser.U8Buffer", "Int", "Int"), "Unit");
+    let p45 = register(p44, "host_f64New", a("Int"), "Browser.F64Buffer");
+    let p46 = register(p45, "host_f64Len", a("Browser.F64Buffer"), "Int");
+    let p47 = register(p46, "host_f64Get", b("Browser.F64Buffer", "Int"), "Browser.Float64");
+    let p48 = register(p47, "host_f64Set", c("Browser.F64Buffer", "Int", "Browser.Float64"), "Unit");
+    let state = Names_push(Names_empty(), "State");
+    let p49 = site(add_type(p48, "Buffer"), "e:", "effect", "State");
+    let p50 = primitive(p49, "buffer_new", Args_empty(), "Buffer", state);
+    let p51 = primitive(p50, "buffer_push", b("Buffer", "Int"), "Buffer", state);
+    let p52 = primitive(p51, "buffer_append", b("Buffer", "Bytes"), "Buffer", state);
+    let p53 = primitive(p52, "buffer_freeze", a("Buffer"), "Bytes", state);
+    forms(p53, 0)
+}

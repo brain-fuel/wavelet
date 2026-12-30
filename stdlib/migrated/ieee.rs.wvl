@@ -1,0 +1,319 @@
+// IEEE values are nonnegative arbitrary precision integers until boxed.
+fn pow2(n: Int) -> Int
+{
+    shifted(integer(1), n)
+}
+
+fn make(tag: Int, width: Int, bits: Int) -> Int
+{
+    if is_int(bits) && less(integer(-1), bits) && less(bits, pow2(width))
+    {
+        write(allocate(tag), "bits", bits)
+    }
+    else
+    {
+        fail(join_text(join_text("invalid ", tag), " bit pattern"))
+    }
+}
+
+fn float32(bits: Int) -> Int
+{
+    make("Float32", 32, bits)
+}
+
+fn float64(bits: Int) -> Int
+{
+    make("Float64", 64, bits)
+}
+
+fn bits_of(x: Int) -> Int
+{
+    field(x, "bits")
+}
+
+fn negative(x: Int, n: Int) -> Bool
+{
+    bit_count(bits_of(x)) == n
+}
+
+fn mag(x: Int, n: Int) -> Int
+{
+    remainder(bits_of(x), pow2(n - 1))
+}
+
+fn sign32(x: Int) -> Int
+{
+    boolean(negative(x, 32))
+}
+
+fn sign64(x: Int) -> Int
+{
+    boolean(negative(x, 64))
+}
+
+fn inf(p: Int, bias: Int) -> Int
+{
+    shifted(integer(bias * 2 + 1), p)
+}
+
+fn is_infinite32(x: Int) -> Int
+{
+    boolean(equal(mag(x, 32), inf(23, 127)))
+}
+
+fn is_infinite64(x: Int) -> Int
+{
+    boolean(equal(mag(x, 64), inf(52, 1023)))
+}
+
+fn is_nan32(x: Int) -> Int
+{
+    boolean(less(inf(23, 127), mag(x, 32)))
+}
+
+fn is_nan64(x: Int) -> Int
+{
+    boolean(less(inf(52, 1023), mag(x, 64)))
+}
+
+fn is_zero32(x: Int) -> Int
+{
+    boolean(equal(mag(x, 32), integer(0)))
+}
+
+fn is_zero64(x: Int) -> Int
+{
+    boolean(equal(mag(x, 64), integer(0)))
+}
+
+fn flip(x: Int, n: Int) -> Int
+{
+    if negative(x, n)
+    {
+        mag(x, n)
+    }
+    else
+    {
+        plus(mag(x, n), pow2(n - 1))
+    }
+}
+
+fn neg32(x: Int) -> Int
+{
+    float32(flip(x, 32))
+}
+
+fn neg64(x: Int) -> Int
+{
+    float64(flip(x, 64))
+}
+
+fn hex(x: Int, count: Int, out: Int) -> Int
+{
+    let digit = index("0123456789abcdef", number(remainder(x, integer(16))));
+    if count == 0
+    {
+        out
+    }
+    else
+    {
+        hex(shifted(x, -4), count - 1, join_text(digit, out))
+    }
+}
+
+fn serialize32(x: Int) -> Int
+{
+    join_text("Float32:", hex(bits_of(x), 8, ""))
+}
+
+fn serialize64(x: Int) -> Int
+{
+    join_text("Float64:", hex(bits_of(x), 16, ""))
+}
+
+fn nibble(c: Int, i: Int) -> Int
+{
+    if i == 16
+    {
+        fail("expected canonical Float32 or Float64 bits")
+    }
+    else
+    {
+        if equal(index("0123456789abcdef", i), c)
+        {
+            i
+        }
+        else
+        {
+            nibble(c, i + 1)
+        }
+    }
+}
+
+fn decode(s: Int, i: Int, n: Int) -> Int
+{
+    if i == size(s)
+    {
+        n
+    }
+    else
+    {
+        decode(s, i + 1, plus(shifted(n, 4), integer(nibble(index(s, i), 0))))
+    }
+}
+
+fn deserialize(s: Int) -> Int
+{
+    if equal(type_name(s), "str") && (size(s) == 16 || size(s) == 24)
+    {
+        check_literal(
+            s,
+            if size(s) == 16
+            {
+                float32(decode(s, 8, integer(0)))
+            }
+            else
+            {
+                float64(decode(s, 8, integer(0)))
+            }
+        )
+    }
+    else
+    {
+        fail("expected canonical Float32 or Float64 bits")
+    }
+}
+
+fn check_literal(s: Int, x: Int) -> Int
+{
+    let canonical = if size(s) == 16
+    {
+        serialize32(x)
+    }
+    else
+    {
+        serialize64(x)
+    };
+    if equal(s, canonical)
+    {
+        x
+    }
+    else
+    {
+        fail("expected canonical Float32 or Float64 bits")
+    }
+}
+
+// Round the absolute ratio once. Halfway cases round to the even significand.
+fn nearest(n: Int, d: Int) -> Int
+{
+    let q = divide(n, d);
+    let twice = shifted(remainder(n, d), 1);
+    if less(d, twice) || (equal(twice, d) && equal(remainder(q, integer(2)), integer(1)))
+    {
+        plus(q, integer(1))
+    }
+    else
+    {
+        q
+    }
+}
+
+fn positive(n: Int) -> Int
+{
+    if n < 0
+    {
+        0
+    }
+    else
+    {
+        n
+    }
+}
+
+fn significand(n: Int, d: Int, p: Int, bias: Int, exp: Int) -> Int
+{
+    let e = if exp < 1 - bias
+    {
+        1 - bias
+    }
+    else
+    {
+        exp
+    };
+    let q = nearest(shifted(n, positive(p - e)), shifted(d, positive(e - p)));
+    plus(shifted(integer(e + bias - 1), p), q)
+}
+
+fn ratio(n: Int, d: Int, p: Int, bias: Int) -> Int
+{
+    let guess = bit_count(n) - bit_count(d);
+    if equal(n, integer(0)) || guess < -bias - p
+    {
+        integer(0)
+    }
+    else
+    {
+        if guess > bias + 1
+        {
+            inf(p, bias)
+        }
+        else
+        {
+            accurate(n, d, p, bias, guess)
+        }
+    }
+}
+
+fn accurate(n: Int, d: Int, p: Int, bias: Int, guess: Int) -> Int
+{
+    let down = less(shifted(n, positive(-guess)), shifted(d, positive(guess)));
+    let e = if down
+    {
+        guess - 1
+    }
+    else
+    {
+        guess
+    };
+    if e > bias
+    {
+        inf(p, bias)
+    }
+    else
+    {
+        significand(n, d, p, bias, e)
+    }
+}
+
+fn signed(n: Int, d: Int, p: Int, bias: Int, width: Int) -> Int
+{
+    if is_int(n) && is_int(d) && equal(d, integer(0)) == false
+    {
+        plus(
+            if less(n, integer(0)) != less(d, integer(0))
+            {
+                pow2(width - 1)
+            }
+            else
+            {
+                integer(0)
+            },
+            ratio(magnitude(n), magnitude(d), p, bias)
+        )
+    }
+    else
+    {
+        fail("float conversion requires two integers with a nonzero denominator")
+    }
+}
+
+fn from_ratio32(n: Int, d: Int) -> Int
+{
+    float32(signed(n, d, 23, 127, 32))
+}
+
+fn from_ratio64(n: Int, d: Int) -> Int
+{
+    float64(signed(n, d, 52, 1023, 64))
+}

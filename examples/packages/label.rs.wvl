@@ -1,0 +1,14 @@
+module Labels
+
+import Path (
+    basename,
+    join
+)
+
+export
+    label
+
+fn label(directory: Text, filename: Text) -> Text
+{
+    text_concat("Map · ", basename(join(directory, filename)))
+}

@@ -1,0 +1,93 @@
+module BrowserRuntime
+
+import InterfaceIndex (
+    join,
+    cat
+)
+
+export
+    emit
+
+// Emit target instructions for the JS numeric, Unicode and buffer intrinsics.
+// The browser host owns typed arrays. Check every index before coercing it.
+fn scalar() -> Text
+{
+    let a =
+        "const M=Object.create(null);\nfunction word(x){if(BigInt.asIntN(64,x)!==x)throw RangeError('Int overflow');return x}\n";
+    let b =
+        "function dispatch(x,...arms){return arms[x[0]](...x.slice(1))}\nfunction applyWavelet(fn,args){return args.length<fn.length?fn.bind(null,...args):fn(...args)}\n";
+    let c =
+        "function idx(x,i){if(i<0n||i>=x.length)throw RangeError('index');return Number(i)}\nfunction span(x,a,b){if(a<0n||a>b||b>x.length)throw RangeError('slice');return x.slice(Number(a),Number(b))}\n";
+    let d =
+        "function len(n){if(n<0n||n>268435456n)throw RangeError('buffer length');return Number(n)}\n";
+    join(a, b, cat(c, d))
+}
+
+fn strings() -> Text
+{
+    let a =
+        "const Buffer={from:xs=>new Uint8Array(xs)},$chars=new Map();function scalars(s){if($chars.has(s))return $chars.get(s);";
+    let b =
+        "const v=/[\\ud800-\\udbff]/.test(s)?Array.from(s):s;if($chars.size>=16)$chars.delete($chars.keys().next().value);$chars.set(s,v);return v}\n";
+    cat(a, b)
+}
+
+fn unicode() -> Text
+{
+    let a =
+        "text_len:s=>BigInt(scalars(s).length),text_at:(s,i)=>{const v=scalars(s);return v[idx(v,i)]},text_slice:(s,a,b)=>{const v=span(scalars(s),a,b);return typeof v==='string'?v:v.join('')},text_concat:(a,b)=>a+b,";
+    let b =
+        "char_code:c=>BigInt(c.codePointAt(0)),char_text:c=>c,char_of:n=>{if(n>=55296n&&n<57344n)throw RangeError('surrogate');return String.fromCodePoint(Number(n))},";
+    let c =
+        "utf8:s=>new TextEncoder().encode(s),decode_utf8:b=>new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(b),byte_len:b=>BigInt(b.length),byte_at:(b,i)=>BigInt(b[idx(b,i)]),byte_slice:span,";
+    join(a, b, c)
+}
+
+fn math() -> Text
+{
+    let a =
+        "host_f:x=>Number(x),host_pi:()=>Math.PI,host_roundInt:x=>word(BigInt(Math.round(x))),host_floorInt:x=>word(BigInt(Math.floor(x))),";
+    let b =
+        "host_add:(x,y)=>x+y,host_sub:(x,y)=>x-y,host_mul:(x,y)=>x*y,host_div:(x,y)=>x/y,host_lt:(x,y)=>x<y,host_le:(x,y)=>x<=y,";
+    let c =
+        "host_sin:Math.sin,host_cos:Math.cos,host_tan:Math.tan,host_asinh:Math.asinh,host_asin:Math.asin,host_acos:Math.acos,host_sqrt:Math.sqrt,host_floor:Math.floor,host_atan2:Math.atan2,host_pow:Math.pow,";
+    join(a, b, c)
+}
+
+fn writers() -> Text
+{
+    let a =
+        "buffer_new:()=>[],buffer_push:(b,x)=>{if(x<0n||x>255n)throw RangeError('byte');b.push(Number(x));return b},";
+    let b =
+        "buffer_append:(b,xs)=>{for(const x of xs)b.push(x);return b},buffer_freeze:b=>Uint8Array.from(b),";
+    cat(a, b)
+}
+
+fn buffers() -> Text
+{
+    let a =
+        "host_f64New:n=>new Float64Array(len(n)),host_f64Len:b=>BigInt(b.length),host_f64Get:(b,i)=>b[idx(b,i)],host_f64Set:(b,i,v)=>{b[idx(b,i)]=v;return null},";
+    let b =
+        "host_u8New:n=>new Uint8Array(len(n)),host_u8Len:b=>BigInt(b.length),host_u8Get:(b,i)=>BigInt(b[idx(b,i)]),host_u8Set:(b,i,v)=>{if(v<0n||v>255n)throw RangeError('byte');b[idx(b,i)]=Number(v);return null}";
+    cat(a, b)
+}
+
+fn
+
+foreign() -> Text
+{
+    let a =
+        "function foreign(fn,t){if(typeof fn!=='function')throw TypeError('missing package export');return (...args)=>{const r=fn(...args);";
+    let b =
+        "if(t==='Int'&&typeof r==='bigint')return word(r);if(t==='Float64'&&typeof r==='number'||t==='Text'&&typeof r==='string'||t==='Bool'&&typeof r==='boolean'||(t==='Bytes'||t==='U8Buffer')&&r instanceof Uint8Array||t==='F64Buffer'&&r instanceof Float64Array)return r;";
+    join(a, b, "throw TypeError('invalid foreign result, expected '+t)}}\n")
+}
+
+fn emit() -> Text
+{
+    join(
+        join(scalar(), strings(), foreign()),
+        "const B={",
+        join(unicode(), cat(writers(), math()), cat(buffers(), "};\n"))
+    )
+}

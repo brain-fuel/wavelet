@@ -1,0 +1,375 @@
+module Lexer
+
+import Octets (
+    at,
+    width,
+    digit,
+    alpha,
+    word_end,
+    integer_end,
+    op_pair,
+    punctuation,
+    comment,
+    spelling,
+    blank
+)
+import Symbols (
+    Table,
+    Symbol,
+    intern,
+    resolve
+)
+import TokenTree (
+    Span,
+    Token,
+    Tokens
+)
+
+export
+    StateRow,
+    Levels,
+    Lexed,
+    start_line,
+    close_layout
+
+type Levels = Vec<Int>
+
+struct StateRow
+{
+    offset: Int,
+    row: Int,
+    levels: Levels,
+    table: Table
+}
+
+struct Lexed
+{
+    tokens: Tokens,
+    table: Table,
+    levels: Levels,
+    fault: Int
+}
+
+struct Walk
+{
+    src: Bytes,
+    style: Int,
+    line: Int
+}
+
+struct Cursor
+{
+    state: Lexed,
+    i: Int,
+    col: Int,
+    phase: Int
+}
+
+fn marker(tag: Int, pos: Int, row: Int, col: Int) -> Token
+{
+    let text = if tag == 4
+    {
+        "<newline>"
+    }
+    else
+    {
+        if tag == 5
+        {
+            "<indent>"
+        }
+        else
+        {
+            if tag == 6
+            {
+                "<dedent>"
+            }
+            else
+            {
+                "<eof>"
+            }
+        }
+    };
+    Token(tag, Span(pos, pos, row, col), text, -1)
+}
+
+fn append_item(state: Lexed, token: Token) -> Lexed
+{
+    with_Lexed_tokens(state, Tokens_push(Lexed_tokens(state), token))
+}
+
+fn error(state: Lexed, code: Int, i: Int, end: Int, row: Int, col: Int, src: Bytes) -> Lexed
+{
+    let raw = if code == 101
+    {
+        char_text(char_of(65533))
+    }
+    else
+    {
+        decode_utf8(byte_slice(src, i, end))
+    };
+    let token = Token(code, Span(i, end, row, col), raw, -1);
+    with_Lexed_fault(append_item(state, token), code)
+}
+
+fn layout(s: Lexed, src: Bytes, i: Int, row: Int, column: Int, allow_push: Bool) -> Lexed
+{
+    let levels = Lexed_levels(s);
+    let depth = Levels_len(levels);
+    let top = Levels_get(levels, depth - 1);
+    if column - 1 == top
+    {
+        s
+    }
+    else
+    {
+        if column - 1 < top
+        {
+            dedent(s, src, i, row, column, levels, depth)
+        }
+        else
+        {
+            if allow_push
+            {
+                append_item(
+                    with_Lexed_levels(s, Levels_push(levels, column - 1)),
+                    marker(5, i, row, column)
+                )
+            }
+            else
+            {
+                error(s, 104, i, i, row, column, src)
+            }
+        }
+    }
+}
+
+fn trim(old: Levels, depth: Int, acc: Levels) -> Levels
+{
+    if Levels_len(acc) == depth
+    {
+        acc
+    }
+    else
+    {
+        trim(old, depth, Levels_push(acc, Levels_get(old, Levels_len(acc))))
+    }
+}
+
+fn dedent(s: Lexed, src: Bytes, i: Int, row: Int, column: Int, levels: Levels, depth: Int) -> Lexed
+{
+    let down = with_Lexed_levels(s, trim(levels, depth - 1, Levels_empty()));
+    layout(append_item(down, marker(6, i, row, column)), src, i, row, column, false)
+}
+
+fn close_layout(s: StateRow, src: Bytes) -> Tokens
+{
+    let empty = Lexed(Tokens_empty(), StateRow_table(s), StateRow_levels(s), 0);
+    let done = layout(empty, src, byte_len(src), StateRow_row(s), 1, false);
+    Tokens_push(Lexed_tokens(done), marker(7, byte_len(src), StateRow_row(s), 1))
+}
+
+fn failed(s: Lexed) -> Cursor
+{
+    Cursor(s, 0, 0, 0)
+}
+
+fn token(w: Walk, s: Lexed, i: Int, col: Int, code: Int, end: Int) -> Cursor needs { State }
+{
+    let key = spelling(Walk_src(w), i, end, code == 1 && Walk_style(w) == 6);
+    let table = if code == 1
+    {
+        intern(Lexed_table(s), key)
+    }
+    else
+    {
+        Lexed_table(s)
+    };
+    let symbol = if code == 1
+    {
+        Symbol_index(resolve(table, key))
+    }
+    else
+    {
+        -1
+    };
+    let item = Token(code, Span(i, end, Walk_line(w), col), key, symbol);
+    Cursor(append_item(with_Lexed_table(s, table), item), end, col + (end - i), 1)
+}
+
+fn integer(w: Walk, s: Lexed, i: Int, col: Int) -> Cursor needs { State }
+{
+    let stop = integer_end(Walk_src(w), i, i, 0);
+    if stop < 0
+    {
+        failed(error(s, 105, i, i + 1, Walk_line(w), col, Walk_src(w)))
+    }
+    else
+    {
+        token(w, s, i, col, 2, stop)
+    }
+}
+
+fn consume_token(w: Walk, s: Lexed, i: Int, col: Int, size: Int) -> Cursor needs { State }
+{
+    let src = Walk_src(w);
+    let c = at(src, i);
+    if Lexed_fault(s) != 0
+    {
+        failed(s)
+    }
+    else
+    {
+        if alpha(c)
+        {
+            token(w, s, i, col, 1, word_end(src, i + 1, Walk_style(w) == 6))
+        }
+        else
+        {
+            if digit(c)
+            {
+                integer(w, s, i, col)
+            }
+            else
+            {
+                if op_pair(c, at(src, i + 1))
+                {
+                    token(w, s, i, col, 3, i + 2)
+                }
+                else
+                {
+                    if punctuation(c)
+                    {
+                        token(w, s, i, col, 3, i + 1)
+                    }
+                    else
+                    {
+                        failed(error(s, 102, i, i + size, Walk_line(w), col, src))
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn begin(w: Walk, s: Lexed, i: Int, col: Int, size: Int, phase: Int) -> Cursor needs { State }
+{
+    let first = phase == 0 && Walk_style(w) == 2;
+    let lined = if first
+    {
+        layout(s, Walk_src(w), i, Walk_line(w), col, true)
+    }
+    else
+    {
+        s
+    };
+    if phase == 4
+    {
+        failed(error(s, 103, i, i, Walk_line(w), col, Walk_src(w)))
+    }
+    else
+    {
+        consume_token(w, lined, i, col, size)
+    }
+}
+
+// 0 leading whitespace, 1 code, 2 trailing comment, 3 whole comment, 4 bad tab.
+fn advance(w: Walk, s: Lexed, i: Int, col: Int, phase: Int) -> Cursor needs { State }
+{
+    let src = Walk_src(w);
+    let size = width(src, i);
+    let c = at(src, i);
+    if size == 0
+    {
+        failed(error(s, 101, i, i + 1, Walk_line(w), col, src))
+    }
+    else
+    {
+        if phase == 2 || phase == 3
+        {
+            Cursor(s, i + size, col + 1, phase)
+        }
+        else
+        {
+            if blank(c)
+            {
+                Cursor(
+                    s,
+                    i + 1,
+                    col + 1,
+                    if phase == 0 && Walk_style(w) == 2 && c == 9
+                    {
+                        4
+                    }
+                    else
+                    {
+                        phase
+                    }
+                )
+            }
+            else
+            {
+                if comment(Walk_style(w), c, at(src, i + 1))
+                {
+                    Cursor(
+                        s,
+                        i + 1,
+                        col + 1,
+                        if phase == 1
+                        {
+                            2
+                        }
+                        else
+                        {
+                            3
+                        }
+                    )
+                }
+                else
+                {
+                    begin(w, s, i, col, size, phase)
+                }
+            }
+        }
+    }
+}
+
+// Split the amount of work, never a token. A cursor may cross a midpoint
+// inside a UTF-8 sequence, word or operator pair.
+fn walk(w: Walk, c: Cursor, stop: Int) -> Cursor needs { State }
+{
+    let i = Cursor_i(c);
+    let state = Cursor_state(c);
+    if i >= stop || Lexed_fault(state) != 0
+    {
+        c
+    }
+    else
+    {
+        if stop - i > 64
+        {
+            walk(w, walk(w, c, i + (stop - i) / 2), stop)
+        }
+        else
+        {
+            walk(w, advance(w, state, i, Cursor_col(c), Cursor_phase(c)), stop)
+        }
+    }
+}
+
+fn start_line(style: Int, src: Bytes, row: StateRow, stop: Int) -> Lexed needs { State }
+{
+    let empty = Lexed(Tokens_empty(), StateRow_table(row), StateRow_levels(row), 0);
+    let w = Walk(src, style, StateRow_row(row));
+    let c = walk(w, Cursor(empty, StateRow_offset(row), 1, 0), stop);
+    let s = Cursor_state(c);
+    let phase = Cursor_phase(c);
+    let nl = style != 1 && style != 6 && (phase == 1 || phase == 2);
+    if nl
+    {
+        append_item(s, marker(4, stop, Walk_line(w), Cursor_col(c)))
+    }
+    else
+    {
+        s
+    }
+}

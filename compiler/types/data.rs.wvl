@@ -1,0 +1,164 @@
+module TypeData
+
+export
+    Ty,
+    Args,
+    Names,
+    Globals,
+    Layouts,
+    Flags,
+    NameSet,
+    NamesByOp,
+    FlagsByName,
+    World,
+    Trace,
+    Context,
+    Value,
+    named,
+    linear_ty,
+    borrowed,
+    transient,
+    fn_ty,
+    result_type,
+    equal,
+    same_args,
+    same_names,
+    contains,
+    wrap,
+    same_pool
+
+// Type constructors carry their arguments and, for functions, a single return.
+// Nominal names contain their defining module to disambiguate imported layouts.
+struct Ty
+{
+    kind: Text,
+    name: Text,
+    args: Args,
+    needs: Names,
+    once: Bool,
+    returns: Args
+}
+
+type Args = Vec<Ty>
+type Names = Vec<Text>
+type Flags = Vec<Bool>
+type Globals = Map<Text,
+    Ty>
+type Layouts = Map<Text,
+    Names>
+type NameSet = Set<Text>
+type NameIter = Iter<NameSet>
+type NamesByOp = Map<Text,
+    Text>
+type FlagsByName = Map<Text,
+    Int>
+
+struct World
+{
+    globals: Globals,
+    layouts: Layouts,
+    matchers: NamesByOp,
+    constructors: NameSet,
+    forms: FlagsByName,
+    provider: Bool
+}
+
+struct Trace
+{
+    effects: Names,
+    contracts: Names,
+    captures: Flags,
+    consumed: Names,
+    types: Args
+}
+
+struct Context
+{
+    world: World,
+    locals: Globals,
+    remaining: NameSet,
+    allowed: Names,
+    trace: Trace,
+    error: Text,
+    line: Int,
+    column: Int
+}
+
+struct Value
+{
+    state: Context,
+    ty: Ty
+}
+
+fn named(name: Text) -> Ty
+{
+    Ty("name", name, Args_empty(), Names_empty(), false, Args_empty())
+}
+
+fn wrap(kind: Text, t: Ty) -> Ty
+{
+    Ty(kind, "", Args_push(Args_empty(), t), Names_empty(), false, Args_empty())
+}
+
+fn fn_ty(args: Args, result: Ty, needs: Names, once: Bool) -> Ty
+{
+    Ty("fn", "", args, needs, once, Args_push(Args_empty(), result))
+}
+
+fn result_type(t: Ty) -> Ty
+{
+    Args_get(Ty_returns(t), 0)
+}
+
+fn linear_ty(t: Ty) -> Bool
+{
+    Ty_kind(t) == "linear" || Ty_once(t)
+}
+
+fn borrowed(t: Ty) -> Bool
+{
+    Ty_kind(t) == "borrow"
+}
+
+fn transient(t: Ty) -> Bool
+{
+    let n = Ty_name(t);
+    borrowed(t) || n == "Buffer" || n == "Stack" || n == "Arena" || n == "ExprId"
+        || n == "WriteLease" || n == "Checkpoint"
+        || (text_len(n) >= 7 && text_slice(n, 0, 7) == "@grant.")
+}
+
+fn contains(items: Names, name: Text, i: Int) -> Bool
+{
+    i < Names_len(items) && (Names_get(items, i) == name || contains(items, name, i + 1))
+}
+
+fn same_names(a: Names, b: Names, i: Int) -> Bool
+{
+    Names_len(a) == Names_len(b)
+        && (i == Names_len(a) || (Names_get(a, i) == Names_get(b, i) && same_names(a, b, i + 1)))
+}
+
+fn same_args(a: Args, b: Args, i: Int) -> Bool
+{
+    Args_len(a) == Args_len(b)
+        && (i == Args_len(a) || (equal(Args_get(a, i), Args_get(b, i)) && same_args(a, b, i + 1)))
+}
+
+fn equal(a: Ty, b: Ty) -> Bool
+{
+    Ty_kind(a) == Ty_kind(b) && Ty_name(a) == Ty_name(b) && Ty_once(a) == Ty_once(b)
+        && same_args(Ty_args(a), Ty_args(b), 0) && same_args(Ty_returns(a), Ty_returns(b), 0)
+        && same_names(Ty_needs(a), Ty_needs(b), 0)
+}
+
+fn subset(items: NameIter, pool: NameSet) -> Bool
+{
+    NameIter_done(items)
+        || (NameSet_has(pool, NameIter_item(items)) && subset(NameIter_next(items), pool))
+}
+
+fn same_pool(a: NameSet, b: NameSet) -> Bool
+{
+    NameSet_len(a) == NameSet_len(b) && subset(NameIter_begin(a), b)
+}

@@ -1,0 +1,302 @@
+module ScalarProof
+
+import SMT (
+    Words,
+    Table,
+    Expr,
+    Trees,
+    Param,
+    Params,
+    Goals,
+    cat,
+    unary,
+    binary,
+    op_name,
+    bounds,
+    consistency,
+    link_vars
+)
+import IRProof (
+    Proof,
+    Indices,
+    Ins,
+    Code,
+    Block,
+    Blocks,
+    symbol,
+    prove,
+    check_all,
+    formulas,
+    term,
+    initial_loc,
+    names,
+    choose
+)
+
+export
+    Summary,
+    Summaries,
+    generate
+
+struct Summary
+{
+    params: Params,
+    blocks: Blocks,
+    pre: Trees,
+    post: Trees,
+    variant: Trees
+}
+
+type Summaries = Map<Text,
+    Summary>
+
+struct Context
+{
+    functions: Summaries,
+    summary: Summary,
+    old: Table
+}
+
+struct Frame
+{
+    block: Block,
+    pc: Int,
+    regs: Words,
+    path: Words
+}
+
+fn domains(params: Params, i: Int, path: Words) -> Words
+{
+    if i == Params_len(params)
+    {
+        path
+    }
+    else
+    {
+        domains(
+            params,
+            i + 1,
+            if Param_sort(Params_get(params, i)) == "Int"
+            {
+                Words_push(path, bounds(symbol(i)))
+            }
+            else
+            {
+                path
+            }
+        )
+    }
+}
+
+fn measure(summary: Summary, env: Table) -> Text
+{
+    term(Trees_get(Summary_variant(summary), 0), env, Table_empty())
+}
+
+fn generate(functions: Summaries, name: Text) -> Goals
+{
+    let summary = Summaries_get(functions, name);
+    let params = Summary_params(summary);
+    let regs = names(params, 0, Words_empty());
+    let old = link_vars(params, regs, 0, Table_empty());
+    let path = formulas(
+        Summary_pre(summary),
+        old,
+        Table_empty(),
+        0,
+        domains(params, 0, Words_empty())
+    );
+    let loc = initial_loc(Summary_blocks(summary));
+    let p = prove(Proof(name, params, Goals_empty()), loc, consistency(), path, "");
+    let ranked = if Trees_len(Summary_variant(summary)) == 0
+    {
+        p
+    }
+    else
+    {
+        prove(p, loc, "variant nonnegative", path, binary(">=", measure(summary, old), "0"))
+    };
+    Proof_goals(enter(Context(functions, summary, old), ranked, 0, regs, path))
+}
+
+fn enter(c: Context, p: Proof, target: Int, regs: Words, path: Words) -> Proof
+{
+    let block = Blocks_get(Summary_blocks(Context_summary(c)), target);
+    run(c, p, Frame(block, 0, regs, path))
+}
+
+fn advance(c: Context, p: Proof, f: Frame, path: Words, x: Text) -> Proof
+{
+    run(c, p, Frame(Frame_block(f), Frame_pc(f) + 1, Words_push(Frame_regs(f), x), path))
+}
+
+fn run(c: Context, p: Proof, f: Frame) -> Proof
+{
+    let ins = Code_get(Block_code(Frame_block(f)), Frame_pc(f));
+    let op = Ins_op(ins);
+    let args = choose(Frame_regs(f), Ins_args(ins), 0, Words_empty());
+    let path = Frame_path(f);
+    let old = Context_old(c);
+    if op == "return"
+    {
+        check_all(
+            p,
+            Ins_loc(ins),
+            "ensures",
+            path,
+            Summary_post(Context_summary(c)),
+            Table_put(old, "result", Words_get(args, 0)),
+            old,
+            0
+        )
+    }
+    else
+    {
+        if op == "trap"
+        {
+            prove(p, Ins_loc(ins), cat("failure ", Ins_value(ins)), path, "false")
+        }
+        else
+        {
+            if op == "jump" || op == "branch"
+            {
+                branch(c, p, f, ins, args)
+            }
+            else
+            {
+                if op == "call"
+                {
+                    call(c, p, f, ins, args)
+                }
+                else
+                {
+                    if op == "const"
+                    {
+                        advance(c, p, f, path, Ins_value(ins))
+                    }
+                    else
+                    {
+                        operation(c, p, f, ins, args)
+                    }
+                }
+            }
+        }
+    }
+}
+// The second branch starts with the fresh symbols allocated in the first.
+// Only the path, registers and old snapshot are branch-local.
+fn branch(c: Context, p: Proof, f: Frame, ins: Ins, args: Words) -> Proof
+{
+    let path = Frame_path(f);
+    let regs = Frame_regs(f);
+    let split = Ins_op(ins) == "branch";
+    let test = if split
+    {
+        Words_get(args, 0)
+    }
+    else
+    {
+        ""
+    };
+    let first = if split
+    {
+        enter(
+            c,
+            p,
+            Ins_no(ins),
+            choose(regs, Ins_nargs(ins), 0, Words_empty()),
+            Words_push(path, unary("not", test))
+        )
+    }
+    else
+    {
+        p
+    };
+    enter(
+        c,
+        first,
+        Ins_yes(ins),
+        choose(regs, Ins_yargs(ins), 0, Words_empty()),
+        if split
+        {
+            Words_push(path, test)
+        }
+        else
+        {
+            path
+        }
+    )
+}
+
+fn call(c: Context, p: Proof, f: Frame, ins: Ins, args: Words) -> Proof
+{
+    let callee = Ins_value(ins);
+    let summary = Summaries_get(Context_functions(c), callee);
+    let env = link_vars(Summary_params(summary), args, 0, Table_empty());
+    let path = Frame_path(f);
+    let pre = check_all(
+        p,
+        Ins_loc(ins),
+        cat("requires ", callee),
+        path,
+        Summary_pre(summary),
+        env,
+        Table_empty(),
+        0
+    );
+    let checked = if callee == Proof_name(p)
+    {
+        prove(
+            pre,
+            Ins_loc(ins),
+            cat("variant decreases ", callee),
+            path,
+            binary("<", measure(summary, env), measure(Context_summary(c), Context_old(c)))
+        )
+    }
+    else
+    {
+        pre
+    };
+    let result = symbol(Params_len(Proof_symbols(p)));
+    let label = Param(cat("return from ", callee), Ins_sort(ins));
+    let next = with_Proof_symbols(checked, Params_push(Proof_symbols(p), label));
+    let facts = if Ins_sort(ins) == "Int"
+    {
+        Words_push(path, bounds(result))
+    }
+    else
+    {
+        path
+    };
+    advance(
+        c,
+        next,
+        f,
+        formulas(Summary_post(summary), Table_put(env, "result", result), env, 0, facts),
+        result
+    )
+}
+
+fn operation(c: Context, p: Proof, f: Frame, ins: Ins, args: Words) -> Proof
+{
+    let op = op_name(Ins_op(ins));
+    let x = Words_get(args, 0);
+    let value = if Words_len(args) == 1
+    {
+        unary(op, x)
+    }
+    else
+    {
+        binary(op, x, Words_get(args, 1))
+    };
+    let next = if Ins_sort(ins) == "Int"
+    {
+        prove(p, Ins_loc(ins), "signed 64-bit bounds", Frame_path(f), bounds(value))
+    }
+    else
+    {
+        p
+    };
+    advance(c, next, f, Frame_path(f), value)
+}

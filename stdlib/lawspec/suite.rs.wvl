@@ -1,0 +1,916 @@
+module LawSuite
+
+import Grammar (
+    Parse,
+    Rules,
+    Node,
+    parse,
+    child,
+    root,
+    count,
+    node,
+    line,
+    column
+)
+import LawReader (
+    Spec,
+    Laws,
+    Law,
+    Examples,
+    Example,
+    Expr,
+    Functions,
+    Equation,
+    equation,
+    readerRules,
+    readParsed,
+    validSpec
+)
+import LawConcrete (
+    runExamples,
+    runLaw
+)
+import LawFinite (
+    Domain,
+    Report,
+    Verdict,
+    passed,
+    maximum
+)
+import LawProperty (
+    Result,
+    Failure,
+    Outcome,
+    Plan,
+    check,
+    replay,
+    advance,
+    draw
+)
+import LawSMT (
+    Query,
+    query
+)
+import LawSolver (
+    classify,
+    verdictName
+)
+
+export
+    Sources,
+    Reply,
+    Solver,
+    Origin,
+    Detail,
+    Record,
+    Records,
+    Suite,
+    run,
+    runWithSolver,
+    accepted,
+    json
+
+// ref:DEC-wavelet-lawspec
+// The caller supplies paths and serialized units in manifest order. Nothing
+// here enumerates directories, runs adapters or silently grants a solver.
+type Sources = Vec<Text>
+
+struct Reply
+{
+    status: Int,
+    stdout: Text,
+    stderr: Text
+}
+
+type Solver = fn(Text) -> Reply
+
+struct Origin
+{
+    path: Text,
+    unit: Text,
+    law: Text,
+    example: Text,
+    row: Int,
+    column: Int,
+    domain: Text
+}
+
+enum Detail
+{
+    Counted,
+    Reason(why: Text),
+    Witness(x: Int, expected: Int, actual: Int),
+    Undefined(x: Int, reason: Text),
+    Trial(original: Int, reduced: Int, probes: Int, expected: Int, actual: Int),
+    Exit(code: Int)
+}
+
+struct Record
+{
+    origin: Origin,
+    layer: Text,
+    status: Text,
+    ok: Bool,
+    checked: Int,
+    skipped: Int,
+    detail: Detail
+}
+
+type Records = Vec<Record>
+
+struct Suite
+{
+    files: Int,
+    seed: Int,
+    count: Int,
+    low: Int,
+    high: Int,
+    proof: Bool,
+    checks: Int,
+    failures: Int,
+    records: Records
+}
+
+type Seen = Set<Text>
+
+struct Inputs
+{
+    paths: Sources,
+    sources: Sources,
+    grammar: Rules,
+    solver: Solver
+}
+
+struct SuiteFile
+{
+    path: Text,
+    tree: Parse,
+    model: Spec,
+    solver: Solver
+}
+
+struct Focus
+{
+    unit: SuiteFile,
+    index: Int,
+    law: Law,
+    source: Int,
+    origin: Origin
+}
+
+fn accepted(s: Suite) -> Bool
+{
+    Suite_files(s) > 0 && Suite_checks(s) > 0 && Suite_failures(s) == 0
+}
+
+fn record(s: Suite, r: Record) -> Suite
+{
+    let attempts = Record_checked(r) - Record_skipped(r);
+    let bad = !Record_ok(r) || attempts <= 0;
+    let checked = with_Suite_checks(s, Suite_checks(s) + attempts);
+    let next = with_Suite_failures(
+        checked,
+        Suite_failures(s) + if bad
+        {
+            1
+        }
+        else
+        {
+            0
+        }
+    );
+    with_Suite_records(next, Records_push(Suite_records(s), r))
+}
+
+fn problem(s: Suite, at: Origin, layer: Text, why: Text) -> Suite
+{
+    record(s, Record(at, layer, "incomplete", false, 0, 0, Reason(why)))
+}
+
+fn plain(path: Text, unit: Text) -> Origin
+{
+    Origin(path, unit, "", "", 0, 0, "")
+}
+
+fn location(u: SuiteFile, n: Int, law: Text, example: Text) -> Origin
+{
+    let p = SuiteFile_tree(u);
+    let point = with_Parse_offset(p, Node_start(node(p, n)));
+    Origin(
+        SuiteFile_path(u),
+        Spec_unit(SuiteFile_model(u)),
+        law,
+        example,
+        line(point),
+        column(point),
+        ""
+    )
+}
+
+fn position(f: Focus, i: Int) -> Origin
+{
+    let es = Law_examples(Focus_law(f));
+    let p = SuiteFile_tree(Focus_unit(f));
+    let n = Focus_source(f);
+    let index = count(p, n) - Examples_len(es) + i;
+    if i < 0 || i >= Examples_len(es)
+    {
+        Focus_origin(f)
+    }
+    else
+    {
+        with_Origin_domain(
+            location(
+                Focus_unit(f),
+                child(p, n, index),
+                Law_name(Focus_law(f)),
+                Example_name(Examples_get(es, i))
+            ),
+            Origin_domain(Focus_origin(f))
+        )
+    }
+}
+
+fn argument(f: Focus, layer: Text, x: Int) -> Int
+{
+    let es = Law_examples(Focus_law(f));
+    if layer != "examples" || x < 0 || x >= Examples_len(es)
+    {
+        x
+    }
+    else
+    {
+        cases(
+            Example_input(Examples_get(es, x)),
+            Number(n), n,
+            Boolean(b), if b
+            {
+                1
+            }
+            else
+            {
+                0
+            },
+            _, x
+        )
+    }
+}
+
+// A failed example reports its declaration. Exhaustive rows name the
+// requested interval only. A skipped guard is never a successful check.
+fn evidence(s: Suite, f: Focus, r: Report, layer: Text, low: Int) -> Suite
+{
+    let n = Report_checked(r);
+    let skip = Report_skipped(r);
+    let at = if layer == "examples" && !passed(r)
+    {
+        position(f, n - 1)
+    }
+    else
+    {
+        Focus_origin(f)
+    };
+    let ok = if layer == "examples"
+    {
+        "passed"
+    }
+    else
+    {
+        "exhaustive"
+    };
+    let detail = cases(
+        Report_verdict(r),
+        Exhaustive(), Counted(),
+        Incomplete(reason), if n <= 0 || n == skip || Report_unique(r) == n
+        {
+            Reason(reason)
+        }
+        else
+        {
+            Undefined(argument(f, layer, low + n - 1), reason)
+        },
+        Counterexample(x, y, z, expected, actual), Witness(argument(f, layer, x), expected, actual)
+    );
+    let status = cases(
+        Report_verdict(r),
+        Exhaustive(), ok,
+        Incomplete(reason), "incomplete",
+        _, "counterexample"
+    );
+    record(s, Record(at, layer, status, passed(r), n, skip, detail))
+}
+
+fn examples(s: Suite, f: Focus) -> Suite
+{
+    if Examples_len(Law_examples(Focus_law(f))) == 0
+    {
+        s
+    }
+    else
+    {
+        evidence(
+            s,
+            f,
+            runExamples(SuiteFile_model(Focus_unit(f)), Focus_index(f), maximum()),
+            "examples",
+            0
+        )
+    }
+}
+
+fn finite(s: Suite, f: Focus, low: Int, high: Int) -> Suite
+{
+    let model = SuiteFile_model(Focus_unit(f));
+    let report = runLaw(model, Focus_index(f), Domain(low, high), maximum());
+    evidence(s, f, report, "finite", low)
+}
+
+fn one(f: Focus, x: Int) -> Report
+{
+    runLaw(SuiteFile_model(Focus_unit(f)), Focus_index(f), Domain(x, x), 1)
+}
+
+fn allowed(r: Report) -> Bool
+{
+    passed(r) || (Report_checked(r) == 1 && Report_skipped(r) == 1)
+}
+
+fn property(f: Focus, x: Int) -> Bool
+{
+    allowed(one(f, x))
+}
+
+fn witness(f: Focus, d: Failure, expected: Int, actual: Int) -> Detail
+{
+    let smaller = one(f, Failure_reduced(d));
+    let shrunk = cases(
+        Report_verdict(smaller),
+        Counterexample(x, y, z, a, b), x,
+        _, Failure_original(d)
+    );
+    Trial(Failure_original(d), shrunk, Failure_probes(d), expected, actual)
+}
+
+fn propertyFailure(s: Suite, f: Focus, r: Result, d: Failure, skip: Int) -> Suite
+{
+    let original = Failure_original(d);
+    let report = one(f, original);
+    let detail = cases(
+        Report_verdict(report),
+        Counterexample(x, y, z, a, b), witness(f, d, a, b),
+        Incomplete(reason), Undefined(original, reason),
+        _, Reason("inconsistent replay")
+    );
+    let status = cases(
+        Report_verdict(report),
+        Counterexample(x, y, z, a, b), "counterexample",
+        _, "incomplete"
+    );
+    if !replay(r, property(f)) || Failure_trial(d) != Result_checked(r)
+    {
+        problem(s, Focus_origin(f), "property", "failure did not replay")
+    }
+    else
+    {
+        record(
+            s,
+            Record(Focus_origin(f), "property", status, false, Failure_trial(d), skip, detail)
+        )
+    }
+}
+
+fn campaign(s: Suite, f: Focus, r: Result, skip: Int) -> Suite
+{
+    let at = Focus_origin(f);
+    let n = Result_checked(r);
+    cases(
+        Result_outcome(r),
+        InvalidPlan(reason), problem(s, at, "property", reason),
+        Falsified(detail), propertyFailure(s, f, r, detail, skip),
+        Sampled(), if skip == n
+        {
+            record(
+                s,
+                Record(at, "property", "incomplete", false, n, skip, Reason("no accepted inputs"))
+            )
+        }
+        else
+        {
+            record(s, Record(at, "property", "sampled", true, n, skip, Counted()))
+        }
+    )
+}
+
+fn proof(s: Suite, f: Focus, q: Query) -> Suite
+{
+    let solve = SuiteFile_solver(Focus_unit(f));
+    if Query_problem(q) != "" || Query_program(q) == ""
+    {
+        problem(s, Focus_origin(f), "proof", Query_problem(q))
+    }
+    else
+    {
+        reply(s, f, solve(Query_program(q)))
+    }
+}
+
+fn reply(s: Suite, f: Focus, r: Reply) -> Suite
+{
+    let answer = classify(Reply_status(r), Reply_stdout(r), Reply_stderr(r));
+    let status = verdictName(answer);
+    record(
+        s,
+        Record(Focus_origin(f), "proof", status, status == "proved", 1, 0, Exit(Reply_status(r)))
+    )
+}
+
+fn input(s: Suite, f: Focus, e: Equation) -> Suite
+{
+    if Equation_error(e) != ""
+    {
+        problem(s, Focus_origin(f), "reader", Equation_error(e))
+    }
+    else
+    {
+        if Equation_input(e) == "Bool"
+        {
+            finite(s, f, 0, 1)
+        }
+        else
+        {
+            if Equation_input(e) == "Int32"
+            {
+                sample(finite(s, f, Suite_low(s), Suite_high(s)), f)
+            }
+            else
+            {
+                problem(s, Focus_origin(f), "reader", "unknown input domain")
+            }
+        }
+    }
+}
+
+fn examine(s: Suite, f: Focus) -> Suite
+{
+    let model = SuiteFile_model(Focus_unit(f));
+    let law = Focus_law(f);
+    let reviewed = input(examples(s, f), f, equation(Spec_functions(model), law));
+    if !Suite_proof(s)
+    {
+        reviewed
+    }
+    else
+    {
+        proof(reviewed, f, query(model, Focus_index(f)))
+    }
+}
+
+fn laws(s: Suite, u: SuiteFile, i: Int) -> Suite
+{
+    let items = Spec_laws(SuiteFile_model(u));
+    if i == Laws_len(items)
+    {
+        s
+    }
+    else
+    {
+        law(s, u, i, Laws_get(items, i))
+    }
+}
+
+fn
+
+law(s: Suite, u: SuiteFile, i: Int, item: Law) -> Suite
+{
+    let p = SuiteFile_tree(u);
+    let offset = 1 + Functions_len(Spec_functions(SuiteFile_model(u))) + i;
+    let n = child(p, root(p), offset);
+    let domain = Equation_input(equation(Spec_functions(SuiteFile_model(u)), item));
+    let at = with_Origin_domain(location(u, n, Law_name(item), ""), domain);
+    laws(examine(s, Focus(u, i, item, n, at)), u, i + 1)
+}
+
+fn unit(s: Suite, files: Inputs, i: Int, seen: Seen, path: Text, u: SuiteFile) -> Suite
+{
+    let model = SuiteFile_model(u);
+    let name = Spec_unit(model);
+    let where = Origin(path, name, "", "", Spec_line(model), Spec_column(model), "");
+    let key = text_concat("unit:", name);
+    let next = if !validSpec(model)
+    {
+        problem(s, where, "reader", Spec_problem(model))
+    }
+    else
+    {
+        if Seen_has(seen, key)
+        {
+            problem(s, plain(path, name), "reader", "duplicate unit")
+        }
+        else
+        {
+            if Laws_len(Spec_laws(model)) == 0
+            {
+                problem(s, where, "reader", "no laws")
+            }
+            else
+            {
+                laws(s, u, 0)
+            }
+        }
+    };
+    visit(
+        next,
+        files,
+        i + 1,
+        if validSpec(model)
+        {
+            Seen_insert(seen, key)
+        }
+        else
+        {
+            seen
+        }
+    )
+}
+
+fn inspect(s: Suite, files: Inputs, i: Int, seen: Seen, path: Text, p: Parse) -> Suite
+{
+    let u = SuiteFile(path, p, readParsed(p), Inputs_solver(files));
+    unit(s, files, i, seen, path, u)
+}
+
+fn file(s: Suite, files: Inputs, i: Int, seen: Seen, path: Text) -> Suite
+{
+    let key = text_concat("path:", path);
+    if path == "" || Seen_has(seen, key)
+    {
+        visit(
+            problem(s, plain(path, ""), "reader", "missing or duplicate path"),
+            files,
+            i + 1,
+            seen
+        )
+    }
+    else
+    {
+        inspect(
+            s,
+            files,
+            i,
+            Seen_insert(seen, key),
+            path,
+            parse(Inputs_grammar(files), Sources_get(Inputs_sources(files), i))
+        )
+    }
+}
+
+fn visit(s: Suite, files: Inputs, i: Int, seen: Seen) -> Suite
+{
+    if i >= Suite_files(s)
+    {
+        s
+    }
+    else
+    {
+        file(s, files, i, seen, Sources_get(Inputs_paths(files), i))
+    }
+}
+
+fn execute(s: Suite, files: Inputs) -> Suite
+{
+    let at = plain("", "");
+    if Suite_files(s) == 0
+    {
+        problem(s, at, "suite", "no files")
+    }
+    else
+    {
+        if Sources_len(Inputs_sources(files)) != Suite_files(s)
+        {
+            problem(s, at, "suite", "path and source counts differ")
+        }
+        else
+        {
+            if Suite_seed(s) < 1 || Suite_seed(s) > 2147483646 || Suite_count(s) < 1
+                || Suite_count(s) > 512
+            {
+                problem(s, at, "suite", "invalid seed or sample count")
+            }
+            else
+            {
+                if Suite_low(s) < -2147483648 || Suite_high(s) > 2147483647
+                    || Suite_low(s) > Suite_high(s) || Suite_high(s) - Suite_low(s) >= maximum()
+                {
+                    problem(s, at, "suite", "expected 1..4096 consecutive Int32 inputs")
+                }
+                else
+                {
+                    visit(s, files, 0, Seen_empty())
+                }
+            }
+        }
+    }
+}
+
+fn suite(
+    paths: Sources,
+    sources: Sources,
+    seed: Int,
+    n: Int,
+    low: Int,
+    high: Int,
+    proof: Bool,
+    solver: Solver
+) -> Suite
+{
+    let s = Suite(Sources_len(paths), seed, n, low, high, proof, 0, 0, Records_empty());
+    execute(s, Inputs(paths, sources, readerRules(), solver))
+}
+
+fn unavailable(program: Text) -> Reply
+{
+    Reply(-1, "", "no solver")
+}
+
+fn run(paths: Sources, sources: Sources, seed: Int, n: Int, low: Int, high: Int) -> Suite
+{
+    suite(paths, sources, seed, n, low, high, false, unavailable)
+}
+
+fn runWithSolver(
+    paths: Sources,
+    sources: Sources,
+    seed: Int,
+    n: Int,
+    low: Int,
+    high: Int,
+    solver: Solver
+) -> Suite
+{
+    suite(paths, sources, seed, n, low, high, true, solver)
+}
+
+// Reuse the property generator's exact sequence to count rejected guards.
+// Exhaustion of a guarded campaign is incomplete, even with no falsification.
+fn rejected(f: Focus, p: Plan, seed: Int, i: Int, n: Int, skips: Int) -> Int
+{
+    if i > n
+    {
+        skips
+    }
+    else
+    {
+        tally(f, p, seed, i, n, skips, one(f, draw(p, i, seed)))
+    }
+}
+
+fn tally(f: Focus, p: Plan, seed: Int, i: Int, n: Int, skips: Int, r: Report) -> Int
+{
+    let next = if i <= 8
+    {
+        seed
+    }
+    else
+    {
+        advance(advance(seed))
+    };
+    rejected(f, p, next, i + 1, n, skips + Report_skipped(r))
+}
+
+fn sample(s: Suite, f: Focus) -> Suite
+{
+    let r = check(Law_name(Focus_law(f)), Suite_seed(s), Suite_count(s), property(f));
+    let skip = if Law_kind(Focus_law(f)) == "left inverse when"
+    {
+        rejected(f, Result_plan(r), Suite_seed(s), 1, Result_checked(r), 0)
+    }
+    else
+    {
+        0
+    };
+    campaign(s, f, r, skip)
+}
+
+// Serialize records in manifest, declaration and then layer order. Relative
+// paths and names are data. Never interpolate them without JSON escaping.
+fn cat(a: Text, b: Text) -> Text
+{
+    text_concat(a, b)
+}
+
+fn join(a: Text, b: Text, c: Text) -> Text
+{
+    cat(a, cat(b, c))
+}
+
+fn hex(n: Int) -> Text
+{
+    text_slice("0123456789abcdef", n, n + 1)
+}
+
+fn escape(c: Char, code: Int) -> Text
+{
+    if code == 34
+    {
+        "\\\""
+    }
+    else
+    {
+        if code == 92
+        {
+            "\\\\"
+        }
+        else
+        {
+            if code < 32
+            {
+                join("\\u00", hex(code / 16), hex(code % 16))
+            }
+            else
+            {
+                char_text(c)
+            }
+        }
+    }
+}
+
+fn piece(s: Text, i: Int, end: Int) -> Text
+{
+    let mid = i + (end - i) / 2;
+    if i >= end
+    {
+        ""
+    }
+    else
+    {
+        if i == mid
+        {
+            escape(text_at(s, i), char_code(text_at(s, i)))
+        }
+        else
+        {
+            cat(piece(s, i, mid), piece(s, mid, end))
+        }
+    }
+}
+
+fn string(s: Text) -> Text
+{
+    join("\"", piece(s, 0, text_len(s)), "\"")
+}
+
+fn digits(n: Int) -> Text
+{
+    let r = n % 10;
+    let last = char_text(
+        char_of(
+            48 + if r < 0
+            {
+                -r
+            }
+            else
+            {
+                r
+            }
+        )
+    );
+    if n / 10 == 0
+    {
+        last
+    }
+    else
+    {
+        cat(digits(n / 10), last)
+    }
+}
+
+fn number(n: Int) -> Text
+{
+    if n < 0
+    {
+        cat("-", digits(n))
+    }
+    else
+    {
+        digits(n)
+    }
+}
+
+fn flag(b: Bool) -> Text
+{
+    if b
+    {
+        "true"
+    }
+    else
+    {
+        "false"
+    }
+}
+
+fn field(k: Text, v: Text) -> Text
+{
+    join(",\"", k, cat("\":", v))
+}
+
+fn int(k: Text, v: Int) -> Text
+{
+    field(k, number(v))
+}
+
+fn text(k: Text, v: Text) -> Text
+{
+    field(k, string(v))
+}
+
+fn expected(a: Int, b: Int) -> Text
+{
+    cat(int("expected", a), int("actual", b))
+}
+
+fn detail(d: Detail) -> Text
+{
+    cases(
+        d,
+        Counted(), "",
+        Exit(code), int("solverExit", code),
+        Reason(why), text("reason", why),
+        Witness(x, a, b), cat(int("input", x), expected(a, b)),
+        Undefined(x, msg), cat(int("input", x), text("reason", msg)),
+        Trial(x, reduced, probes, a, b), join(
+            int("input", x),
+            int("reduced", reduced),
+            cat(int("shrinkProbes", probes), expected(a, b))
+        )
+    )
+}
+
+fn entry(r: Record) -> Text
+{
+    let loc = Record_origin(r);
+    let file = join("{\"path\":", string(Origin_path(loc)), text("inputType", Origin_domain(loc)));
+    let site = join(file, int("line", Origin_row(loc)), int("column", Origin_column(loc)));
+    let names = join(
+        text("unit", Origin_unit(loc)),
+        text("law", Origin_law(loc)),
+        text("example", Origin_example(loc))
+    );
+    let state = join(
+        text("layer", Record_layer(r)),
+        text("status", Record_status(r)),
+        field("ok", flag(Record_ok(r)))
+    );
+    let amount = cat(int("checked", Record_checked(r)), int("skipped", Record_skipped(r)));
+    let trial = if !Record_ok(r) && Record_layer(r) == "property"
+        && Record_checked(r) > Record_skipped(r)
+    {
+        int("trial", Record_checked(r))
+    }
+    else
+    {
+        ""
+    };
+    join(join(site, names, state), join(amount, trial, detail(Record_detail(r))), "}")
+}
+
+fn entries(records: Records, i: Int, end: Int) -> Text
+{
+    let mid = i + (end - i) / 2;
+    if i >= end
+    {
+        ""
+    }
+    else
+    {
+        if i == mid
+        {
+            entry(Records_get(records, i))
+        }
+        else
+        {
+            join(entries(records, i, mid), ",", entries(records, mid, end))
+        }
+    }
+}
+
+fn json(s: Suite) -> Text
+{
+    let head = join(
+        "{\"schema\":\"wavelet.lawspec.suite.1\"",
+        int("files", Suite_files(s)),
+        field("ok", flag(accepted(s)))
+    );
+    let plan = join(
+        int("seed", Suite_seed(s)),
+        int("count", Suite_count(s)),
+        field("proofRequested", flag(Suite_proof(s)))
+    );
+    let range = cat(int("int32Low", Suite_low(s)), int("int32High", Suite_high(s)));
+    let stats = join(
+        int("checks", Suite_checks(s)),
+        int("failures", Suite_failures(s)),
+        ",\"records\":["
+    );
+    let rows = entries(Suite_records(s), 0, Records_len(Suite_records(s)));
+    join(join(head, plan, range), cat(stats, rows), "]}\n")
+}

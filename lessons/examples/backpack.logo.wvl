@@ -1,0 +1,11 @@
+to triangle :size
+  repeat 3 [
+    forward :size
+    right 120
+  ]
+end
+
+each :size [30 60 90 120 150] [
+  triangle :size
+  right 33
+]

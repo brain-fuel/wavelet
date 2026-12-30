@@ -1,0 +1,164 @@
+module GLTextures
+
+import Browser (
+    U8Buffer
+)
+import WebGL2 (
+    Texture,
+    Context
+)
+import GLHost (
+    redGL,
+    readRedGL,
+    depthGL,
+    filterGL,
+    targetGL,
+    selectTargetGL,
+    depthStateGL,
+    releaseGL
+)
+
+export
+    Filter,
+    Wrap,
+    Comparison,
+    Target,
+    uploadR8,
+    uploadR16,
+    readR8,
+    readR16,
+    depth24,
+    sampling,
+    colorTarget,
+    depthTarget,
+    complete,
+    activateTarget,
+    screen,
+    releaseTarget,
+    depthState
+
+enum Filter
+{
+    Nearest,
+    Linear
+}
+
+enum Wrap
+{
+    ClampEdge,
+    Repeat,
+    Mirror
+}
+
+enum Comparison
+{
+    DepthNever,
+    DepthLess,
+    DepthEqual,
+    DepthLessEqual,
+    DepthGreater,
+    DepthNotEqual,
+    DepthGreaterEqual,
+    DepthAlways
+}
+
+struct Target
+{
+    owner: Int,
+    key: Int
+}
+
+// R8 samples as a normalized float. R16 uses an unsigned integer sampler
+// and two bytes per sample, low byte first. Both use unpadded rows.
+// A read with the wrong format returns an empty buffer.
+fn uploadR8(t: Texture, w: Int, h: Int, data: U8Buffer) -> Bool
+{
+    redGL(Texture_owner(t), Texture_key(t), Texture_slot(t), w, h, 8, data)
+}
+
+fn uploadR16(t: Texture, w: Int, h: Int, data: U8Buffer) -> Bool
+{
+    redGL(Texture_owner(t), Texture_key(t), Texture_slot(t), w, h, 16, data)
+}
+
+fn readR8(t: Texture) -> U8Buffer
+{
+    readRedGL(Texture_owner(t), Texture_key(t), 8)
+}
+
+fn readR16(t: Texture) -> U8Buffer
+{
+    readRedGL(Texture_owner(t), Texture_key(t), 16)
+}
+
+fn depth24(t: Texture, w: Int, h: Int) -> Bool
+{
+    depthGL(Texture_owner(t), Texture_key(t), Texture_slot(t), w, h)
+}
+
+fn wrap(mode: Wrap) -> Int
+{
+    cases(mode, ClampEdge(), 33071, Repeat(), 10497, Mirror(), 33648)
+}
+
+fn sampling(t: Texture, filter: Filter, x: Wrap, y: Wrap) -> Bool
+{
+    let linear = cases(filter, Linear(), true, Nearest(), false);
+    filterGL(Texture_owner(t), Texture_key(t), Texture_slot(t), linear, wrap(x), wrap(y))
+}
+
+fn colorTarget(t: Texture) -> Target
+{
+    let id = Texture_owner(t);
+    Target(id, targetGL(id, Texture_key(t), 0))
+}
+
+fn depthTarget(color: Texture, z: Texture) -> Target
+{
+    let id = Texture_owner(color);
+    if Texture_owner(z) != id || Texture_key(color) == Texture_key(z)
+    {
+        Target(id, 0)
+    }
+    else
+    {
+        Target(id, targetGL(id, Texture_key(color), Texture_key(z)))
+    }
+}
+
+fn complete(t: Target) -> Bool
+{
+    Target_key(t) > 0
+}
+
+fn activateTarget(t: Target) -> Bool
+{
+    complete(t) && selectTargetGL(Target_owner(t), Target_key(t))
+}
+
+fn screen(c: Context) -> Bool
+{
+    selectTargetGL(Context_id(c), 0)
+}
+
+// Attachments stay owned by the caller. Release them separately.
+fn releaseTarget(t: Target) -> Bool
+{
+    complete(t) && releaseGL(Target_owner(t), Target_key(t), "Framebuffer")
+}
+
+fn depthState(c: Context, comparison: Comparison, write: Bool) -> Bool
+{
+    let mode = cases(
+        comparison,
+        DepthNever(), 512,
+        DepthLess(), 513,
+        DepthEqual(), 514,
+        DepthLessEqual(), 515,
+        DepthGreater(), 516,
+        DepthNotEqual(), 517,
+        DepthGreaterEqual(), 518,
+        DepthAlways(), 519
+    );
+    depthStateGL(Context_id(c), mode, write)
+}

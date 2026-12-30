@@ -1,0 +1,645 @@
+module TypeFlow
+
+export
+    Event,
+    Events,
+    Transition,
+    Steps,
+    Report,
+    check_trace,
+    Action,
+    Block,
+    check_stack
+
+// An H7 arena trace has stable positive object identities. Zero is the
+// placeholder for a non-reference argument or result. Each arena is an indexed
+// stack whose exclusive writer names the same place until the end of the loan.
+struct Event
+{
+    op: Text,
+    arg: Int,
+    left: Int,
+    right: Int,
+    out: Int
+}
+
+type Events = Vec<Event>
+
+struct Transition
+{
+    op: Text,
+    owner: Int,
+    before: Int,
+    depth: Int,
+    after: Int,
+    height: Int,
+    value: Int
+}
+
+type Steps = Vec<Transition>
+
+struct Report
+{
+    steps: Steps,
+    error: Text
+}
+
+type Slots = Map<Int,
+    Int>
+
+struct Mark
+{
+    depth: Int,
+    prior: Int
+}
+
+type Marks = Map<Int,
+    Mark>
+
+struct Place
+{
+    owner: Int,
+    version: Int,
+    writer: Int,
+    depth: Int,
+    top: Int,
+    nodes: Slots,
+    marks: Marks
+}
+
+type Places = Map<Int,
+    Place>
+type Identities = Set<Int>
+
+struct Plan
+{
+    active: Places,
+    loans: Slots,
+    seen: Identities,
+    version: Int,
+    report: Report
+}
+
+// Indexed stack blocks check both alternatives from the same incoming slot.
+// Depth is the known prefix, including the offset for a symbolic stack.
+// A join names its right incoming version in Transition_value.
+struct Action
+{
+    op: Text,
+    value: Int,
+    yes: Block,
+    no: Block
+}
+
+type Block = Vec<Action>
+
+struct StackState
+{
+    slot: Int,
+    depth: Int,
+    next: Int,
+    report: Report
+}
+
+fn error(plan: Plan, reason: Text) -> Plan
+{
+    with_Plan_report(plan, Report(Steps_empty(), reason))
+}
+
+fn save(plan: Plan, place: Place) -> Plan
+{
+    with_Plan_active(plan, Places_put(Plan_active(plan), Place_owner(place), place))
+}
+
+fn fresh(plan: Plan, id: Int) -> Plan
+{
+    if id <= 0 || Identities_has(Plan_seen(plan), id)
+    {
+        error(plan, "duplicate allocation")
+    }
+    else
+    {
+        with_Plan_seen(plan, Identities_insert(Plan_seen(plan), id))
+    }
+}
+
+fn emit(plan: Plan, p: Place, op: Text, height: Int, value: Int) -> Plan
+{
+    let old = Place_version(p);
+    let next = if op == "size"
+    {
+        old
+    }
+    else
+    {
+        Plan_version(plan)
+    };
+    let transition = Transition(op, Place_owner(p), old, Place_depth(p), next, height, value);
+    let steps = Steps_push(Report_steps(Plan_report(plan)), transition);
+    let after = if op == "size"
+    {
+        plan
+    }
+    else
+    {
+        with_Plan_version(plan, next + 1)
+    };
+    let updated = with_Place_version(with_Place_depth(p, height), next);
+    save(with_Plan_report(after, Report(steps, "")), updated)
+}
+
+fn observe(plan: Plan, p: Place) -> Plan
+{
+    emit(plan, p, "size", Place_depth(p), 0)
+}
+// Positive keys identify live nodes. Negative keys recover the identity at
+// each stack depth, so rewinding a slot invalidates its previous identity.
+fn forget(place: Place) -> Place
+{
+    let nodes = Place_nodes(place);
+    let slot = -Place_depth(place);
+    let id = Slots_get(nodes, slot);
+    with_Place_nodes(place, Slots_remove(Slots_remove(nodes, id), slot))
+}
+
+fn pop_to(plan: Plan, id: Int, depth: Int) -> Plan
+{
+    let place = Places_get(Plan_active(plan), id);
+    let count = Place_depth(place);
+    if count == depth
+    {
+        plan
+    }
+    else
+    {
+        pop_to(emit(plan, forget(place), "pop", count - 1, 0), id, depth)
+    }
+}
+
+fn insert(plan: Plan, p: Place, id: Int) -> Plan
+{
+    let height = Place_depth(p) + 1;
+    let nodes = Slots_put(Slots_put(Place_nodes(p), id, height), -height, id);
+    emit(plan, with_Place_nodes(p, nodes), "push", height, id)
+}
+
+fn restore(plan: Plan, p: Place, rewind: Bool) -> Plan
+{
+    let mark = Marks_get(Place_marks(p), Place_top(p));
+    let place = with_Place_top(p, Mark_prior(mark));
+    let ready = save(plan, place);
+    if rewind
+    {
+        pop_to(ready, Place_owner(p), Mark_depth(mark))
+    }
+    else
+    {
+        ready
+    }
+}
+
+fn checkpoint(plan: Plan, p: Place, id: Int) -> Plan
+{
+    let marks = Marks_put(Place_marks(p), id, Mark(Place_depth(p), Place_top(p)));
+    observe(plan, with_Place_top(with_Place_marks(p, marks), id))
+}
+
+fn available(p: Place, id: Int) -> Bool
+{
+    id > 0 && Slots_has(Place_nodes(p), id)
+}
+
+fn update(plan: Plan, p: Place, e: Event) -> Plan
+{
+    let op = Event_op(e);
+    let out = Event_out(e);
+    if Event_arg(e) != Place_writer(p) || Place_writer(p) == 0
+    {
+        error(plan, "missing lease")
+    }
+    else
+    {
+        if op == "end"
+        {
+            if out != Place_owner(p)
+            {
+                error(plan, "wrong owner")
+            }
+            else
+            {
+                save(
+                    with_Plan_loans(plan, Slots_remove(Plan_loans(plan), Event_arg(e))),
+                    with_Place_writer(p, 0)
+                )
+            }
+        }
+        else
+        {
+            if op == "branch" && (!available(p, Event_left(e)) || !available(p, Event_right(e)))
+            {
+                error(plan, "stale edge")
+            }
+            else
+            {
+                insert(plan, p, out)
+            }
+        }
+    }
+}
+
+fn release(plan: Plan, p: Place) -> Plan
+{
+    let id = Place_owner(p);
+    let done = pop_to(plan, id, 0);
+    with_Plan_active(done, Places_remove(Plan_active(done), id))
+}
+
+fn owner_step(plan: Plan, p: Place, e: Event) -> Plan
+{
+    let op = Event_op(e);
+    let out = Event_out(e);
+    if Place_writer(p) != 0
+    {
+        error(plan, "reserved by a borrow")
+    }
+    else
+    {
+        if op == "write"
+        {
+            save(
+                with_Plan_loans(plan, Slots_put(Plan_loans(plan), out, Place_owner(p))),
+                with_Place_writer(p, out)
+            )
+        }
+        else
+        {
+            if op == "mark"
+            {
+                checkpoint(plan, p, out)
+            }
+            else
+            {
+                if op == "release"
+                {
+                    release(plan, p)
+                }
+                else
+                {
+                    if op == "rewind" || op == "commit"
+                    {
+                        if Place_top(p) == 0 || Place_top(p) != Event_left(e)
+                        {
+                            error(plan, "wrong checkpoint")
+                        }
+                        else
+                        {
+                            if out != Place_owner(p)
+                            {
+                                error(plan, "wrong owner")
+                            }
+                            else
+                            {
+                                restore(plan, p, op == "rewind")
+                            }
+                        }
+                    }
+                    else
+                    {
+                        if op == "len"
+                        {
+                            observe(plan, p)
+                        }
+                        else
+                        {
+                            if op == "value" || op == "left" || op == "right"
+                            {
+                                if available(p, Event_left(e))
+                                {
+                                    observe(plan, p)
+                                }
+                                else
+                                {
+                                    error(plan, "stale expression")
+                                }
+                            }
+                            else
+                            {
+                                error(plan, "unknown arena instruction")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn step(plan: Plan, e: Event, index: Int) -> Plan
+{
+    let op = Event_op(e);
+    let id = Event_arg(e);
+    let owner = if Slots_has(Plan_loans(plan), id)
+    {
+        Slots_get(Plan_loans(plan), id)
+    }
+    else
+    {
+        id
+    };
+    if Report_error(Plan_report(plan)) != ""
+    {
+        plan
+    }
+    else
+    {
+        if op == "new"
+        {
+            save(plan, Place(Event_out(e), index, 0, 0, 0, Slots_empty(), Marks_empty()))
+        }
+        else
+        {
+            if !Places_has(Plan_active(plan), owner)
+            {
+                error(plan, "stale arena")
+            }
+            else
+            {
+                if op == "branch" || op == "leaf" || op == "end"
+                {
+                    update(plan, Places_get(Plan_active(plan), owner), e)
+                }
+                else
+                {
+                    if owner != id
+                    {
+                        error(plan, "missing lease")
+                    }
+                    else
+                    {
+                        owner_step(plan, Places_get(Plan_active(plan), owner), e)
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn incoming(events: Events, i: Int, count: Int) -> Int
+{
+    if i == Events_len(events)
+    {
+        count
+    }
+    else
+    {
+        incoming(
+            events,
+            i + 1,
+            count + if Event_op(Events_get(events, i)) == "new"
+            {
+                1
+            }
+            else
+            {
+                0
+            }
+        )
+    }
+}
+
+fn advance(plan: Plan, events: Events, i: Int, index: Int, event: Event) -> Report
+{
+    let op = Event_op(event);
+    let creates = op == "new" || op == "write" || op == "leaf" || op == "branch" || op == "mark";
+    let ready = if creates
+    {
+        fresh(plan, Event_out(event))
+    }
+    else
+    {
+        plan
+    };
+    check_steps(
+        step(ready, event, index),
+        events,
+        i + 1,
+        if op == "new"
+        {
+            index + 1
+        }
+        else
+        {
+            index
+        }
+    )
+}
+
+fn check_steps(plan: Plan, events: Events, i: Int, index: Int) -> Report
+{
+    if Report_error(Plan_report(plan)) != ""
+    {
+        Plan_report(plan)
+    }
+    else
+    {
+        if i < Events_len(events)
+        {
+            advance(plan, events, i, index, Events_get(events, i))
+        }
+        else
+        {
+            if index == 0 || Places_len(Plan_active(plan)) != 0 || Slots_len(Plan_loans(plan)) != 0
+            {
+                Report(Steps_empty(), "release every arena")
+            }
+            else
+            {
+                Plan_report(plan)
+            }
+        }
+    }
+}
+
+fn check_trace(events: Events) -> Report
+{
+    let count = incoming(events, 0, 0);
+    let start = Plan(
+        Places_empty(),
+        Slots_empty(),
+        Identities_empty(),
+        count,
+        Report(Steps_empty(), "")
+    );
+    check_steps(start, events, 0, 0)
+}
+
+fn stack_error(c: StackState, message: Text) -> StackState
+{
+    with_StackState_report(c, Report(Steps_empty(), message))
+}
+
+fn failed(c: StackState) -> Bool
+{
+    Report_error(StackState_report(c)) != ""
+}
+
+fn edge(c: StackState, op: Text, depth: Int, value: Int) -> StackState
+{
+    let before = StackState_slot(c);
+    let next = StackState_next(c);
+    let after = if op == "size"
+    {
+        before
+    }
+    else
+    {
+        next
+    };
+    let step = Transition(op, 1, before, StackState_depth(c), after, depth, value);
+    let edges = Steps_push(Report_steps(StackState_report(c)), step);
+    StackState(
+        after,
+        depth,
+        if op == "size"
+        {
+            next
+        }
+        else
+        {
+            next + 1
+        },
+        Report(edges, "")
+    )
+}
+
+fn merge(left: StackState, right: StackState) -> StackState
+{
+    let source = StackState_slot(left);
+    if failed(right)
+    {
+        right
+    }
+    else
+    {
+        if StackState_depth(left) != StackState_depth(right)
+        {
+            stack_error(right, "incompatible states")
+        }
+        else
+        {
+            if source == StackState_slot(right)
+            {
+                right
+            }
+            else
+            {
+                edge(
+                    with_StackState_slot(right, source),
+                    "join",
+                    StackState_depth(left),
+                    StackState_slot(right)
+                )
+            }
+        }
+    }
+}
+
+fn alternative(c: StackState, left: StackState, no: Block) -> StackState
+{
+    let right = StackState(
+        StackState_slot(c),
+        StackState_depth(c),
+        StackState_next(left),
+        StackState_report(left)
+    );
+    if failed(left)
+    {
+        left
+    }
+    else
+    {
+        merge(left, block(right, no, 0))
+    }
+}
+
+fn action(c: StackState, a: Action) -> StackState
+{
+    let op = Action_op(a);
+    let depth = StackState_depth(c);
+    if op == "if"
+    {
+        alternative(c, block(c, Action_yes(a), 0), Action_no(a))
+    }
+    else
+    {
+        if op == "push"
+        {
+            if Action_value(a) < 0
+            {
+                stack_error(c, "expected Whole")
+            }
+            else
+            {
+                edge(c, op, depth + 1, Action_value(a))
+            }
+        }
+        else
+        {
+            if op == "size"
+            {
+                edge(c, op, depth, 0)
+            }
+            else
+            {
+                if op == "pop" || op == "print_pop"
+                {
+                    if depth <= 0
+                    {
+                        stack_error(c, "pop requires Stack")
+                    }
+                    else
+                    {
+                        edge(c, op, depth - 1, 0)
+                    }
+                }
+                else
+                {
+                    stack_error(c, "unknown operation")
+                }
+            }
+        }
+    }
+}
+
+fn block(c: StackState, ops: Block, i: Int) -> StackState
+{
+    if failed(c) || i == Block_len(ops)
+    {
+        c
+    }
+    else
+    {
+        block(action(c, Block_get(ops, i)), ops, i + 1)
+    }
+}
+
+fn check_stack(depth: Int, target: Int, ops: Block) -> Report
+{
+    let start = StackState(0, depth, 1, Report(Steps_empty(), ""));
+    let done = block(start, ops, 0);
+    if depth < 0
+    {
+        Report(Steps_empty(), "expected Whole")
+    }
+    else
+    {
+        if failed(done) || StackState_depth(done) == target
+        {
+            StackState_report(done)
+        }
+        else
+        {
+            Report(Steps_empty(), "output stack requires")
+        }
+    }
+}

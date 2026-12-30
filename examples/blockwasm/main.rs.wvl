@@ -1,0 +1,22 @@
+module Example
+
+import Arithmetic (
+    product,
+    safe
+)
+
+export
+    main
+
+fn main() -> Int
+{
+    let value = product(6);
+    if safe(true, value)
+    {
+        value
+    }
+    else
+    {
+        0
+    }
+}

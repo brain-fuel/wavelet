@@ -1,0 +1,271 @@
+module RasterDSL
+
+export
+    Expr,
+    Kind,
+    Binary,
+    Unary,
+    Tri,
+    literal,
+    symbol,
+    xy,
+    rgb,
+    plus,
+    minus,
+    times,
+    over,
+    emit,
+    declare,
+    assign,
+    when,
+    uniform,
+    shader,
+    finish,
+    early,
+    start
+
+// A compact shader expression tree. Keep products and sums grouped so
+// changing an expression does not silently change evaluation order.
+enum Kind
+{
+    Scalar,
+    Pair,
+    Triple,
+    Quad,
+    Sampler,
+    UnsignedSampler
+}
+
+enum Binary
+{
+    Add,
+    Subtract,
+    Multiply,
+    Divide,
+    Less,
+    Greater,
+    Equal,
+    Minimum,
+    Dot,
+    Angle,
+    Power,
+    Step
+}
+
+enum Unary
+{
+    Fract,
+    Exp,
+    Root,
+    Mercator,
+    Abs,
+    Width,
+    ToFloat
+}
+
+enum Tri
+{
+    Smooth,
+    Clamp,
+    Mix
+}
+
+enum Expr
+{
+    Symbol(id: Text),
+    Literal(value: Text),
+    Field(base: Expr, member: Text),
+    Vec2(x: Expr, y: Expr),
+    Vec3(x: Expr, y: Expr, z: Expr),
+    RGBA(color: Expr, alpha: Expr),
+    QuadPosition(point: Expr, depth: Expr),
+    Sample(tex: Expr, point: Expr),
+    Choose(test: Expr, yes: Expr, no: Expr),
+    Apply(op: Unary, a: Expr),
+    Combine(op: Binary, a: Expr, b: Expr),
+    Blend(op: Tri, a: Expr, b: Expr, c: Expr)
+}
+
+fn cat(a: Text, b: Text) -> Text
+{
+    text_concat(a, b)
+}
+
+fn join(a: Text, b: Text, c: Text) -> Text
+{
+    cat(a, cat(b, c))
+}
+
+fn arguments(a: Text, b: Text) -> Text
+{
+    join(a, ",", b)
+}
+
+fn call(name: Text, args: Text) -> Text
+{
+    join(name, "(", cat(args, ")"))
+}
+
+fn literal(n: Text) -> Expr
+{
+    Literal(n)
+}
+
+fn symbol(id: Text) -> Expr
+{
+    Symbol(id)
+}
+
+fn xy(a: Text, b: Text) -> Expr
+{
+    Vec2(literal(a), literal(b))
+}
+
+fn rgb(a: Text, b: Text, c: Text) -> Expr
+{
+    Vec3(literal(a), literal(b), literal(c))
+}
+
+fn plus(a: Expr, b: Expr) -> Expr
+{
+    Combine(Add(), a, b)
+}
+
+fn minus(a: Expr, b: Expr) -> Expr
+{
+    Combine(Subtract(), a, b)
+}
+
+fn times(a: Expr, b: Expr) -> Expr
+{
+    Combine(Multiply(), a, b)
+}
+
+fn over(a: Expr, b: Expr) -> Expr
+{
+    Combine(Divide(), a, b)
+}
+
+fn unary(op: Unary) -> Text
+{
+    cases(
+        op,
+        Fract(), "fract",
+        Exp(), "exp",
+        Root(), "sqrt",
+        Mercator(), "atanh",
+        Abs(), "abs",
+        Width(), "fwidth",
+        ToFloat(), "float"
+    )
+}
+
+fn blend(op: Tri) -> Text
+{
+    cases(op, Smooth(), "smoothstep", Clamp(), "clamp", Mix(), "mix")
+}
+
+fn infix(a: Text, k: Text, b: Text) -> Text
+{
+    join("(", join(a, k, b), ")")
+}
+
+fn binary(op: Binary, a: Text, b: Text) -> Text
+{
+    cases(
+        op,
+        Add(), infix(a, "+", b),
+        Subtract(), infix(a, "-", b),
+        Multiply(), infix(a, "*", b),
+        Divide(), infix(a, "/", b),
+        Less(), infix(a, "<", b),
+        Greater(), infix(a, ">", b),
+        Equal(), infix(a, "==", b),
+        Minimum(), call("min", arguments(a, b)),
+        Dot(), call("dot", arguments(a, b)),
+        Angle(), call("atan", arguments(a, b)),
+        Power(), call("pow", arguments(a, b)),
+        Step(), call("step", arguments(a, b))
+    )
+}
+
+fn emit(e: Expr) -> Text
+{
+    cases(
+        e,
+        Literal(n), n,
+        Symbol(id), id,
+        Field(v, m), join(emit(v), ".", m),
+        Vec2(x, y), call("vec2", arguments(emit(x), emit(y))),
+        Vec3(r, g, b), call("vec3", arguments(emit(r), arguments(emit(g), emit(b)))),
+        RGBA(c, a), call("vec4", arguments(emit(c), emit(a))),
+        QuadPosition(p, d), call("vec4", arguments(emit(p), arguments(emit(d), "1."))),
+        Sample(t, uv), call("texture", arguments(emit(t), emit(uv))),
+        Choose(test, yes, no), infix(emit(test), "?", join(emit(yes), ":", emit(no))),
+        Apply(op, arg), call(unary(op), emit(arg)),
+        Combine(k, u, w), binary(k, emit(u), emit(w)),
+        Blend(fun, lo, hi, z), call(blend(fun), arguments(emit(lo), arguments(emit(hi), emit(z))))
+    )
+}
+
+fn typeName(k: Kind) -> Text
+{
+    cases(
+        k,
+        Scalar(), "float",
+        Pair(), "vec2",
+        Triple(), "vec3",
+        Quad(), "vec4",
+        Sampler(), "sampler2D",
+        UnsignedSampler(), "highp usampler2D"
+    )
+}
+
+fn assign(id: Text, v: Expr) -> Text
+{
+    join(id, "=", cat(emit(v), ";\n"))
+}
+
+fn declare(k: Kind, id: Text, v: Expr) -> Text
+{
+    join(typeName(k), " ", assign(id, v))
+}
+
+fn when(test: Expr, body: Text) -> Text
+{
+    cat(call("if", emit(test)), join("{\n", body, "}\n"))
+}
+
+fn uniform(k: Kind, id: Text) -> Text
+{
+    join("uniform ", typeName(k), join(" ", id, ";\n"))
+}
+
+fn start() -> Text
+{
+    "void main(){\n"
+}
+
+fn finish() -> Text
+{
+    "}\n"
+}
+
+fn early() -> Text
+{
+    "return;\n"
+}
+
+fn shader(fragment: Bool, inputs: Text, body: Text) -> Text
+{
+    let preamble = if fragment
+    {
+        "precision highp float;\nout vec4 color;\n"
+    }
+    else
+    {
+        ""
+    };
+    let main = join(start(), body, finish());
+    join("#version 300 es\n", preamble, cat(inputs, main))
+}

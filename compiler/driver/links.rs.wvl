@@ -1,0 +1,63 @@
+module BuildLinks
+
+import BuildFiles (
+    join,
+    decimal
+)
+import Syntax (
+    Children,
+    Node
+)
+import ResolveImports (
+    Source,
+    declarations,
+    unit_name
+)
+import ResolveScope (
+    shape,
+    child
+)
+
+export
+    entry_ok,
+    reference,
+    here,
+    item
+
+fn item(src: Source, i: Int) -> Node
+{
+    Children_get(Source_tree(src), i)
+}
+
+fn here(path: Text, line: Int, col: Int, detail: Text) -> Text
+{
+    join(join(path, ":", decimal(line)), join(":", decimal(col), ": "), detail)
+}
+
+fn reference(key: Text) -> Text
+{
+    join("M[\"", key, "\"]")
+}
+
+fn mentions(n: Node, key: Text, i: Int) -> Bool
+{
+    i < shape(n) && (Node_value(child(n, i)) == key || mentions(n, key, i + 1))
+}
+
+fn public(src: Source, name: Text, i: Int) -> Bool
+{
+    i < declarations(src)
+        && (
+        (Node_tag(item(src, i)) == "export" && mentions(item(src, i), name, 0))
+            || public(src, name, i + 1)
+    )
+}
+
+fn entry_ok(src: Source, entry: Text, n: Node) -> Bool
+{
+    let name = Node_value(n);
+    let first = child(n, 0);
+    let ty = Node_value(first);
+    join(unit_name(src), ".", name) == entry && Node_tag(first) == "result"
+        && (ty == "Int" || ty == "Bool" || ty == "Text" || ty == "Unit") && public(src, name, 0)
+}

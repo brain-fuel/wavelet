@@ -1,0 +1,436 @@
+module LawSMT
+
+import LawReader (
+    Spec,
+    Function,
+    Functions,
+    Law,
+    Laws,
+    Expr,
+    validSpec,
+    Equation,
+    equation
+)
+
+export
+    Query,
+    query
+
+// Checked Int32 operations are embedded in mathematical Int, with a
+// separate definedness obligation on each intermediate result. User text
+// never becomes a solver identifier. Calls refer to earlier definitions.
+struct Query
+{
+    name: Text,
+    program: Text,
+    problem: Text
+}
+
+struct Term
+{
+    sort: Text,
+    value: Text,
+    defined: Text
+}
+
+struct Env
+{
+    functions: Functions,
+    limit: Int
+}
+
+struct Library
+{
+    definitions: Text,
+    ok: Bool
+}
+
+fn cat(a: Text, b: Text) -> Text
+{
+    text_concat(a, b)
+}
+
+fn join(a: Text, b: Text, c: Text) -> Text
+{
+    cat(a, cat(b, c))
+}
+
+fn space(a: Text, b: Text) -> Text
+{
+    join(a, " ", b)
+}
+
+fn decimal(n: Int) -> Text
+{
+    let digit = char_text(char_of(48 + n % 10));
+    if n < 10
+    {
+        digit
+    }
+    else
+    {
+        cat(decimal(n / 10), digit)
+    }
+}
+
+fn call1(op: Text, a: Text) -> Text
+{
+    join("(", space(op, a), ")")
+}
+
+fn call2(op: Text, a: Text, b: Text) -> Text
+{
+    call1(op, space(a, b))
+}
+
+fn both(a: Text, b: Text) -> Text
+{
+    if a == "true"
+    {
+        b
+    }
+    else
+    {
+        if b == "true"
+        {
+            a
+        }
+        else
+        {
+            call2("and", a, b)
+        }
+    }
+}
+
+fn within(t: Text) -> Text
+{
+    call1("<=", join("(- 2147483648) ", t, " 2147483647"))
+}
+
+fn bad() -> Term
+{
+    Term("", "", "false")
+}
+
+fn sort(t: Text) -> Text
+{
+    if t == "Int32"
+    {
+        "Int"
+    }
+    else
+    {
+        if t == "Bool"
+        {
+            "Bool"
+        }
+        else
+        {
+            ""
+        }
+    }
+}
+
+fn number(n: Int) -> Term
+{
+    if n < -2147483648 || n > 2147483647
+    {
+        bad()
+    }
+    else
+    {
+        Term(
+            "Int32",
+            if n < 0
+            {
+                call1("-", decimal(-n))
+            }
+            else
+            {
+                decimal(n)
+            },
+            "true"
+        )
+    }
+}
+
+fn unary(k: Text, a: Term) -> Term
+{
+    if k == "not" && Term_sort(a) == "Bool"
+    {
+        Term("Bool", call1("not", Term_value(a)), Term_defined(a))
+    }
+    else
+    {
+        bad()
+    }
+}
+
+fn binary(k: Text, a: Term, b: Term) -> Term
+{
+    let int = Term_sort(a) == "Int32";
+    let op = if k == "&&"
+    {
+        "and"
+    }
+    else
+    {
+        if k == "||"
+        {
+            "or"
+        }
+        else
+        {
+            k
+        }
+    };
+    let ok = both(Term_defined(a), Term_defined(b));
+    let math = k == "+" || k == "-" || k == "*";
+    let compare = k == "<" || k == "<=" || k == ">" || k == ">=";
+    let logic = k == "&&" || k == "||";
+    let value = call2(op, Term_value(a), Term_value(b));
+    if Term_sort(a) == "" || Term_sort(a) != Term_sort(b)
+    {
+        bad()
+    }
+    else
+    {
+        if math && int
+        {
+            Term("Int32", value, both(ok, within(value)))
+        }
+        else
+        {
+            if k == "=" || (compare && int) || (logic && !int)
+            {
+                Term("Bool", value, ok)
+            }
+            else
+            {
+                bad()
+            }
+        }
+    }
+}
+
+fn choose(test: Term, y: Term, n: Term) -> Term
+{
+    let guard = Term_value(test);
+    let value = call2("ite", guard, space(Term_value(y), Term_value(n)));
+    let ok = call2("ite", guard, space(Term_defined(y), Term_defined(n)));
+    if Term_sort(test) != "Bool" || Term_sort(y) != Term_sort(n)
+    {
+        bad()
+    }
+    else
+    {
+        Term(Term_sort(y), value, both(Term_defined(test), ok))
+    }
+}
+
+fn find(env: Env, name: Text, i: Int) -> Int
+{
+    if i >= Env_limit(env)
+    {
+        -1
+    }
+    else
+    {
+        if Function_name(Functions_get(Env_functions(env), i)) == name
+        {
+            i
+        }
+        else
+        {
+            find(env, name, i + 1)
+        }
+    }
+}
+
+fn use(env: Env, i: Int, arg: Term) -> Term
+{
+    if i < 0
+    {
+        bad()
+    }
+    else
+    {
+        apply(Functions_get(Env_functions(env), i), decimal(i), arg)
+    }
+}
+
+fn apply(fun: Function, id: Text, arg: Term) -> Term
+{
+    let v = Term_value(arg);
+    let ok = both(Term_defined(arg), call1(cat("d", id), v));
+    if Function_input(fun) != Term_sort(arg)
+    {
+        bad()
+    }
+    else
+    {
+        Term(Function_output(fun), call1(cat("v", id), v), ok)
+    }
+}
+
+fn term(env: Env, fun: Function, e: Expr) -> Term
+{
+    cases(
+        e,
+        Var(x), if x == Function_parameter(fun)
+        {
+            Term(Function_input(fun), "x", "true")
+        }
+        else
+        {
+            bad()
+        },
+        Number(i), number(i),
+        Boolean(b), Term(
+            "Bool",
+            if b
+            {
+                "true"
+            }
+            else
+            {
+                "false"
+            },
+            "true"
+        ),
+        Unary(op, a), unary(op, term(env, fun, a)),
+        Binary(k, l, r), binary(k, term(env, fun, l), term(env, fun, r)),
+        Branch(test, y, n), choose(term(env, fun, test), term(env, fun, y), term(env, fun, n)),
+        Call(name, arg), use(env, find(env, name, 0), term(env, fun, arg))
+    )
+}
+
+fn define(id: Text, input: Text, output: Text, body: Text) -> Text
+{
+    let prefix = join("(define-fun ", id, join(" ((x ", input, ")) "));
+    join(prefix, space(output, body), ")\n")
+}
+
+fn extend(env: Env, fun: Function, defs: Text) -> Library
+{
+    let i = Env_limit(env);
+    let id = decimal(i);
+    let input = sort(Function_input(fun));
+    let output = sort(Function_output(fun));
+    let body = term(env, fun, Function_body(fun));
+    let value = define(cat("v", id), input, output, Term_value(body));
+    let domain = define(cat("d", id), input, "Bool", Term_defined(body));
+    if input == "" || output == "" || Term_sort(body) != Function_output(fun)
+        || find(env, Function_name(fun), 0) >= 0
+    {
+        Library("", false)
+    }
+    else
+    {
+        library(with_Env_limit(env, i + 1), join(defs, value, domain))
+    }
+}
+
+fn library(env: Env, defs: Text) -> Library
+{
+    if Env_limit(env) == Functions_len(Env_functions(env))
+    {
+        Library(defs, true)
+    }
+    else
+    {
+        extend(env, Functions_get(Env_functions(env), Env_limit(env)), defs)
+    }
+}
+
+fn reject(name: Text, problem: Text) -> Query
+{
+    Query(name, "", problem)
+}
+
+fn check(goal: Text) -> Text
+{
+    join("(push 1)\n(assert ", goal, ")\n(check-sat)\n(pop 1)\n")
+}
+// A conditional law needs an actual witness. Its guard must be total on
+// the whole domain. The two sides need only be defined where it holds.
+fn script(name: Text, defs: Text, input: Text, g: Term, lhs: Term, rhs: Term) -> Query
+{
+    let sortName = sort(input);
+    let decl = join("(declare-const x ", sortName, ")\n");
+    let bound = if sortName == "Int"
+    {
+        within("x")
+    }
+    else
+    {
+        "true"
+    };
+    let start = join("(set-option :timeout 2000)\n(set-logic QF_NIA)\n", defs, decl);
+    let selected = both(Term_defined(g), Term_value(g));
+    let context = join("(assert ", bound, cat(")\n", check(selected)));
+    let defined = both(Term_defined(lhs), Term_defined(rhs));
+    let valid = both(Term_defined(g), call2("=>", Term_value(g), defined));
+    let equal = call2("=", Term_value(lhs), Term_value(rhs));
+    let total = check(call1("not", valid));
+    let truth = check(both(selected, both(defined, call1("not", equal))));
+    if sortName == "" || Term_sort(g) != "Bool" || Term_sort(lhs) == ""
+        || Term_sort(lhs) != Term_sort(rhs)
+    {
+        reject(name, "ill-typed law")
+    }
+    else
+    {
+        Query(name, join(start, context, cat(total, truth)), "")
+    }
+}
+
+fn task(env: Env, law: Law, lib: Library) -> Query
+{
+    let e = equation(Env_functions(env), law);
+    let name = Law_name(law);
+    let binding = Function("", "x", Equation_input(e), "Bool", Equation_guard(e));
+    if !Library_ok(lib)
+    {
+        reject(name, "unsupported or ill-typed function")
+    }
+    else
+    {
+        if Equation_error(e) != ""
+        {
+            reject(name, Equation_error(e))
+        }
+        else
+        {
+            script(
+                name,
+                Library_definitions(lib),
+                Equation_input(e),
+                term(env, binding, Equation_guard(e)),
+                term(env, binding, Equation_expected(e)),
+                term(env, binding, Equation_actual(e))
+            )
+        }
+    }
+}
+
+fn query(spec: Spec, i: Int) -> Query
+{
+    let functions = Spec_functions(spec);
+    let env = Env(functions, Functions_len(functions));
+    if !validSpec(spec)
+    {
+        reject("", Spec_problem(spec))
+    }
+    else
+    {
+        if i < 0 || i >= Laws_len(Spec_laws(spec))
+        {
+            reject("", "missing law")
+        }
+        else
+        {
+            task(env, Laws_get(Spec_laws(spec), i), library(Env(functions, 0), ""))
+        }
+    }
+}

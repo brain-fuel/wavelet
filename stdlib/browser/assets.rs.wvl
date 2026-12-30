@@ -1,0 +1,265 @@
+module Assets
+
+import Browser (
+    Float64,
+    f
+)
+import AssetHost (
+    assetStart,
+    assetCurrent,
+    assetStatus,
+    assetProblem,
+    assetCode,
+    assetAttempts,
+    assetCached,
+    assetText,
+    assetBytes,
+    assetPixels,
+    assetSize,
+    assetWidth,
+    assetHeight,
+    assetDraw,
+    assetCancel,
+    assetRelease,
+    assetRetry,
+    assetClear
+)
+
+export
+    Request,
+    Kind,
+    Status,
+    Policy,
+    defaults,
+    load,
+    fetchBytes,
+    fetchText,
+    fetchImage,
+    current,
+    isCurrent,
+    status,
+    ready,
+    httpCode,
+    attempts,
+    fromCache,
+    textValue,
+    bytesValue,
+    rgba,
+    size,
+    imageWidth,
+    imageHeight,
+    drawRegion,
+    drawImage,
+    cancel,
+    release,
+    retry,
+    clearCache
+
+// Each id is one application-owned slot. Starting another request for the
+// same slot retires the old generation and releases its decoded image.
+// On event("asset", id, _, _, state), inspect current(id) for the result.
+struct Request
+{
+    id: Text,
+    generation: Int
+}
+
+enum Kind
+{
+    Binary,
+    Utf8,
+    Image
+}
+
+enum Status
+{
+    Pending,
+    Ready,
+    Cancelled,
+    Failed(reason: Text),
+    Stale
+}
+
+struct Policy
+{
+    maxBytes: Int,
+    timeoutMs: Int,
+    retries: Int,
+    ttlMs: Int,
+    maxPixels: Int
+}
+
+fn defaults() -> Policy
+{
+    Policy(16777216, 15000, 1, 60000, 16777216)
+}
+
+fn load(id: Text, url: Text, kind: Kind, p: Policy) -> Request
+{
+    let k = cases(kind, Binary(), "bytes", Utf8(), "text", Image(), "image");
+    let n = assetStart(
+        id,
+        url,
+        k,
+        Policy_maxBytes(p),
+        Policy_timeoutMs(p),
+        Policy_retries(p),
+        Policy_ttlMs(p),
+        Policy_maxPixels(p)
+    );
+    Request(id, n)
+}
+
+fn fetchBytes(id: Text, url: Text) -> Request
+{
+    load(id, url, Binary(), defaults())
+}
+
+fn fetchText(id: Text, url: Text) -> Request
+{
+    load(id, url, Utf8(), defaults())
+}
+
+fn fetchImage(id: Text, url: Text) -> Request
+{
+    load(id, url, Image(), defaults())
+}
+
+fn current(id: Text) -> Request
+{
+    Request(id, assetCurrent(id))
+}
+
+fn isCurrent(r: Request) -> Bool
+{
+    Request_generation(r) > 0 && assetCurrent(Request_id(r)) == Request_generation(r)
+}
+
+fn status(r: Request) -> Status
+{
+    let s = assetStatus(Request_id(r), Request_generation(r));
+    if s == "pending"
+    {
+        Pending()
+    }
+    else
+    {
+        if s == "ready"
+        {
+            Ready()
+        }
+        else
+        {
+            if s == "cancelled"
+            {
+                Cancelled()
+            }
+            else
+            {
+                if s == "error"
+                {
+                    Failed(assetProblem(Request_id(r), Request_generation(r)))
+                }
+                else
+                {
+                    Stale()
+                }
+            }
+        }
+    }
+}
+
+fn ready(r: Request) -> Bool
+{
+    cases(status(r), Ready(), true, _, false)
+}
+
+fn httpCode(r: Request) -> Int
+{
+    assetCode(Request_id(r), Request_generation(r))
+}
+
+fn attempts(r: Request) -> Int
+{
+    assetAttempts(Request_id(r), Request_generation(r))
+}
+
+fn fromCache(r: Request) -> Bool
+{
+    assetCached(Request_id(r), Request_generation(r))
+}
+
+// Check status before reading. Missing data and valid empty responses
+// both have length zero. Byte reads return a copy of the response.
+fn textValue(r: Request) -> Text
+{
+    assetText(Request_id(r), Request_generation(r))
+}
+
+fn bytesValue(r: Request) -> Bytes
+{
+    assetBytes(Request_id(r), Request_generation(r))
+}
+
+fn size(r: Request) -> Int
+{
+    assetSize(Request_id(r), Request_generation(r))
+}
+
+fn imageWidth(r: Request) -> Int
+{
+    assetWidth(Request_id(r), Request_generation(r))
+}
+
+fn imageHeight(r: Request) -> Int
+{
+    assetHeight(Request_id(r), Request_generation(r))
+}
+
+fn drawRegion(
+    r: Request,
+    canvasId: Text,
+    sx: Float64,
+    sy: Float64,
+    sw: Float64,
+    sh: Float64,
+    x: Float64,
+    y: Float64,
+    w: Float64,
+    h: Float64
+) -> Bool
+{
+    assetDraw(Request_id(r), Request_generation(r), canvasId, sx, sy, sw, sh, x, y, w, h)
+}
+
+fn drawImage(r: Request, canvasId: Text, x: Float64, y: Float64, w: Float64, h: Float64) -> Bool
+{
+    drawRegion(r, canvasId, f(0), f(0), f(imageWidth(r)), f(imageHeight(r)), x, y, w, h)
+}
+
+fn cancel(r: Request) -> Bool
+{
+    assetCancel(Request_id(r), Request_generation(r))
+}
+
+fn release(r: Request) -> Bool
+{
+    assetRelease(Request_id(r), Request_generation(r))
+}
+
+fn retry(r: Request) -> Request
+{
+    Request(Request_id(r), assetRetry(Request_id(r), Request_generation(r)))
+}
+
+fn clearCache() -> Bool
+{
+    assetClear()
+}
+
+// An independent snapshot in row-major order. A stale or non-image
+// request has no pixel extent and yields empty bytes.
+fn rgba(r: Request) -> Bytes
+{
+    assetPixels(Request_id(r), Request_generation(r))
+}

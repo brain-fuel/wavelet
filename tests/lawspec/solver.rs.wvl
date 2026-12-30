@@ -1,0 +1,128 @@
+module LawSolverChecks
+grants
+
+import LawReader (
+    Spec,
+    Functions,
+    Function,
+    Laws,
+    Law,
+    Examples,
+    Expr
+)
+import LawSMT (
+    Query,
+    query
+)
+import LawSolver (
+    Evidence,
+    Verdict,
+    verified,
+    verify,
+    verifyText,
+    verdictName,
+    classify
+)
+
+export
+    main,
+    parsed,
+    cycle
+
+fn one(kind: Text, body: Expr) -> Spec
+{
+    let fun = Function("level", "x", "Int32", "Int32", body);
+    let law = Law("level law", kind, "level", "", Examples_empty(), "");
+    Spec(
+        "volume",
+        Functions_push(Functions_empty(), fun),
+        Laws_push(Laws_empty(), law),
+        "",
+        0,
+        1,
+        1
+    )
+}
+
+fn clamp() -> Expr
+{
+    let x = Var("x");
+    Branch(Binary("<", x, Number(0)), Number(0), Branch(Binary(">", x, Number(2)), Number(2), x))
+}
+
+fn inverse() -> Spec
+{
+    let a = Function("encode", "flag", "Bool", "Int32", Branch(Var("flag"), Number(1), Number(0)));
+    let b = Function("decode", "tag", "Int32", "Bool", Binary("=", Var("tag"), Number(1)));
+    let law = Law("round trip", "left inverse", "decode", "encode", Examples_empty(), "");
+    Spec(
+        "flags",
+        Functions_push(Functions_push(Functions_empty(), a), b),
+        Laws_push(Laws_empty(), law),
+        "",
+        0,
+        1,
+        1
+    )
+}
+
+fn protected() -> Expr
+{
+    let x = Var("x");
+    Branch(Binary("=", x, Number(2147483647)), x, Binary("-", Binary("+", x, Number(1)), Number(1)))
+}
+
+fn negative() -> Bool
+{
+    let transcript = "sat\nunsat\nunsat\n";
+    let injected = one("idempotent", Binary("=) (check-sat) (", Var("x"), Number(0)));
+    Query_program(query(injected, 0)) == "" && Query_program(query(inverse(), -1)) == ""
+        && verdictName(classify(1, transcript, "")) == "solver failure"
+        && verdictName(classify(0, transcript, "warning")) == "solver failure"
+        && verdictName(classify(0, text_concat(transcript, "sat\n"), "")) == "solver failure"
+        && verdictName(classify(0, "sat\nunsat\nunknown\n", "")) == "incomplete"
+        && verdictName(classify(0, "unsat\nunsat\nunsat\n", "")) == "inconsistent"
+}
+
+fn main() -> Bool needs { Process }
+{
+    let stable = verify(one("idempotent", clamp()), 0);
+    let wrong = verify(one("involution", clamp()), 0);
+    let unsafe = verify(one("involution", Binary("-", Number(0), Var("x"))), 0);
+    let guarded = verify(one("idempotent", protected()), 0);
+    let flags = verify(inverse(), 0);
+    let unknown = verify(one("unregistered", clamp()), 0);
+    verified(stable) && verified(guarded) && verified(flags) && negative()
+        && verdictName(Evidence_verdict(wrong)) == "possible counterexample"
+        && verdictName(Evidence_verdict(unsafe)) == "possible undefined operation"
+        && verdictName(Evidence_verdict(unknown)) == "unsupported"
+}
+
+fn parsed() -> Text needs { Process }
+{
+    let intro =
+        "unit volume.demo\nfunction clampLevel (x :: Int32) -> Int32 is if x < 0 then 0 else if x > 2 then 2 else x end if end if end function\n";
+    let good =
+        "law \"|stable level| is definition: apply law \"|idempotent| clampLevel end definition end law\n";
+    let bad =
+        "law \"|two clamps| is definition: apply law \"|involution| clampLevel end definition end law\nend unit";
+    verifyText(text_concat(intro, text_concat(good, bad)))
+}
+
+// Extend the three positions by fixing every other Int32. Each arithmetic
+// branch is guarded before it is taken, including at the machine bounds.
+fn cycle() -> Text needs { Process }
+{
+    let intro = "unit volume.roundtrip\n";
+    let advance =
+        "function advance (x :: Int32) -> Int32 is if x < 0 then x else if x > 2 then x else if x = 2 then 0 else x + 1 end if end if end if end function\n";
+    let back =
+        "function back (x :: Int32) -> Int32 is if x < 0 then x else if x > 2 then x else if x = 0 then 2 else x - 1 end if end if end if end function\n";
+    let good =
+        "law \"|undo move| is definition: apply law \"|left inverse| back advance end definition end law\n";
+    let wrong =
+        "law \"|two moves| is definition: apply law \"|involution| advance end definition end law\nend unit";
+    verifyText(
+        text_concat(text_concat(intro, advance), text_concat(back, text_concat(good, wrong)))
+    )
+}

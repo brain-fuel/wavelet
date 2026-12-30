@@ -1,0 +1,30 @@
+fn delay(start: Int, due: Int) -> Int
+    requires
+    {
+        start >= 0 && due >= 0
+    }
+    ensures
+    {
+        result >= 0
+    }
+    ensures
+    {
+        result == if due > start
+        {
+            due - start
+        }
+        else
+        {
+            0
+        }
+    }
+{
+    if due > start
+    {
+        due - start
+    }
+    else
+    {
+        0
+    }
+}

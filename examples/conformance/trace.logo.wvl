@@ -1,0 +1,5 @@
+to main :a :b -> Int needs Console
+  make "left print :a
+  make "right print :b
+  output quotient :a :b
+end

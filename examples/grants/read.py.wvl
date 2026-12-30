@@ -1,0 +1,11 @@
+module build.read
+grants
+
+export
+    source_bytes
+
+def source_bytes(tree: Directory, path: Text) -> Bytes needs Files, Streams:
+    stream = open_source(tree, path)
+    data = read_all_bytes(stream)
+    closed = close_reader(stream)
+    return data

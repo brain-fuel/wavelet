@@ -1,0 +1,97 @@
+module ProjectFile
+
+import Project (
+    Sources,
+    Targets,
+    Project,
+    source,
+    test,
+    browserTest,
+    build,
+    manifest
+)
+
+export
+    main
+
+fn checks() -> Targets
+{
+    let scanner = source("compiler/scanner/bytes.rs.wvl");
+    let printers = Sources_push(scanner, "compiler/format/*.wvl");
+    let parser = Sources_push(printers, "compiler/parser/*.wvl");
+    let format = Sources_push(parser, "tests/format/core.rs.wvl");
+    let first = build(test("format", "FormatChecks.main", format, "42"));
+    let lisp = Sources_push(parser, "tests/format/lisp.rs.wvl");
+    let next = Targets_push(first, test("lisp", "FormatLispChecks.main", lisp, "42"));
+    let views = Sources_push(parser, "tests/format/views.rs.wvl");
+    Targets_push(next, test("views", "FormatViewChecks.main", views, "42"))
+}
+
+fn runner(t: Targets) -> Targets
+{
+    let scanner = source("compiler/scanner/bytes.rs.wvl");
+    let parser = Sources_push(scanner, "compiler/parser/*.rs.wvl");
+    let types = Sources_push(parser, "compiler/types/data.rs.wvl");
+    let scope = Sources_push(types, "compiler/resolve/scope.rs.wvl");
+    let imports = Sources_push(scope, "compiler/resolve/imports.rs.wvl");
+    let inputs = Sources_push(imports, "compiler/driver/files.rs.wvl");
+    let links = Sources_push(inputs, "compiler/driver/links.rs.wvl");
+    let driver = Sources_push(links, "compiler/driver/run.rs.wvl");
+    let files = Sources_push(driver, "tests/driver/run.rs.wvl");
+    Targets_push(t, test("runner", "RunChecks.main", files, "42"))
+}
+
+fn readers(t: Targets) -> Targets
+{
+    let bytes = source("stdlib/encoding/byte_view.rs.wvl");
+    let zip = Sources_push(bytes, "stdlib/encoding/archive.rs.wvl");
+    let shp = Sources_push(bytes, "stdlib/encoding/shapefile.rs.wvl");
+    let a = test(
+        "zip",
+        "ArchiveChecks.main",
+        Sources_push(zip, "tests/encoding/archive.rs.wvl"),
+        "42"
+    );
+    let b = test(
+        "shapes",
+        "ShapefileChecks.main",
+        Sources_push(shp, "tests/encoding/shapefile.rs.wvl"),
+        "42"
+    );
+    let domains = Sources_push(
+        source("stdlib/lawspec/finite.rs.wvl"),
+        "tests/lawspec/finite.rs.wvl"
+    );
+    let c = test("finite", "FiniteTests.main", domains, "42");
+    Targets_push(Targets_push(Targets_push(t, a), b), c)
+}
+
+fn browser(t: Targets) -> Targets
+{
+    let a = browserTest("dom", "DOMChecks", source("tests/browser/dom.rs.wvl"), "DOM checks passed");
+    let b = browserTest(
+        "gl",
+        "TextureChecks",
+        source("tests/browser/gl_textures.rs.wvl"),
+        "Texture checks passed"
+    );
+    let c = browserTest(
+        "assets",
+        "AssetChecks",
+        source("tests/browser/assets.rs.wvl"),
+        "Asset checks passed."
+    );
+    let d = browserTest(
+        "packed",
+        "PackedChecks",
+        source("tests/browser/packed.rs.wvl"),
+        "Packed checks passed."
+    );
+    let ui = Targets_push(Targets_push(t, a), b);
+    Targets_push(Targets_push(ui, c), d)
+}
+
+fn main() -> Text
+{
+    manifest(Project("", "", browser(readers(runner(checks())))))
+}

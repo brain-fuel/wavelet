@@ -1,0 +1,183 @@
+module Depends
+
+import SMT (
+    Words,
+    Table,
+    Param,
+    Params,
+    cat,
+    space,
+    unary,
+    binary,
+    combine
+)
+import IRProof (
+    Proof,
+    symbol,
+    prove
+)
+
+export
+    Exit,
+    Exits,
+    Dependency,
+    Dependencies,
+    compare_paths
+
+struct Exit
+{
+    env: Table,
+    path: Words,
+    loc: Text
+}
+
+type Exits = Vec<Exit>
+
+struct Dependency
+{
+    field: Text,
+    inputs: Words
+}
+
+type Dependencies = Vec<Dependency>
+
+struct Copy
+{
+    old: Table,
+    other: Table,
+    symbols: Params,
+    bindings: Text,
+    exits: Exits
+}
+
+// To prove a declared dependency, compare every pair of successful exits
+// under two independent initial states with equal declared inputs.
+fn compare_paths(p: Proof, old: Table, exits: Exits, items: Dependencies) -> Proof
+{
+    let seed = Copy(old, Table_empty(), Proof_symbols(p), "", exits);
+    let copy = duplicate(seed, Proof_symbols(p), 0);
+    all_fields(with_Proof_symbols(p, Copy_symbols(copy)), copy, items, 0)
+}
+
+fn duplicate(c: Copy, params: Params, i: Int) -> Copy
+{
+    if i == Params_len(params)
+    {
+        c
+    }
+    else
+    {
+        extend(c, params, i, Params_get(params, i))
+    }
+}
+
+fn extend(c: Copy, params: Params, i: Int, param: Param) -> Copy
+{
+    let key = Param_label(param);
+    let x = symbol(Params_len(Copy_symbols(c)));
+    let pair = unary(Table_get(Copy_old(c), key), x);
+    let bindings = if i == 0
+    {
+        pair
+    }
+    else
+    {
+        space(Copy_bindings(c), pair)
+    };
+    let next = Params_push(Copy_symbols(c), Param(cat("second.", key), Param_sort(param)));
+    duplicate(
+        Copy(Copy_old(c), Table_put(Copy_other(c), key, x), next, bindings, Copy_exits(c)),
+        params,
+        i + 1
+    )
+}
+
+fn equal_values(c: Copy, key: Text) -> Text
+{
+    binary("=", Table_get(Copy_old(c), key), Table_get(Copy_other(c), key))
+}
+
+fn inputs(c: Copy, keys: Words, i: Int, out: Words) -> Words
+{
+    if i == Words_len(keys)
+    {
+        out
+    }
+    else
+    {
+        inputs(c, keys, i + 1, Words_push(out, equal_values(c, Words_get(keys, i))))
+    }
+}
+
+fn substitute(c: Copy, x: Text) -> Text
+{
+    binary("let", cat("(", cat(Copy_bindings(c), ")")), x)
+}
+
+fn rename(c: Copy, facts: Words, i: Int, out: Words) -> Words
+{
+    if i == Words_len(facts)
+    {
+        out
+    }
+    else
+    {
+        rename(c, facts, i + 1, Words_push(out, substitute(c, Words_get(facts, i))))
+    }
+}
+
+fn all_fields(p: Proof, c: Copy, items: Dependencies, i: Int) -> Proof
+{
+    if i == Dependencies_len(items)
+    {
+        p
+    }
+    else
+    {
+        all_fields(field(p, c, Dependencies_get(items, i)), c, items, i + 1)
+    }
+}
+
+fn field(p: Proof, c: Copy, item: Dependency) -> Proof
+{
+    let same = inputs(c, Dependency_inputs(item), 0, Words_empty());
+    pairs(p, c, Dependency_field(item), same, 0, 0)
+}
+
+fn pairs(p: Proof, c: Copy, key: Text, same: Words, i: Int, j: Int) -> Proof
+{
+    let n = Exits_len(Copy_exits(c));
+    if i == n
+    {
+        p
+    }
+    else
+    {
+        if j == n
+        {
+            pairs(p, c, key, same, i + 1, i + 1)
+        }
+        else
+        {
+            pairs(
+                compare(p, c, key, same, Exits_get(Copy_exits(c), i), Exits_get(Copy_exits(c), j)),
+                c,
+                key,
+                same,
+                i,
+                j + 1
+            )
+        }
+    }
+}
+
+fn compare(p: Proof, c: Copy, key: Text, same: Words, left: Exit, right: Exit) -> Proof
+{
+    let path = rename(c, Exit_path(right), 0, Exit_path(left));
+    let pred = binary(
+        "=",
+        Table_get(Exit_env(left), key),
+        substitute(c, Table_get(Exit_env(right), key))
+    );
+    prove(p, Exit_loc(right), cat("depends ", key), combine(path, same, 0), pred)
+}

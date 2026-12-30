@@ -1,0 +1,11 @@
+to polygon :sides :size
+  repeat :sides [
+    forward :size
+    right 360 / :sides
+  ]
+end
+
+repeat 6 [
+  polygon 6 60
+  right 60
+]

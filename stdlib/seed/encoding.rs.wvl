@@ -1,0 +1,30 @@
+module seed.encoding
+
+export
+    write_span,
+    last_stop
+
+// Repeated absolute [begin, end) byte spans in canonical, little-endian order.
+fn write_span(out: Buffer, start: Int, stop: Int) -> Buffer needs { State }
+{
+    let lo = pack_uint(to_uint(start), 4, true);
+    let hi = pack_uint(to_uint(stop), 4, true);
+    buffer_append(buffer_append(out, lo), hi)
+}
+
+fn last_stop(index: Bytes) -> Int
+    requires
+    {
+        byte_len(index) % 8 == 0
+    }
+{
+    let n = byte_len(index);
+    if n == 0
+    {
+        0
+    }
+    else
+    {
+        to_int(unpack_uint(byte_slice(index, n - 4, n), 4, true))
+    }
+}

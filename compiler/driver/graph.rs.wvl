@@ -1,0 +1,200 @@
+module BuildGraph
+
+import BuildFiles (
+    Inputs,
+    Blobs,
+    cat,
+    join
+)
+import BuildLinks (
+    item,
+    here
+)
+import TypeData (
+    Names
+)
+import Syntax (
+    Node,
+    Children
+)
+import Parser (
+    Report,
+    Errors,
+    Problem,
+    parse_source
+)
+import ResolveImports (
+    Source,
+    Files,
+    unit_name,
+    declarations
+)
+import ResolveScope (
+    Site,
+    Fault,
+    Table
+)
+import Resolver (
+    Resolution,
+    resolve
+)
+
+export
+    Graph,
+    graph
+
+struct Graph
+{
+    files: Files,
+    granted: Bool,
+    error: Text
+}
+
+struct Profile
+{
+    plain: Table,
+    grants: Table
+}
+
+fn graph(inputs: Inputs, plain: Table, grants: Table) -> Graph
+{
+    let initial = Graph(Files_empty(), false, "");
+    let parsed = sources(inputs, Profile(plain, grants), initial, 0);
+    if Graph_error(parsed) != ""
+    {
+        parsed
+    }
+    else
+    {
+        linked(parsed, Inputs_sources(inputs), 0)
+    }
+}
+
+fn sources(p: Inputs, profile: Profile, g: Graph, i: Int) -> Graph
+{
+    if i == Names_len(Inputs_paths(p)) || Graph_error(g) != ""
+    {
+        g
+    }
+    else
+    {
+        sources(
+            p,
+            profile,
+            add(
+                g,
+                profile,
+                Names_get(Inputs_paths(p), i),
+                parse_source(Blobs_get(Inputs_sources(p), i))
+            ),
+            i + 1
+        )
+    }
+}
+
+fn syntax_error(path: Text, e: Problem) -> Text
+{
+    let detail = cat("expected ", join(Problem_expected(e), ", found ", Problem_found(e)));
+    here(path, Problem_line(e), Problem_column(e), detail)
+}
+
+fn add(g: Graph, profile: Profile, path: Text, report: Report) -> Graph
+{
+    let nodes = Report_declarations(report);
+    let errors = Report_errors(report);
+    let grants = Children_len(nodes) > 1 && Node_tag(Children_get(nodes, 1)) == "grants";
+    let src = Source(
+        path,
+        "",
+        nodes,
+        if grants
+        {
+            Profile_grants(profile)
+        }
+        else
+        {
+            Profile_plain(profile)
+        }
+    );
+    if Errors_len(errors) > 0
+    {
+        with_Graph_error(g, syntax_error(path, Errors_get(errors, 0)))
+    }
+    else
+    {
+        if unit_name(src) == ""
+        {
+            with_Graph_error(g, cat(path, ":1:1: expected named module"))
+        }
+        else
+        {
+            Graph(
+                Files_push(Graph_files(g), src),
+                grants || Graph_granted(g),
+                headers(src, 1, false, false)
+            )
+        }
+    }
+}
+
+fn headers(src: Source, i: Int, exported: Bool, body: Bool) -> Text
+{
+    if i == declarations(src)
+    {
+        ""
+    }
+    else
+    {
+        header(src, i, exported, body, item(src, i))
+    }
+}
+
+fn header(src: Source, i: Int, exported: Bool, body: Bool, n: Node) -> Text
+{
+    let tag = Node_tag(n);
+    let misplaced = (tag == "grants" && i != 1) || (tag == "export" && exported)
+        || (body && tag != "fn");
+    if misplaced
+    {
+        here(Source_path(src), Node_line(n), Node_column(n), cat("misplaced ", tag))
+    }
+    else
+    {
+        headers(src, i + 1, exported || tag == "export", body || tag == "fn")
+    }
+}
+
+// Resolve all edges before materializing signatures or lowering any bodies.
+// The import resolver checks cycles, duplicate units and private imports.
+fn linked(g: Graph, data: Blobs, i: Int) -> Graph
+{
+    if i == Files_len(Graph_files(g)) || Graph_error(g) != ""
+    {
+        g
+    }
+    else
+    {
+        linked(
+            issue(g, resolve(Graph_files(g), Files_get(Graph_files(g), i), Blobs_get(data, i))),
+            data,
+            i + 1
+        )
+    }
+}
+
+fn issue(g: Graph, result: Resolution) -> Graph
+{
+    let err = Resolution_issue(result);
+    let site = Fault_use_site(err);
+    if Fault_code(err) == ""
+    {
+        g
+    }
+    else
+    {
+        with_Graph_error(
+            g,
+            here(Site_path(site), Site_line(site), Site_column(site), Fault_code(err))
+        )
+    }
+}

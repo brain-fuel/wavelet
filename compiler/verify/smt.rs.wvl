@@ -1,0 +1,243 @@
+module SMT
+
+export
+    Words,
+    Table,
+    Expr,
+    Trees,
+    Param,
+    Params,
+    Goal,
+    Goals,
+    cat,
+    join3,
+    space,
+    unary,
+    binary,
+    ternary,
+    op_name,
+    bounds,
+    decimal,
+    assertion,
+    declare,
+    script,
+    consistency,
+    verdict,
+    combine,
+    link_vars,
+    contains,
+    request
+
+type Words = Vec<Text>
+type Table = Map<Text,
+    Text>
+
+struct Expr
+{
+    op: Text,
+    value: Text,
+    loc: Text,
+    children: Trees
+}
+
+type Trees = Vec<Expr>
+
+struct Param
+{
+    label: Text,
+    sort: Text
+}
+
+type Params = Vec<Param>
+
+struct Goal
+{
+    name: Text,
+    loc: Text,
+    kind: Text,
+    query: Text,
+    facts: Words,
+    symbols: Params
+}
+
+type Goals = Vec<Goal>
+
+fn cat(a: Text, b: Text) -> Text
+{
+    text_concat(a, b)
+}
+
+fn join3(a: Text, b: Text, c: Text) -> Text
+{
+    cat(cat(a, b), c)
+}
+
+fn space(a: Text, b: Text) -> Text
+{
+    join3(a, " ", b)
+}
+
+fn unary(op: Text, x: Text) -> Text
+{
+    join3("(", space(op, x), ")")
+}
+
+fn binary(op: Text, x: Text, y: Text) -> Text
+{
+    unary(op, space(x, y))
+}
+
+fn ternary(op: Text, x: Text, y: Text, z: Text) -> Text
+{
+    binary(op, x, space(y, z))
+}
+
+fn op_name(op: Text) -> Text
+{
+    if op == "=="
+    {
+        "="
+    }
+    else
+    {
+        if op == "!="
+        {
+            "distinct"
+        }
+        else
+        {
+            if op == "neg"
+            {
+                "-"
+            }
+            else
+            {
+                op
+            }
+        }
+    }
+}
+
+fn bounds(x: Text) -> Text
+{
+    binary(
+        "and",
+        binary("<=", "(- 9223372036854775808)", x),
+        binary("<=", x, "9223372036854775807")
+    )
+}
+
+fn decimal(n: Int) -> Text
+{
+    let digit = char_text(char_of(48 + n % 10));
+    if n < 10
+    {
+        digit
+    }
+    else
+    {
+        cat(decimal(n / 10), digit)
+    }
+}
+
+fn assertion(x: Text) -> Text
+{
+    join3("(assert ", x, ")\n")
+}
+
+fn declare(x: Text, sort: Text) -> Text
+{
+    join3("(declare-const ", space(x, sort), ")\n")
+}
+
+fn script(prefix: Text, goal: Text) -> Text
+{
+    let negation = if goal == ""
+    {
+        ""
+    }
+    else
+    {
+        assertion(unary("not", goal))
+    };
+    join3(prefix, negation, "(check-sat)\n")
+}
+
+fn consistency() -> Text
+{
+    "precondition consistency"
+}
+
+// Only consistency queries admit sat. Any other response, including timeout,
+// is rejected. The host must compare the target pin before the first call.
+fn verdict(kind: Text, answer: Text) -> Text
+{
+    if answer == "sat"
+    {
+        if kind == consistency()
+        {
+            "consistent"
+        }
+        else
+        {
+            "counterexample"
+        }
+    }
+    else
+    {
+        if answer == "unsat"
+        {
+            if kind == consistency()
+            {
+                "inconsistent"
+            }
+            else
+            {
+                "discharged"
+            }
+        }
+        else
+        {
+            "inconclusive"
+        }
+    }
+}
+
+fn combine(a: Words, b: Words, i: Int) -> Words
+{
+    if i == Words_len(b)
+    {
+        a
+    }
+    else
+    {
+        combine(Words_push(a, Words_get(b, i)), b, i + 1)
+    }
+}
+
+fn link_vars(names: Params, args: Words, i: Int, env: Table) -> Table
+{
+    if i == Params_len(names)
+    {
+        env
+    }
+    else
+    {
+        link_vars(
+            names,
+            args,
+            i + 1,
+            Table_put(env, Param_label(Params_get(names, i)), Words_get(args, i))
+        )
+    }
+}
+
+fn contains(items: Words, value: Text, i: Int) -> Bool
+{
+    i < Words_len(items) && (Words_get(items, i) == value || contains(items, value, i + 1))
+}
+
+fn request(fn_name: Text, loc: Text, kind: Text, prefix: Text, goal: Text) -> Goal
+{
+    Goal(fn_name, loc, kind, script(prefix, goal), Words_empty(), Params_empty())
+}

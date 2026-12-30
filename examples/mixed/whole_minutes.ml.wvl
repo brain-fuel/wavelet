@@ -1,0 +1,5 @@
+whole_minutes : Int -> Int
+whole_minutes seconds =
+  requires seconds >= 0
+  ensures result == seconds / 60
+  seconds / 60

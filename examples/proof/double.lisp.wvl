@@ -1,0 +1,3 @@
+(law double_flip [x: Bool]
+  (== (not (not x)) x)
+  (by goal))

@@ -1,0 +1,253 @@
+module CanvasPaths
+
+import Browser (
+    Float64,
+    F64Buffer,
+    U8Buffer,
+    u8New,
+    f
+)
+import DOM (
+    Canvas,
+    Element,
+    create,
+    release,
+    canvas,
+    fit
+)
+import DOMHost (
+    domPath,
+    domDropPath,
+    domPathMove,
+    domPathLine,
+    domPathRect,
+    domPathCurve,
+    domPathQuad,
+    domPathArc,
+    domPathClose,
+    domPathStroke,
+    domPathFill,
+    domPathClip,
+    domHit,
+    domDash,
+    domJoin,
+    domImage,
+    domRegion,
+    domRead,
+    domWrite
+)
+
+export
+    Path,
+    FillRule,
+    Join,
+    createPath,
+    releasePath,
+    move,
+    line,
+    rect,
+    curve,
+    quadratic,
+    arc,
+    close,
+    stroke,
+    fill,
+    clip,
+    hitFill,
+    hitStroke,
+    dash,
+    lineJoin,
+    drawImage,
+    drawRegion,
+    readRGBA,
+    writeRGBA,
+    sampleRGBA,
+    drawRGBA
+
+struct Path
+{
+    handle: Int
+}
+
+enum FillRule
+{
+    NonZero,
+    EvenOdd
+}
+
+enum Join
+{
+    Miter,
+    Round,
+    Bevel
+}
+
+// Geometry is independent of the canvas. Paint and hit testing apply
+// the receiving canvas's current transform and stroke state.
+fn createPath() -> Path
+{
+    Path(domPath())
+}
+
+fn releasePath(p: Path) -> Bool
+{
+    domDropPath(Path_handle(p))
+}
+
+fn move(p: Path, x: Float64, y: Float64) -> Bool
+{
+    domPathMove(Path_handle(p), x, y)
+}
+
+fn line(p: Path, x: Float64, y: Float64) -> Bool
+{
+    domPathLine(Path_handle(p), x, y)
+}
+
+fn rect(p: Path, x: Float64, y: Float64, w: Float64, h: Float64) -> Bool
+{
+    domPathRect(Path_handle(p), x, y, w, h)
+}
+
+fn curve(p: Path, u: Float64, v: Float64, s: Float64, t: Float64, x: Float64, y: Float64) -> Bool
+{
+    domPathCurve(Path_handle(p), u, v, s, t, x, y)
+}
+
+fn quadratic(p: Path, u: Float64, v: Float64, x: Float64, y: Float64) -> Bool
+{
+    domPathQuad(Path_handle(p), u, v, x, y)
+}
+
+fn arc(p: Path, x: Float64, y: Float64, radius: Float64, start: Float64, stop: Float64, ccw: Bool)
+    -> Bool
+{
+    domPathArc(Path_handle(p), x, y, radius, start, stop, ccw)
+}
+
+fn close(p: Path) -> Bool
+{
+    domPathClose(Path_handle(p))
+}
+
+fn even(rule: FillRule) -> Bool
+{
+    cases(rule, NonZero(), false, EvenOdd(), true)
+}
+
+fn stroke(c: Canvas, p: Path, ink: Text, width: Float64) -> Bool
+{
+    domPathStroke(Canvas_handle(c), Path_handle(p), ink, width)
+}
+
+fn fill(c: Canvas, p: Path, ink: Text, rule: FillRule) -> Bool
+{
+    domPathFill(Canvas_handle(c), Path_handle(p), ink, even(rule))
+}
+
+fn clip(c: Canvas, p: Path, rule: FillRule) -> Bool
+{
+    domPathClip(Canvas_handle(c), Path_handle(p), even(rule))
+}
+
+// Coordinates are CSS pixels after DOM.fit, including high-DPI canvases.
+fn hitFill(c: Canvas, p: Path, x: Float64, y: Float64, rule: FillRule) -> Bool
+{
+    domHit(Canvas_handle(c), Path_handle(p), x, y, even(rule), false)
+}
+
+fn hitStroke(c: Canvas, p: Path, x: Float64, y: Float64) -> Bool
+{
+    domHit(Canvas_handle(c), Path_handle(p), x, y, false, true)
+}
+
+fn dash(c: Canvas, lengths: F64Buffer, phase: Float64) -> Bool
+{
+    domDash(Canvas_handle(c), lengths, phase)
+}
+
+fn lineJoin(c: Canvas, style: Join) -> Bool
+{
+    let value = cases(style, Miter(), "miter", Round(), "round", Bevel(), "bevel");
+    domJoin(Canvas_handle(c), value)
+}
+
+// Accept a loaded img or canvas. Use the asset service for ImageBitmaps.
+fn drawImage(c: Canvas, image: Element, x: Float64, y: Float64, w: Float64, h: Float64) -> Bool
+{
+    domImage(Canvas_handle(c), Element_handle(image), x, y, w, h)
+}
+
+fn drawRegion(
+    c: Canvas,
+    image: Element,
+    u: Float64,
+    v: Float64,
+    sw: Float64,
+    sh: Float64,
+    x: Float64,
+    y: Float64,
+    w: Float64,
+    h: Float64
+) -> Bool
+{
+    domRegion(Canvas_handle(c), Element_handle(image), u, v, sw, sh, x, y, w, h)
+}
+
+// Pixel transfers always use device pixels and unpremultiplied RGBA.
+// Failed reads, including cross-origin access, return an empty buffer.
+fn readRGBA(c: Canvas, x: Int, y: Int, w: Int, h: Int) -> U8Buffer
+{
+    domRead(Canvas_handle(c), x, y, w, h)
+}
+
+fn writeRGBA(c: Canvas, x: Int, y: Int, w: Int, h: Int, data: U8Buffer) -> Bool
+{
+    domWrite(Canvas_handle(c), x, y, w, h, data)
+}
+
+// Keep transient surfaces out of the document. Bound the scratch plane
+// independently of the dimensions of the destination on screen.
+fn available(w: Int, h: Int) -> Bool
+{
+    w > 0 && h > 0 && w <= 16384 && h <= 16384 && w * h <= 16777216
+}
+
+fn sampleRGBA(image: Element, w: Int, h: Int) -> U8Buffer
+{
+    if available(w, h)
+    {
+        sample(image, w, h)
+    }
+    else
+    {
+        u8New(0)
+    }
+}
+
+fn sample(image: Element, w: Int, h: Int) -> U8Buffer
+{
+    let e = create("canvas");
+    let c = canvas(e);
+    let ok = fit(c, f(w), f(h), f(1)) && drawImage(c, image, f(0), f(0), f(w), f(h));
+    let pixels = if ok
+    {
+        readRGBA(c, 0, 0, w, h)
+    }
+    else
+    {
+        u8New(0)
+    };
+    let freed = release(e);
+    pixels
+}
+
+fn drawRGBA(c: Canvas, w: Int, h: Int, pixels: U8Buffer, width: Float64, height: Float64) -> Bool
+{
+    let e = create("canvas");
+    let scratch = canvas(e);
+    let sized = available(w, h) && fit(scratch, f(w), f(h), f(1));
+    let ok = sized && writeRGBA(scratch, 0, 0, w, h, pixels)
+        && drawImage(c, e, f(0), f(0), width, height);
+    release(e) && ok
+}

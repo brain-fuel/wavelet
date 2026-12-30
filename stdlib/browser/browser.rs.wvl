@@ -1,0 +1,187 @@
+module Browser
+
+export
+    Float64,
+    F64Buffer,
+    U8Buffer,
+    f,
+    pi,
+    roundInt,
+    floorInt,
+    lt,
+    le,
+    sin,
+    cos,
+    tan,
+    asinh,
+    asin,
+    acos,
+    sqrt,
+    floor,
+    add,
+    sub,
+    mul,
+    div,
+    pow,
+    atan2,
+    u8New,
+    u8Len,
+    u8Get,
+    u8Set,
+    f64New,
+    f64Len,
+    f64Get,
+    f64Set
+
+// Typed browser operations. The browser backend supplies the host primitives.
+struct Float64
+{
+}
+
+struct F64Buffer
+{
+}
+
+struct U8Buffer
+{
+}
+
+fn f(x0: Int) -> Float64
+{
+    host_f(x0)
+}
+
+fn pi() -> Float64
+{
+    host_pi()
+}
+
+fn roundInt(x0: Float64) -> Int
+{
+    host_roundInt(x0)
+}
+
+fn floorInt(x0: Float64) -> Int
+{
+    host_floorInt(x0)
+}
+
+fn lt(x0: Float64, x1: Float64) -> Bool
+{
+    host_lt(x0, x1)
+}
+
+fn le(x0: Float64, x1: Float64) -> Bool
+{
+    host_le(x0, x1)
+}
+
+fn sin(x0: Float64) -> Float64
+{
+    host_sin(x0)
+}
+
+fn cos(x0: Float64) -> Float64
+{
+    host_cos(x0)
+}
+
+fn tan(x0: Float64) -> Float64
+{
+    host_tan(x0)
+}
+
+fn asinh(x0: Float64) -> Float64
+{
+    host_asinh(x0)
+}
+
+fn asin(x0: Float64) -> Float64
+{
+    host_asin(x0)
+}
+
+fn acos(x0: Float64) -> Float64
+{
+    host_acos(x0)
+}
+
+fn sqrt(x0: Float64) -> Float64
+{
+    host_sqrt(x0)
+}
+
+fn floor(x0: Float64) -> Float64
+{
+    host_floor(x0)
+}
+
+fn add(x0: Float64, x1: Float64) -> Float64
+{
+    host_add(x0, x1)
+}
+
+fn sub(x0: Float64, x1: Float64) -> Float64
+{
+    host_sub(x0, x1)
+}
+
+fn mul(x0: Float64, x1: Float64) -> Float64
+{
+    host_mul(x0, x1)
+}
+
+fn div(x0: Float64, x1: Float64) -> Float64
+{
+    host_div(x0, x1)
+}
+
+fn pow(x0: Float64, x1: Float64) -> Float64
+{
+    host_pow(x0, x1)
+}
+
+fn atan2(x0: Float64, x1: Float64) -> Float64
+{
+    host_atan2(x0, x1)
+}
+
+fn u8New(x0: Int) -> U8Buffer
+{
+    host_u8New(x0)
+}
+
+fn u8Len(x0: U8Buffer) -> Int
+{
+    host_u8Len(x0)
+}
+
+fn u8Get(x0: U8Buffer, x1: Int) -> Int
+{
+    host_u8Get(x0, x1)
+}
+
+fn u8Set(x0: U8Buffer, x1: Int, x2: Int) -> Unit
+{
+    host_u8Set(x0, x1, x2)
+}
+
+fn f64New(x0: Int) -> F64Buffer
+{
+    host_f64New(x0)
+}
+
+fn f64Len(x0: F64Buffer) -> Int
+{
+    host_f64Len(x0)
+}
+
+fn f64Get(x0: F64Buffer, x1: Int) -> Float64
+{
+    host_f64Get(x0, x1)
+}
+
+fn f64Set(x0: F64Buffer, x1: Int, x2: Float64) -> Unit
+{
+    host_f64Set(x0, x1, x2)
+}

@@ -1,0 +1,2 @@
+(defn invert [home: Bool] -> Bool
+  (not home))

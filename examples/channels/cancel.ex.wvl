@@ -1,0 +1,6 @@
+def main() -> Process do
+  inbox = channel()
+  listener = spawn(Observe(inbox))
+  stopped = cancel(listener)
+  count(observed, 0)
+end

@@ -1,0 +1,34 @@
+module seed.memory
+
+export
+    checked_span
+
+// Stage two source offsets as arena leaves and retain only their distance.
+fn checked_span(lo: Int, hi: Int) -> Int needs { State }
+    requires
+    {
+        lo >= 0 && hi >= lo
+    }
+    ensures
+    {
+        result == hi - lo
+    }
+{
+    let heap = arena_new(3);
+    let writer = arena_write(heap);
+    let first = arena_leaf(writer, lo);
+    let last = arena_leaf(writer, hi);
+    let pair = arena_branch(writer, first, last);
+    let committed = arena_end(writer);
+    let stop = arena_value(committed, arena_right(committed, pair));
+    let start = arena_value(committed, arena_left(committed, pair));
+    let released = arena_release(committed);
+    if released == 3
+    {
+        stop - start
+    }
+    else
+    {
+        -1
+    }
+}

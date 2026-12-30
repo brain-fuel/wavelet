@@ -1,0 +1,13 @@
+# A failed alternative leaves no nodes behind. Share a single literal across both operands.
+def main() -> Int needs State:
+    tree = arena_new(2)
+    atom = literal(tree, 21)
+    checkpoint = arena_mark(tree)
+    failed = literal(tree, 0)
+    restored = arena_rewind(tree, checkpoint)
+    root = add_node(restored, atom, atom)
+    left = arena_left(tree, root)
+    right = arena_right(tree, root)
+    answer = arena_value(tree, left) + arena_value(tree, right)
+    freed = arena_release(tree)
+    return answer if freed == 2 else 0

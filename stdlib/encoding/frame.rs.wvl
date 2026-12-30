@@ -1,0 +1,39 @@
+// Canonical little-endian byte count followed by raw UTF-8, including NUL.
+fn encode_text(text: Text) -> Bytes needs { State }
+{
+    let bytes = utf8(text);
+    let prefix = pack_uint(to_uint(byte_len(bytes)), 4, true);
+    let out = buffer_append(buffer_new(), prefix);
+    buffer_freeze(buffer_append(out, bytes))
+}
+
+fn decode_text(frame: Bytes) -> Text
+    requires
+    {
+        byte_len(frame) >= 4
+    }
+    requires
+    {
+        unpack_uint(byte_slice(frame, 0, 4), 4, true) == to_uint(byte_len(frame) - 4)
+    }
+{
+    decode_utf8(byte_slice(frame, 4, byte_len(frame)))
+}
+
+// Separate a symbol index and its tag. No sign extension in an unsigned shift.
+fn symbol_word(index: Int, tag: Int) -> UInt
+    requires
+    {
+        index >= 0 && index <= 16777215 && tag >= 0 && tag < 256
+    }
+    ensures
+    {
+        to_int(shift_right(result, 8)) == index
+    }
+    ensures
+    {
+        to_int(bit_and(result, to_uint(255))) == tag
+    }
+{
+    bit_or(shift_left(to_uint(index), 8), to_uint(tag))
+}

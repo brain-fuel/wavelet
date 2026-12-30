@@ -1,0 +1,21 @@
+module Sample
+
+import Counter (
+    Task
+)
+import Start (
+    start
+)
+import JoinTask (
+    join_task
+)
+import ResumeTask (
+    resume
+)
+
+export
+    sample
+
+def sample() -> Task do
+  start() |> join_task(resume)
+end

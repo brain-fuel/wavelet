@@ -1,0 +1,127 @@
+module GrammarSourceChecks
+
+import GrammarSource (
+    Definition,
+    compile,
+    valid,
+    rules,
+    diagnostic,
+    errorOffset,
+    errorLine,
+    errorColumn
+)
+import Grammar (
+    Parse,
+    parse,
+    success,
+    root,
+    label,
+    spelling,
+    count,
+    child
+)
+import Arithmetic (
+    evaluate,
+    ast,
+    value
+)
+
+export
+    main,
+    calculate,
+    alternatives,
+    invalidRules,
+    recursive
+
+// The grammar is read as data. No generated source is evaluated.
+// The same typed actions used by the combinator example consume this tree.
+fn calculator() -> Definition
+{
+    let top = "grammar Calculator { rule TOP { <sum> => start }\n";
+    let additive =
+        "rule sum { <sum> '+' <product> => add | <sum> '-' <product> => subtract | <product> => term }\n";
+    let product = "rule product { <product> '*' <atom> => multiply | <atom> => factor }\n";
+    let atom = "rule atom { '(' <sum> ')' => group | [0-9]+ => number } }";
+    compile(text_concat(text_concat(top, additive), text_concat(product, atom)))
+}
+
+fn calculate() -> Bool
+{
+    let g = calculator();
+    let p = parse(rules(g), "60-3*(2+3)-3");
+    let q = parse(rules(g), "10-3-2");
+    success(p) && label(p, root(p)) == "start" && evaluate(ast(p)) == 42 && value(p) == 42
+        && success(q) && value(q) == 5 && !success(parse(rules(g), "1+*2"))
+}
+
+fn alternatives() -> Bool
+{
+    let head = "# Helper may precede the start rule.\ntoken name { [a-zA-Z_]\\w* };\n";
+    let body = "rule TOP { ('to' | 'let') \\s+ <name> '=' [^;]+ ';'? => assign }";
+    let g = compile(text_concat(head, body));
+    let p = parse(rules(g), "to island2=🌊;");
+    let quoted = compile("token line { \"π\" . '\\n' }");
+    let decimals = compile("token n { \\d+ ('.' \\d+)? }");
+    success(p) && label(p, root(p)) == "assign" && count(p, root(p)) == 1
+        && spelling(p, child(p, root(p), 0)) == "island2" && !success(parse(rules(g), "to 3=foo;"))
+        && success(parse(rules(quoted), "π🌊\n")) && !success(parse(rules(quoted), "π\n"))
+        && success(parse(rules(decimals), "42.3")) && !success(parse(rules(decimals), "42."))
+}
+
+fn invalidRules() -> Bool
+{
+    let missing = compile("rule TOP {\n  <missing>\n}");
+    let duplicate = compile("token A { 'π' }\nrule A { 'b' }");
+    let bad = compile("rule TOP { <oops }");
+    let reverse = compile("rule TOP { [z-a] }");
+    !valid(missing) && errorLine(missing) == 2 && errorColumn(missing) == 3
+        && diagnostic(missing) == "undefined rule missing" && !valid(duplicate)
+        && errorLine(duplicate) == 2 && errorColumn(duplicate) == 6
+        && diagnostic(duplicate) == "duplicate rule A" && !valid(bad) && errorOffset(bad) == 16
+        && !valid(reverse) && diagnostic(reverse) == "descending range"
+        && !valid(compile("rule a { 'unterminated }")) && !valid(compile("rule a { 'a' | }"))
+        && !valid(compile("")) && !valid(compile("token T { [ ]** }"))
+}
+
+fn recursive() -> Bool
+{
+    let indirect = compile("rule A { <B> 'a' | 'x' } rule B { <A> 'b' }");
+    let cycle = compile("rule A { <A> | '' }");
+    let nullable = compile("rule a { ('x'?)* }");
+    success(parse(rules(indirect), "xbaba")) && !success(parse(rules(indirect), "xbab"))
+        && success(parse(rules(cycle), "")) && !success(parse(rules(cycle), "x"))
+        && success(parse(rules(nullable), "xxx")) && success(parse(rules(nullable), ""))
+}
+
+fn main() -> Int
+{
+    if !calculate()
+    {
+        1
+    }
+    else
+    {
+        if !alternatives()
+        {
+            2
+        }
+        else
+        {
+            if !invalidRules()
+            {
+                3
+            }
+            else
+            {
+                if !recursive()
+                {
+                    4
+                }
+                else
+                {
+                    42
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,965 @@
+module LawReader
+
+import Grammar (
+    Parse,
+    Rules,
+    Node,
+    node,
+    spelling,
+    child,
+    count,
+    root,
+    label,
+    parse,
+    success,
+    offset,
+    line,
+    column,
+    expected
+)
+import GrammarSource (
+    compile,
+    rules
+)
+
+export
+    Spec,
+    Functions,
+    Function,
+    Laws,
+    Law,
+    Examples,
+    Example,
+    Expr,
+    readSpec,
+    validSpec,
+    readerRules,
+    readWith,
+    readParsed,
+    Equation,
+    equation,
+    exampleTarget
+
+struct Spec
+{
+    unit: Text,
+    functions: Functions,
+    laws: Laws,
+    problem: Text,
+    at: Int,
+    line: Int,
+    column: Int
+}
+
+type Functions = Vec<Function>
+
+struct Function
+{
+    name: Text,
+    parameter: Text,
+    input: Text,
+    output: Text,
+    body: Expr
+}
+
+type Laws = Vec<Law>
+
+struct Law
+{
+    name: Text,
+    kind: Text,
+    first: Text,
+    second: Text,
+    examples: Examples,
+    predicate: Text
+}
+
+type Examples = Vec<Example>
+
+struct Example
+{
+    name: Text,
+    input: Expr,
+    expected: Expr
+}
+
+enum Expr
+{
+    Var(name: Text),
+    Number(value: Int),
+    Boolean(value: Bool),
+    Unary(op: Text, operand: Expr),
+    Binary(op: Text, left: Expr, right: Expr),
+    Branch(condition: Expr, yes: Expr, no: Expr),
+    Call(name: Text, argument: Expr)
+}
+
+struct Checked
+{
+    tree: Expr,
+    typeName: Text,
+    error: Text,
+    at: Int
+}
+
+struct BoundLaw
+{
+    law: Law,
+    error: Text,
+    at: Int
+}
+
+struct Equation
+{
+    input: Text,
+    expected: Expr,
+    actual: Expr,
+    guard: Expr,
+    error: Text
+}
+
+fn validSpec(s: Spec) -> Bool
+{
+    Spec_problem(s) == ""
+}
+
+// Closed, unary profile. A label starts with a double quote and a bar,
+// and ends at the next bar. No adapter declarations or implicit coercions.
+fn join3(a: Text, b: Text, c: Text) -> Text
+{
+    text_concat(a, text_concat(b, c))
+}
+
+fn declarations() -> Text
+{
+    let top =
+        "rule TOP { \\s* 'unit' \\s+ <path> \\s+ (<fn> \\s+)* (<law> \\s+)+ 'end' \\s+ 'unit' \\s* }\n";
+    let ids =
+        "token path { [a-zA-Z_]\\w* ('.' [a-zA-Z_]\\w*)* } token id { [a-zA-Z_]\\w* } token ty { 'Int32'|'Bool' }\n";
+    let fnRule =
+        "rule fn { 'function' \\s+ <id> \\s* '(' \\s* <id> \\s* '::' \\s* <ty> \\s* ')' \\s* '->' \\s* <ty> \\s+ 'is' \\s+ <expr> \\s+ 'end' \\s+ 'function' }\n";
+    let title = "token title { '\"|' [^|\\n\\r]+ '|' }\n";
+    let law =
+        "rule law { 'law' \\s+ <title> \\s+ 'is' \\s+ 'definition' \\s* ':' \\s* 'apply' \\s+ 'law' \\s+ <title> \\s+ <id> \\s+ (<id> \\s+)? (<id> \\s+)? 'end' \\s+ 'definition' \\s+ (<example> \\s+)* 'end' \\s+ 'law' }\n";
+    let ex =
+        "rule example { 'example' \\s+ <title> \\s* ':' \\s* 'x' \\s* '=' \\s* <constant> \\s+ 'expect' \\s+ <id> \\s+ 'x' \\s* '=' \\s* <constant> \\s+ 'end' \\s+ 'example' }\n";
+    text_concat(join3(top, ids, fnRule), join3(title, law, ex))
+}
+
+fn expressions() -> Text
+{
+    let cond =
+        "rule expr { 'if' \\s+ <expr> \\s+ 'then' \\s+ <expr> \\s+ 'else' \\s+ <expr> \\s+ 'end' \\s+ 'if' => branch | <disj> => pass }\n";
+    let logic =
+        "rule disj { <disj> \\s* '||' \\s* <conj> => either | <conj> => pass } rule conj { <conj> \\s* '&&' \\s* <cmp> => both | <cmp> => pass }\n";
+    let cmp =
+        "rule cmp { <sum> \\s* <relation> \\s* <sum> => compare | <sum> => pass } token relation { '<=' | '>=' | '<' | '>' | '=' }\n";
+    let calc =
+        "rule sum { <sum> \\s* '+' \\s* <mul> => plus | <sum> \\s* '-' \\s* <mul> => minus | <mul> => pass } rule mul { <mul> \\s* '*' \\s* <term> => times | <term> => pass }\n";
+    let term =
+        "rule term { <id> \\s+ <atom> => call | <atom> => pass } rule atom { '(' \\s* <expr> \\s* ')' => pass | <constant> => pass | <id> => variable }\n";
+    let constant = "token constant { '-'? [0-9]+ | 'true' | 'false' }\n";
+    text_concat(join3(cond, logic, cmp), join3(calc, term, constant))
+}
+
+fn readerRules() -> Rules
+{
+    rules(compile(text_concat(declarations(), expressions())))
+}
+
+fn position(p: Parse, n: Int) -> Int
+{
+    Node_start(node(p, n))
+}
+
+fn part(p: Parse, n: Int, i: Int) -> Text
+{
+    spelling(p, child(p, n, i))
+}
+
+fn title(p: Parse, n: Int, i: Int) -> Text
+{
+    let s = part(p, n, i);
+    text_slice(s, 2, text_len(s) - 1)
+}
+
+fn fail(s: Spec, p: Parse, at: Int, why: Text) -> Spec
+{
+    let point = with_Parse_offset(p, at);
+    Spec(Spec_unit(s), Functions_empty(), Laws_empty(), why, at, line(point), column(point))
+}
+
+fn functionIndex(fs: Functions, name: Text, i: Int) -> Int
+{
+    if i == Functions_len(fs)
+    {
+        -1
+    }
+    else
+    {
+        if Function_name(Functions_get(fs, i)) == name
+        {
+            i
+        }
+        else
+        {
+            functionIndex(fs, name, i + 1)
+        }
+    }
+}
+
+fn reserved(name: Text) -> Bool
+{
+    name == "true" || name == "false" || name == "not" || name == "if" || name == "then"
+        || name == "else" || name == "is" || name == "end" || name == "function" || name == "law"
+        || name == "unit"
+}
+
+fn errorExpr(at: Int, why: Text) -> Checked
+{
+    Checked(Boolean(false), "", why, at)
+}
+
+fn typed(at: Int, ty: Text, e: Expr) -> Checked
+{
+    Checked(e, ty, "", at)
+}
+
+fn numeral(s: Text, i: Int, acc: Int) -> Int
+{
+    if i == text_len(s) || acc > 2147483648
+    {
+        acc
+    }
+    else
+    {
+        numeral(s, i + 1, acc * 10 + (char_code(text_at(s, i)) - 48))
+    }
+}
+
+fn constant(s: Text, at: Int) -> Checked
+{
+    if s == "true" || s == "false"
+    {
+        typed(at, "Bool", Boolean(s == "true"))
+    }
+    else
+    {
+        numeric(s, at, char_code(text_at(s, 0)) == 45)
+    }
+}
+
+fn numeric(s: Text, at: Int, negative: Bool) -> Checked
+{
+    let v = numeral(
+        s,
+        if negative
+        {
+            1
+        }
+        else
+        {
+            0
+        },
+        0
+    );
+    if v > 2147483648 || (!negative && v > 2147483647)
+    {
+        errorExpr(at, "Int32 literal out of range")
+    }
+    else
+    {
+        typed(
+            at,
+            "Int32",
+            Number(
+                if negative
+                {
+                    -v
+                }
+                else
+                {
+                    v
+                }
+            )
+        )
+    }
+}
+
+fn choose(at: Int, test: Checked, a: Checked, b: Checked) -> Checked
+{
+    if Checked_error(test) != ""
+    {
+        test
+    }
+    else
+    {
+        if Checked_error(a) != ""
+        {
+            a
+        }
+        else
+        {
+            if Checked_error(b) != ""
+            {
+                b
+            }
+            else
+            {
+                if Checked_typeName(test) != "Bool"
+                {
+                    errorExpr(Checked_at(test), "if requires Bool")
+                }
+                else
+                {
+                    if Checked_typeName(a) != Checked_typeName(b)
+                    {
+                        errorExpr(Checked_at(b), "branch types differ")
+                    }
+                    else
+                    {
+                        typed(
+                            at,
+                            Checked_typeName(a),
+                            Branch(Checked_tree(test), Checked_tree(a), Checked_tree(b))
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn operation(tag: Text) -> Text
+{
+    if tag == "plus"
+    {
+        "+"
+    }
+    else
+    {
+        if tag == "minus"
+        {
+            "-"
+        }
+        else
+        {
+            if tag == "times"
+            {
+                "*"
+            }
+            else
+            {
+                if tag == "either"
+                {
+                    "||"
+                }
+                else
+                {
+                    "&&"
+                }
+            }
+        }
+    }
+}
+
+fn binary(at: Int, op: Text, a: Checked, b: Checked) -> Checked
+{
+    let numericOp = op == "+" || op == "-" || op == "*";
+    let logic = op == "&&" || op == "||";
+    let ty = if logic
+    {
+        "Bool"
+    }
+    else
+    {
+        "Int32"
+    };
+    let resultTy = if numericOp
+    {
+        "Int32"
+    }
+    else
+    {
+        "Bool"
+    };
+    if Checked_error(a) != ""
+    {
+        a
+    }
+    else
+    {
+        if Checked_error(b) != ""
+        {
+            b
+        }
+        else
+        {
+            if Checked_typeName(a) != Checked_typeName(b)
+                || (op != "=" && Checked_typeName(a) != ty)
+            {
+                errorExpr(at, text_concat("invalid operands for ", op))
+            }
+            else
+            {
+                typed(at, resultTy, Binary(op, Checked_tree(a), Checked_tree(b)))
+            }
+        }
+    }
+}
+
+fn application(fs: Functions, param: Text, name: Text, arg: Checked, at: Int) -> Checked
+{
+    let i = functionIndex(fs, name, 0);
+    if Checked_error(arg) != ""
+    {
+        arg
+    }
+    else
+    {
+        if name == "not"
+        {
+            if Checked_typeName(arg) == "Bool"
+            {
+                typed(at, "Bool", Unary("not", Checked_tree(arg)))
+            }
+            else
+            {
+                errorExpr(at, "not requires Bool")
+            }
+        }
+        else
+        {
+            if i < 0 || name == param
+            {
+                errorExpr(at, text_concat("unknown function ", name))
+            }
+            else
+            {
+                if Function_input(Functions_get(fs, i)) != Checked_typeName(arg)
+                {
+                    errorExpr(at, "argument type mismatch")
+                }
+                else
+                {
+                    typed(at, Function_output(Functions_get(fs, i)), Call(name, Checked_tree(arg)))
+                }
+            }
+        }
+    }
+}
+
+fn check(p: Parse, n: Int, fs: Functions, param: Text, ty: Text) -> Checked
+{
+    let tag = label(p, n);
+    let at = position(p, n);
+    let text = spelling(p, n);
+    if tag == "constant" || text == "true" || text == "false"
+    {
+        constant(text, at)
+    }
+    else
+    {
+        if tag == "variable"
+        {
+            if text == param
+            {
+                typed(at, ty, Var(text))
+            }
+            else
+            {
+                errorExpr(at, text_concat("unknown variable ", text))
+            }
+        }
+        else
+        {
+            if tag == "call"
+            {
+                application(fs, param, part(p, n, 0), check(p, child(p, n, 1), fs, param, ty), at)
+            }
+            else
+            {
+                lower(p, n, fs, param, ty, tag, check(p, child(p, n, 0), fs, param, ty))
+            }
+        }
+    }
+}
+
+fn lower(p: Parse, n: Int, fs: Functions, param: Text, ty: Text, tag: Text, a: Checked) -> Checked
+{
+    let at = position(p, n);
+    if tag == "pass"
+    {
+        a
+    }
+    else
+    {
+        if tag == "branch"
+        {
+            choose(
+                at,
+                a,
+                check(p, child(p, n, 1), fs, param, ty),
+                check(p, child(p, n, 2), fs, param, ty)
+            )
+        }
+        else
+        {
+            if tag == "compare"
+            {
+                binary(at, part(p, n, 1), a, check(p, child(p, n, 2), fs, param, ty))
+            }
+            else
+            {
+                binary(at, operation(tag), a, check(p, child(p, n, 1), fs, param, ty))
+            }
+        }
+    }
+}
+// Checked definitions can call earlier declarations only. A parameter
+// shadows the corresponding global, so it cannot be called as a function.
+fn addFunction(s: Spec, p: Parse, n: Int) -> Spec
+{
+    let fs = Spec_functions(s);
+    let name = part(p, n, 0);
+    let param = part(p, n, 1);
+    let input = part(p, n, 2);
+    let output = part(p, n, 3);
+    let body = check(p, child(p, n, 4), fs, param, input);
+    if functionIndex(fs, name, 0) >= 0
+    {
+        fail(s, p, position(p, n), text_concat("duplicate function ", name))
+    }
+    else
+    {
+        if reserved(name) || reserved(param)
+        {
+            fail(s, p, position(p, n), "reserved identifier")
+        }
+        else
+        {
+            if Checked_error(body) != ""
+            {
+                fail(s, p, Checked_at(body), Checked_error(body))
+            }
+            else
+            {
+                if Checked_typeName(body) != output
+                {
+                    fail(s, p, Checked_at(body), "return type mismatch")
+                }
+                else
+                {
+                    with_Spec_functions(
+                        s,
+                        Functions_push(fs, Function(name, param, input, output, Checked_tree(body)))
+                    )
+                }
+            }
+        }
+    }
+}
+
+fn duplicateLaw(ls: Laws, name: Text, i: Int) -> Bool
+{
+    i < Laws_len(ls) && (Law_name(Laws_get(ls, i)) == name || duplicateLaw(ls, name, i + 1))
+}
+
+fn duplicateExample(es: Examples, name: Text, i: Int) -> Bool
+{
+    i < Examples_len(es)
+        && (Example_name(Examples_get(es, i)) == name || duplicateExample(es, name, i + 1))
+}
+
+fn rejected(law: Law, at: Int, message: Text) -> BoundLaw
+{
+    BoundLaw(law, message, at)
+}
+
+fn addExample(law: Law, p: Parse, n: Int, fnType: Function) -> BoundLaw
+{
+    let name = title(p, n, 0);
+    let at = position(p, n);
+    let x = constant(part(p, n, 1), position(p, child(p, n, 1)));
+    let y = constant(part(p, n, 3), position(p, child(p, n, 3)));
+    let ex = Example(name, Checked_tree(x), Checked_tree(y));
+    let es = Law_examples(law);
+    if duplicateExample(es, name, 0)
+    {
+        rejected(law, at, "duplicate example")
+    }
+    else
+    {
+        if part(p, n, 2) != Function_name(fnType)
+        {
+            rejected(law, at, "example names a different function")
+        }
+        else
+        {
+            if Checked_typeName(x) != Function_input(fnType)
+                || Checked_typeName(y) != Function_output(fnType)
+            {
+                rejected(law, at, "invalid example value or type")
+            }
+            else
+            {
+                BoundLaw(with_Law_examples(law, Examples_push(es, ex)), "", 0)
+            }
+        }
+    }
+}
+
+fn examples(resultLaw: BoundLaw, p: Parse, n: Int, i: Int, fnType: Function) -> BoundLaw
+{
+    if i == count(p, n) || BoundLaw_error(resultLaw) != ""
+    {
+        resultLaw
+    }
+    else
+    {
+        examples(
+            addExample(BoundLaw_law(resultLaw), p, child(p, n, i), fnType),
+            p,
+            n,
+            i + 1,
+            fnType
+        )
+    }
+}
+// Every consumer receives the same checked equation over a single variable x.
+// In particular, a round trip takes its encoder first and a left inverse
+// takes its decoder first. The quantified type is the encoder's input.
+// Examples observe one forward call. They are checked independently of
+// the quantified guard, including when the chosen input is outside it.
+fn exampleTarget(law: Law) -> Text
+{
+    let k = Law_kind(law);
+    if k == "left inverse" || k == "left inverse when"
+    {
+        Law_second(law)
+    }
+    else
+    {
+        Law_first(law)
+    }
+}
+
+fn inverse(k: Text) -> Bool
+{
+    k == "left inverse" || k == "left inverse when" || k == "round trip identity is preserved"
+}
+
+fn arity(k: Text) -> Int
+{
+    if k == "left inverse when"
+    {
+        3
+    }
+    else
+    {
+        if k == "equivalent" || inverse(k)
+        {
+            2
+        }
+        else
+        {
+            if k == "satisfies" || k == "involution" || k == "idempotent"
+            {
+                1
+            }
+            else
+            {
+                0
+            }
+        }
+    }
+}
+
+fn invalid(message: Text) -> Equation
+{
+    Equation("", Boolean(false), Boolean(false), Boolean(false), message)
+}
+
+fn plain(input: Text, expected: Expr, actual: Expr) -> Equation
+{
+    Equation(input, expected, actual, Boolean(true), "")
+}
+
+fn single(k: Text, f: Function) -> Equation
+{
+    let a = Function_input(f);
+    let b = Function_output(f);
+    let x = Var("x");
+    let y = Call(Function_name(f), x);
+    if k == "satisfies"
+    {
+        if b == "Bool"
+        {
+            plain(a, Boolean(true), y)
+        }
+        else
+        {
+            invalid("satisfies requires a predicate")
+        }
+    }
+    else
+    {
+        if a != b
+        {
+            invalid("law requires an endofunction")
+        }
+        else
+        {
+            plain(
+                a,
+                if k == "idempotent"
+                {
+                    y
+                }
+                else
+                {
+                    x
+                },
+                Call(Function_name(f), y)
+            )
+        }
+    }
+}
+
+fn paired(k: Text, first: Function, second: Function) -> Equation
+{
+    let forward = k == "round trip identity is preserved";
+    let encoder = if forward
+    {
+        first
+    }
+    else
+    {
+        second
+    };
+    let decoder = if forward
+    {
+        second
+    }
+    else
+    {
+        first
+    };
+    let t = Function_input(encoder);
+    let x = Var("x");
+    if k == "equivalent"
+    {
+        if Function_input(first) != Function_input(second)
+            || Function_output(first) != Function_output(second)
+        {
+            invalid("equivalent requires matching signatures")
+        }
+        else
+        {
+            plain(t, Call(Function_name(first), x), Call(Function_name(second), x))
+        }
+    }
+    else
+    {
+        if t != Function_output(decoder) || Function_output(encoder) != Function_input(decoder)
+        {
+            invalid("inverse types do not compose")
+        }
+        else
+        {
+            plain(t, x, Call(Function_name(decoder), Call(Function_name(encoder), x)))
+        }
+    }
+}
+
+fn guarded(e: Equation, predicate: Function) -> Equation
+{
+    if Equation_error(e) != ""
+    {
+        e
+    }
+    else
+    {
+        if Function_input(predicate) != Equation_input(e) || Function_output(predicate) != "Bool"
+        {
+            invalid("guard must be a predicate on the law input")
+        }
+        else
+        {
+            with_Equation_guard(e, Call(Function_name(predicate), Var("x")))
+        }
+    }
+}
+
+fn equation(fs: Functions, law: Law) -> Equation
+{
+    let k = Law_kind(law);
+    let n = arity(k);
+    let a = functionIndex(fs, Law_first(law), 0);
+    let b = functionIndex(fs, Law_second(law), 0);
+    let p = functionIndex(fs, Law_predicate(law), 0);
+    if n == 0
+    {
+        invalid("unsupported prelude law")
+    }
+    else
+    {
+        if (n >= 2) != (Law_second(law) != "") || (n == 3) != (Law_predicate(law) != "")
+        {
+            invalid("wrong number of law arguments")
+        }
+        else
+        {
+            if a < 0 || (n >= 2 && b < 0) || (n == 3 && p < 0)
+            {
+                invalid("unknown law function")
+            }
+            else
+            {
+                if n == 1
+                {
+                    single(k, Functions_get(fs, a))
+                }
+                else
+                {
+                    if n == 2
+                    {
+                        paired(k, Functions_get(fs, a), Functions_get(fs, b))
+                    }
+                    else
+                    {
+                        guarded(
+                            paired(k, Functions_get(fs, a), Functions_get(fs, b)),
+                            Functions_get(fs, p)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn afterArgs(p: Parse, n: Int, i: Int) -> Int
+{
+    if i < count(p, n) && label(p, child(p, n, i)) == "id"
+    {
+        afterArgs(p, n, i + 1)
+    }
+    else
+    {
+        i
+    }
+}
+
+fn addLaw(s: Spec, p: Parse, n: Int) -> Spec
+{
+    let fs = Spec_functions(s);
+    let name = title(p, n, 0);
+    let kind = title(p, n, 1);
+    let end = afterArgs(p, n, 2);
+    let first = part(
+        p,
+        n,
+        if end == 5
+        {
+            3
+        }
+        else
+        {
+            2
+        }
+    );
+    let second = if end > 3
+    {
+        part(p, n, end - 1)
+    }
+    else
+    {
+        ""
+    };
+    let predicate = if end == 5
+    {
+        part(p, n, 2)
+    }
+    else
+    {
+        ""
+    };
+    let law = Law(name, kind, first, second, Examples_empty(), predicate);
+    let ai = functionIndex(fs, exampleTarget(law), 0);
+    let msg = Equation_error(equation(fs, law));
+    if duplicateLaw(Spec_laws(s), name, 0)
+    {
+        fail(s, p, position(p, n), text_concat("duplicate law ", name))
+    }
+    else
+    {
+        if msg != ""
+        {
+            fail(s, p, position(p, child(p, n, 1)), msg)
+        }
+        else
+        {
+            commit(s, p, examples(BoundLaw(law, "", 0), p, n, end, Functions_get(fs, ai)))
+        }
+    }
+}
+
+fn commit(s: Spec, p: Parse, b: BoundLaw) -> Spec
+{
+    if BoundLaw_error(b) != ""
+    {
+        fail(s, p, BoundLaw_at(b), BoundLaw_error(b))
+    }
+    else
+    {
+        with_Spec_laws(s, Laws_push(Spec_laws(s), BoundLaw_law(b)))
+    }
+}
+
+fn items(s: Spec, p: Parse, n: Int, i: Int) -> Spec
+{
+    if i == count(p, n) || !validSpec(s)
+    {
+        s
+    }
+    else
+    {
+        items(declaration(s, p, child(p, n, i)), p, n, i + 1)
+    }
+}
+
+fn declaration(s: Spec, p: Parse, n: Int) -> Spec
+{
+    if label(p, n) == "fn"
+    {
+        addFunction(s, p, n)
+    }
+    else
+    {
+        addLaw(s, p, n)
+    }
+}
+
+fn readParsed(p: Parse) -> Spec
+{
+    let base = Spec("", Functions_empty(), Laws_empty(), "", 0, 0, 0);
+    if !success(p)
+    {
+        fail(base, p, offset(p), text_concat("expected ", expected(p)))
+    }
+    else
+    {
+        items(with_Spec_unit(base, part(p, root(p), 0)), p, root(p), 1)
+    }
+}
+
+fn readWith(g: Rules, source: Text) -> Spec
+{
+    readParsed(parse(g, source))
+}
+
+fn readSpec(source: Text) -> Spec
+{
+    readWith(readerRules(), source)
+}

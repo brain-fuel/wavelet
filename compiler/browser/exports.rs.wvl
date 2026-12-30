@@ -1,0 +1,540 @@
+module WebExports
+
+import ResolveImports (
+    Files,
+    Source,
+    unit_name,
+    declarations
+)
+import ResolveScope (
+    child,
+    shape
+)
+import Syntax (
+    Node
+)
+import InterfaceIndex (
+    at,
+    decimal,
+    qualify,
+    join,
+    cat
+)
+import BuildLinks (
+    reference
+)
+import AppTarget (
+    startMount
+)
+
+export
+    generate,
+    startup,
+    document,
+    retained,
+    public
+
+struct Mode
+{
+    owner: Text,
+    types: Bool,
+    bundle: Bool
+}
+
+fn mentioned(n: Node, k: Text, i: Int) -> Bool
+{
+    i < shape(n) && (Node_value(child(n, i)) == k || mentioned(n, k, i + 1))
+}
+
+fn public(s: Source, k: Text, i: Int) -> Bool
+{
+    i < declarations(s)
+        && ((Node_tag(at(s, i)) == "export" && mentioned(at(s, i), k, 0)) || public(s, k, i + 1))
+}
+
+fn ty(k: Text) -> Text
+{
+    if k == "Int"
+    {
+        "bigint"
+    }
+    else
+    {
+        if k == "Text" || k == "Char"
+        {
+            "string"
+        }
+        else
+        {
+            if k == "Bool"
+            {
+                "boolean"
+            }
+            else
+            {
+                if k == "Unit"
+                {
+                    "null"
+                }
+                else
+                {
+                    if k == "Float64"
+                    {
+                        "number"
+                    }
+                    else
+                    {
+                        if k == "F64Buffer"
+                        {
+                            "Float64Array"
+                        }
+                        else
+                        {
+                            if k == "U8Buffer" || k == "Bytes"
+                            {
+                                "Uint8Array"
+                            }
+                            else
+                            {
+                                k
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn kind(n: Node, i: Int) -> Text
+{
+    ty(Node_value(child(child(n, i), 0)))
+}
+
+fn args(n: Node, i: Int, out: Text) -> Text
+{
+    if i == shape(n) || Node_tag(child(n, i)) != "field"
+    {
+        out
+    }
+    else
+    {
+        args(
+            n,
+            i + 1,
+            join(
+                out,
+                if i == 0
+                {
+                    ""
+                }
+                else
+                {
+                    ", "
+                },
+                join(cat("x", decimal(i)), ": ", kind(n, i))
+            )
+        )
+    }
+}
+
+fn result(n: Node, i: Int) -> Text
+{
+    if Node_tag(child(n, i)) == "result"
+    {
+        ty(Node_value(child(n, i)))
+    }
+    else
+    {
+        result(n, i + 1)
+    }
+}
+
+fn signature(m: Mode, k: Text, a: Text, t: Text) -> Text
+{
+    let ref = reference(qualify(Mode_owner(m), k));
+    if Mode_types(m)
+    {
+        join("export function ", k, join("(", a, join("): ", t, ";\n")))
+    }
+    else
+    {
+        if Mode_bundle(m)
+        {
+            join(k, ":", cat(ref, ",\n"))
+        }
+        else
+        {
+            join("export const ", k, join("=", ref, ";\n"))
+        }
+    }
+}
+
+fn members(m: Mode, n: Node, i: Int, out: Text) -> Text
+{
+    if i == shape(n)
+    {
+        out
+    }
+    else
+    {
+        member(m, n, i, out)
+    }
+}
+
+fn member(m: Mode, n: Node, i: Int, out: Text) -> Text
+{
+    let owner = Node_value(n);
+    let name = join(owner, "_", Node_value(child(n, i)));
+    let selfarg = cat("x0: ", owner);
+    let get = signature(m, name, selfarg, kind(n, i));
+    let set = signature(m, cat("with_", name), join(selfarg, ", x1: ", kind(n, i)), owner);
+    members(m, n, i + 1, join(out, get, set))
+}
+
+fn tuple(n: Node, i: Int, out: Text) -> Text
+{
+    if i == shape(n)
+    {
+        cat(out, "]")
+    }
+    else
+    {
+        tuple(n, i + 1, join(out, ", ", join(Node_value(child(n, i)), ": ", kind(n, i))))
+    }
+}
+
+fn arm(n: Node, i: Int) -> Text
+{
+    tuple(n, 0, cat("readonly [tag: ", decimal(i)))
+}
+
+fn variants(n: Node, i: Int, out: Text) -> Text
+{
+    if i == shape(n)
+    {
+        out
+    }
+    else
+    {
+        variants(
+            n,
+            i + 1,
+            join(
+                out,
+                if i == 0
+                {
+                    ""
+                }
+                else
+                {
+                    " | "
+                },
+                arm(child(n, i), i)
+            )
+        )
+    }
+}
+
+fn constructors(m: Mode, n: Node, i: Int, out: Text) -> Text
+{
+    if i == shape(n)
+    {
+        out
+    }
+    else
+    {
+        constructors(
+            m,
+            n,
+            i + 1,
+            cat(out, signature(m, Node_value(child(n, i)), args(child(n, i), 0, ""), Node_value(n)))
+        )
+    }
+}
+
+fn record(m: Mode, n: Node) -> Text
+{
+    let k = Node_value(n);
+    let single = Node_tag(n) == "struct";
+    let ts = if single
+    {
+        arm(n, 0)
+    }
+    else
+    {
+        variants(n, 0, "")
+    };
+    let prefix = if Mode_types(m)
+    {
+        join("export type ", k, join(" = ", ts, ";\n"))
+    }
+    else
+    {
+        ""
+    };
+    if single
+    {
+        join(prefix, signature(m, k, args(n, 0, ""), k), members(m, n, 0, ""))
+    }
+    else
+    {
+        cat(prefix, constructors(m, n, 0, ""))
+    }
+}
+
+fn decl(m: Mode, n: Node) -> Text
+{
+    let tag = Node_tag(n);
+    if tag == "fn"
+    {
+        signature(m, Node_value(n), args(n, 0, ""), result(n, 0))
+    }
+    else
+    {
+        if tag == "struct" || tag == "enum"
+        {
+            record(m, n)
+        }
+        else
+        {
+            ""
+        }
+    }
+}
+
+fn walk(m: Mode, s: Source, i: Int, out: Text) -> Text
+{
+    if i == declarations(s)
+    {
+        out
+    }
+    else
+    {
+        step(m, s, i, out)
+    }
+}
+
+fn step(m: Mode, s: Source, i: Int, out: Text) -> Text
+{
+    let n = at(s, i);
+    let line = if public(s, Node_value(n), 0)
+    {
+        decl(m, n)
+    }
+    else
+    {
+        ""
+    };
+    walk(m, s, i + 1, cat(out, line))
+}
+
+fn generate(files: Files, entry: Text, i: Int, out: Text) -> Text
+{
+    if i == Files_len(files)
+    {
+        out
+    }
+    else
+    {
+        unit(files, entry, i, out)
+    }
+}
+
+fn unit(files: Files, entry: Text, i: Int, out: Text) -> Text
+{
+    let s = Files_get(files, i);
+    let owner = unit_name(s);
+    let types = entry == cat("types ", owner);
+    let bundle = entry == "bundle";
+    let part = if entry == cat("app ", owner)
+    {
+        application(s)
+    }
+    else
+    {
+        if entry == owner || types || bundle
+        {
+            walk(Mode(owner, types, bundle), s, 0, "")
+        }
+        else
+        {
+            ""
+        }
+    };
+    let line = if bundle
+    {
+        join("export const ", owner, join("=Object.freeze({\n", part, "});\n"))
+    }
+    else
+    {
+        part
+    };
+    generate(files, entry, i + 1, cat(out, line))
+}
+
+// Boot only after foreign imports have been linked. Expose just the
+// selected application's main and optional event handler to the host.
+fn validEntry(s: Source, k: Text, i: Int) -> Bool
+{
+    if i >= declarations(s)
+    {
+        false
+    }
+    else
+    {
+        functionShape(s, k, i, at(s, i))
+    }
+}
+
+fn functionShape(s: Source, k: Text, i: Int, n: Node) -> Bool
+{
+    if Node_tag(n) == "fn" && Node_value(n) == k
+    {
+        public(s, k, 0) && result(n, 0) == "boolean" && (
+            if k == "main"
+            {
+                args(n, 0, "") == ""
+            }
+            else
+            {
+                args(n, 0, "") == "x0: string, x1: string, x2: number, x3: number, x4: string"
+            }
+        )
+    }
+    else
+    {
+        validEntry(s, k, i + 1)
+    }
+}
+
+fn legacy(s: Source) -> Text
+{
+    let events = public(s, "event", 0);
+    let dispatch = if events
+    {
+        "function route(kind,id,x,y,value){return event(kind,id,x,y,value)}\n"
+    }
+    else
+    {
+        ""
+    };
+    if !validEntry(s, "main", 0) || (events && !validEntry(s, "event", 0))
+    {
+        ""
+    }
+    else
+    {
+        cat(walk(Mode(unit_name(s), false, false), s, 0, ""), dispatch)
+    }
+}
+
+fn startup() -> Text
+{
+    "\nfunction $boot(){if(!main())throw Error('Wavelet application failed to start')}\nif(document.readyState==='loading')document.addEventListener('DOMContentLoaded',$boot,{once:true});else $boot();\n"
+}
+
+fn document(encoded: Text) -> Text
+{
+    let head =
+        "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Wavelet</title>";
+    let body =
+        "<body style=\"margin:0\"><main id=\"app\"></main><script type=\"module\" src=\"data:text/javascript;base64,";
+    join(cat(head, body), encoded, "\"></script></body></html>\n")
+}
+
+fn retained(files: Files, entry: Text, i: Int) -> Bool
+{
+    if i >= Files_len(files)
+    {
+        false
+    }
+    else
+    {
+        if entry == cat("app ", unit_name(Files_get(files, i)))
+        {
+            stateful(Files_get(files, i))
+        }
+        else
+        {
+            retained(files, entry, i + 1)
+        }
+    }
+}
+
+fn stateful(s: Source) -> Bool
+{
+    public(s, "init", 0) && !public(s, "main", 0)
+}
+
+fn method(s: Source, k: Text, a: Text, r: Text, i: Int) -> Bool
+{
+    if i >= declarations(s)
+    {
+        false
+    }
+    else
+    {
+        if Node_value(at(s, i)) == k && Node_tag(at(s, i)) == "fn"
+        {
+            public(s, k, 0) && args(at(s, i), 0, "") == a && result(at(s, i), 0) == r
+        }
+        else
+        {
+            method(s, k, a, r, i + 1)
+        }
+    }
+}
+
+fn transition(s: Source, i: Int) -> Bool
+{
+    if i >= declarations(s)
+    {
+        false
+    }
+    else
+    {
+        if Node_tag(at(s, i)) == "struct" && Node_value(at(s, i)) == "Transition"
+        {
+            args(at(s, i), 0, "") == "x0: Model, x1: Commands"
+                && Node_value(child(at(s, i), 0)) == "model"
+                && Node_value(child(at(s, i), 1)) == "commands"
+        }
+        else
+        {
+            transition(s, i + 1)
+        }
+    }
+}
+
+fn application(s: Source) -> Text
+{
+    let canvas = public(s, "render", 0);
+    let inspect = public(s, "inspect", 0);
+    let valid = method(s, "init", "x0: Environment", "Transition", 0)
+        && method(s, "update", "x0: Model, x1: Event", "Transition", 0);
+    let paint = if canvas
+    {
+        method(s, "render", "x0: Model", "boolean", 0)
+    }
+    else
+    {
+        method(s, "view", "x0: Model", "Html", 0)
+    };
+    if !stateful(s)
+    {
+        legacy(s)
+    }
+    else
+    {
+        if valid && paint && transition(s, 0)
+            && (!inspect || method(s, "inspect", "x0: Model", "string", 0))
+        {
+            startMount(unit_name(s), canvas, inspect)
+        }
+        else
+        {
+            ""
+        }
+    }
+}

@@ -1,0 +1,169 @@
+module AssetTarget
+
+export
+    emitAssets,
+    linkedAssets
+
+// Link one private fetch runtime per application. No DOM id or URL is
+// interpreted as source code. Async continuations check slot identity.
+fn cat(a: Text, b: Text) -> Text
+{
+    text_concat(a, b)
+}
+
+fn join(a: Text, b: Text, c: Text) -> Text
+{
+    cat(a, cat(b, c))
+}
+
+fn state() -> Text
+{
+    let a =
+        "(()=>{const slots=new Map(),cache=new Map();let serial=1n,used=0,closed=false,epoch=0;\n";
+    let b = "function get(id,n){const r=slots.get(id);return r?.n===n?r:undefined}\n";
+    let c = "function live(r){return !closed&&r.state==='pending'&&slots.get(r.id)===r}\n";
+    let d =
+        "function stop(r){clearTimeout(r.alarm);clearTimeout(r.wait);r.controller?.abort();r.controller=null}\n";
+    let e =
+        "function remove(r){if(!r)return false;slots.delete(r.id);stop(r);r.image?.close();r.image=null;r.data=null;return true}\n";
+    let f =
+        "function finish(r,state,problem=''){if(!live(r))return;stop(r);r.state=state;r.error=problem;queueMicrotask(()=>{if(slots.get(r.id)===r&&typeof route==='function')route('asset',r.id,0,0,state)})}\n";
+    join(join(a, b, c), d, cat(e, f))
+}
+
+fn cachePolicy() -> Text
+{
+    let a =
+        "function drop(key){const e=cache.get(key);if(e){used-=e.data.length;cache.delete(key)}}\n";
+    let b =
+        "function hit(r){if(!r.ttl||r.fresh)return;const e=cache.get(r.key);if(!e)return;drop(r.key);if(performance.now()-e.time>=Math.min(r.ttl,e.ttl))return;cache.set(r.key,e);used+=e.data.length;return e}\n";
+    let c =
+        "function save(r,data,mime){if(!r.ttl||r.epoch!==epoch||data.length>33554432)return;drop(r.key);while(cache.size>=32||used+data.length>33554432)drop(cache.keys().next().value);\n";
+    let d =
+        "cache.set(r.key,{data,mime,time:performance.now(),ttl:r.ttl,code:r.code});used+=data.length}\n";
+    let e = "function assetClear(){cache.clear();used=0;epoch++;return true}\n";
+    let f =
+        "function cleanup(){closed=true;for(const r of slots.values())remove(r);assetClear()}if(typeof $dispose==='function')$dispose(cleanup);\n";
+    join(join(a, b, c), d, cat(e, f))
+}
+
+fn stream() -> Text
+{
+    let a =
+        "async function bytes(response,r){if(Number(response.headers.get('content-length'))>r.max)throw 'size';if(!response.body)return new Uint8Array(0);\n";
+    let b =
+        "const reader=response.body.getReader();let data=new Uint8Array(Math.min(8192,r.max)),n=0;try{for(;;){const block=await reader.read();if(block.done)break;\n";
+    let c =
+        "const len=n+block.value.length;if(len>r.max)throw 'size';if(len>data.length){const larger=new Uint8Array(Math.min(r.max,Math.max(len,data.length*2)));larger.set(data);data=larger}data.set(block.value,n);n=len}}\n";
+    let d = "finally{reader.releaseLock()}return data.slice(0,n)}\n";
+    let e =
+        "async function bitmap(data,mime){if(!['image/png','image/jpeg','image/webp','image/gif','image/avif'].includes(mime))throw 'image';try{return await createImageBitmap(new Blob([data],{type:mime}))}catch{throw 'image'}}\n";
+    join(join(a, b, c), d, e)
+}
+
+fn decode() -> Text
+{
+    let a =
+        "async function decode(r,c,data,mime,store){if(!live(r)||r.controller!==c)return;if(data.length>r.max)throw 'size';\n";
+    let b =
+        "if(r.kind==='text'){try{r.text=new TextDecoder('utf-8',{fatal:true}).decode(data)}catch{throw 'utf8'}}\n";
+    let c =
+        "if(r.kind==='image'){const im=await bitmap(data,mime);if(!live(r)||r.controller!==c){im.close();return}if(im.width*im.height>r.pixels){im.close();throw 'pixels'}r.image=im}\n";
+    let d = "r.data=data;if(store)save(r,data,mime);finish(r,'ready')}\n";
+    let e =
+        "function fail(r,c,reason){if(!live(r)||r.controller!==c)return;stop(r);const again=reason==='network'||reason==='timeout'||(reason==='http'&&([408,429].includes(r.code)||r.code>=500));\n";
+    let f =
+        "if(again&&!r.cached&&r.attempts<=r.retries){r.wait=setTimeout(()=>run(r),150*2**(r.attempts-1))}else finish(r,'error',reason)}\n";
+    join(join(a, b, c), d, cat(e, f))
+}
+
+// The transport supplies a JSON list of path, MIME and base64 tuples.
+// Delay materialization until the first read and enforce each request limit.
+fn linkedAssets(entries: Text) -> Text
+{
+    join("const $linkedAssets=new Map(", entries, ");\n")
+}
+
+fn offline() -> Text
+{
+    let a =
+        "if(r.linked){const [mime,b64,size]=r.linked;if(size>r.max)throw 'size';r.code=200;r.cached=true;";
+    let b =
+        "const data=Uint8Array.fromBase64?Uint8Array.fromBase64(b64):Uint8Array.from(atob(b64),ch=>ch.charCodeAt(0));";
+    cat(a, cat(b, "return await decode(r,c,data,mime,true)}\n"))
+}
+
+fn fetcher() -> Text
+{
+    let a =
+        "async function run(r){if(!live(r))return;const c=new AbortController();r.controller=c;r.code=0;r.alarm=setTimeout(()=>fail(r,c,'timeout'),r.timeout);try{\n";
+    let b =
+        "const e=hit(r);if(e){r.code=e.code;r.cached=true;return await decode(r,c,e.data,e.mime,false)}\n";
+    let c =
+        "r.attempts++;const res=await fetch(r.url,{signal:c.signal,mode:'same-origin',redirect:'error',credentials:'same-origin',cache:'no-store'});if(!live(r)||r.controller!==c)return;\n";
+    let d =
+        "r.code=res.status;if(!res.ok)throw 'http';const mime=(res.headers.get('content-type')||'').split(';')[0].trim().toLowerCase();\n";
+    let e =
+        "const store=!/no-store|no-cache/i.test(res.headers.get('cache-control')||'')&&!res.headers.has('vary');await decode(r,c,await bytes(res,r),mime,store)\n";
+    let f = "}catch(e){fail(r,c,typeof e==='string'?e:'network')}}\n";
+    join(join(a, b, cat(offline(), c)), d, cat(e, f))
+}
+
+fn start() -> Text
+{
+    let a =
+        "function assetStart(id,path,kind,limit,time,retry,age,area,fresh=false){if(closed)return 0n;remove(slots.get(id));const n=serial++;\n";
+    let b =
+        "const r={id,n,path,kind,state:'pending',code:0,attempts:0,cached:false,max:Number(limit),timeout:Number(time),retries:Number(retry),ttl:Number(age),pixels:Number(area),fresh,epoch};slots.set(id,r);\n";
+    let c =
+        "if(!id||!['bytes','text','image'].includes(kind)||limit<1n||limit>67108864n||time<1n||time>120000n||retry<0n||retry>4n||age<0n||age>3600000n||area<1n||area>67108864n){finish(r,'error','policy');return n}\n";
+    let d =
+        "r.linked=typeof $linkedAssets==='undefined'?null:$linkedAssets.get(path);if(r.linked){r.key='local:'+kind+':'+path}else try{const u=new URL(path,document.baseURI);if(!path||u.username||u.password||!['https:','http:'].includes(u.protocol)||u.origin!==location.origin)throw 0;u.hash='';r.url=u.href;r.key=kind+':'+r.url}catch{finish(r,'error','origin');return n}\n";
+    let e = "if(fresh)drop(r.key);queueMicrotask(()=>run(r));return n}\n";
+    let f =
+        "function assetRetry(id,n){const r=get(id,n);if(!r||r.state==='pending')return 0n;return assetStart(id,r.path,r.kind,r.max,r.timeout,r.retries,r.ttl,r.pixels,true)}\n";
+    join(join(a, b, c), d, cat(e, f))
+}
+
+fn canvas() -> Text
+{
+    let a =
+        "function assetDraw(id,n,target,sx,sy,sw,sh,x,y,w,h){const image=get(id,n)?.image;if(!image||![sx,sy,sw,sh,x,y,w,h].every(Number.isFinite)||sw<=0||sh<=0||w<=0||h<=0)return false;\n";
+    let b =
+        "const el=typeof $element==='function'?$element(target):document.getElementById(target);const ctx=el?.localName==='canvas'?el.getContext('2d'):null;if(!ctx)return false;ctx.drawImage(image,sx,sy,sw,sh,x,y,w,h);return true}\n";
+    let c =
+        "function assetCancel(id,n){const r=get(id,n);if(!r||!live(r))return false;finish(r,'cancelled');return true}\n";
+    join(a, b, c)
+}
+
+fn pixels() -> Text
+{
+    let a =
+        "function assetPixels(id,n){const image=get(id,n)?.image;if(!image)return new Uint8Array(0);";
+    let b =
+        "const w=image.width,h=image.height,c=typeof OffscreenCanvas==='function'?new OffscreenCanvas(w,h):document.createElement('canvas');";
+    let d =
+        "c.width=w;c.height=h;try{const g=c.getContext('2d');g.drawImage(image,0,0);return new Uint8Array(g.getImageData(0,0,w,h).data.buffer)}finally{c.width=c.height=0}}\n";
+    join(a, b, d)
+}
+
+fn accessors() -> Text
+{
+    let a =
+        "return Object.freeze({assetStart,assetRetry,assetPixels,assetDraw,assetCancel,assetClear,assetRelease:(id,n)=>remove(get(id,n)),assetCurrent:id=>slots.get(id)?.n??0n,\n";
+    let b =
+        "assetStatus:(id,n)=>get(id,n)?.state??'stale',assetProblem:(id,n)=>get(id,n)?.error??'',assetCode:(id,n)=>BigInt(get(id,n)?.code??0),\n";
+    let c =
+        "assetAttempts:(id,n)=>BigInt(get(id,n)?.attempts??0),assetCached:(id,n)=>get(id,n)?.cached??false,assetText:(id,n)=>get(id,n)?.text??'',\n";
+    let d =
+        "assetBytes:(id,n)=>get(id,n)?.data?.slice()??new Uint8Array(0),assetSize:(id,n)=>BigInt(get(id,n)?.data?.length??0),\n";
+    let e =
+        "assetWidth:(id,n)=>BigInt(get(id,n)?.image?.width??0),assetHeight:(id,n)=>BigInt(get(id,n)?.image?.height??0)})})()";
+    join(join(a, b, c), d, e)
+}
+
+fn emitAssets() -> Text
+{
+    let io = join(stream(), decode(), fetcher());
+    join(join(state(), cachePolicy(), io), start(), join(canvas(), pixels(), accessors()))
+}

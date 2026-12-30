@@ -1,0 +1,4 @@
+def main(a: Int, b: Int) -> Int needs Console:
+    left = print(a)
+    right = print(b)
+    return a / b

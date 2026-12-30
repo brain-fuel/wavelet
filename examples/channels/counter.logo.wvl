@@ -1,0 +1,23 @@
+to Counter :inbox as Receiver -> Process
+  make "a (receive_request :inbox)
+  make "x (amount :a)
+  make "ra (reply_to :a)
+  make "check_a (ensure (greaterp :x 0))
+  make "first (send :ra :x)
+  make "b (receive_request :inbox)
+  make "y (amount :b)
+  make "rb (reply_to :b)
+  make "check_b (ensure (greaterp :y 0))
+  make "total (sum :x :y)
+  make "second (send :rb :total)
+  output (emit :total :total)
+end
+
+to main -> Process
+  make "inbox (mailbox 1)
+  make "worker (spawn (Counter :inbox))
+  make "alice (spawn (Ask :inbox 7))
+  make "bob (spawn (Ask :inbox 11))
+  make "law (expect :total 18)
+  output (count :response 2)
+end

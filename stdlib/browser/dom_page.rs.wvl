@@ -1,0 +1,174 @@
+module DOMPage
+
+import Browser (
+    Float64
+)
+import DOM (
+    Element
+)
+import DOMHost (
+    domReplaceQuery,
+    domModal,
+    domDialogResult,
+    domIcon,
+    domFocused,
+    domRefocus,
+    domInert,
+    domKeyed,
+    domKeys,
+    domKeep,
+    domCommit,
+    domTitle,
+    domSetTitle,
+    domQuery,
+    domHasQuery,
+    domLocation,
+    domReduced,
+    domViewportWidth,
+    domViewportHeight
+)
+
+export
+    Elements,
+    focused,
+    restoreFocus,
+    setInert,
+    showModal,
+    closeDialog,
+    dialogResult,
+    icon,
+    keyed,
+    reconcile,
+    title,
+    setTitle,
+    query,
+    hasQuery,
+    replaceQuery,
+    removeQuery,
+    location,
+    reducedMotion,
+    viewportWidth,
+    viewportHeight
+
+type Elements = Vec<Element>
+
+fn focused() -> Element
+{
+    Element(domFocused())
+}
+
+fn restoreFocus(e: Element) -> Bool
+{
+    domRefocus(Element_handle(e))
+}
+
+fn setInert(e: Element, inert: Bool) -> Bool
+{
+    domInert(Element_handle(e), inert)
+}
+
+fn showModal(e: Element) -> Bool
+{
+    domModal(Element_handle(e), true, "")
+}
+
+fn closeDialog(e: Element, result: Text) -> Bool
+{
+    domModal(Element_handle(e), false, result)
+}
+
+fn dialogResult(e: Element) -> Text
+{
+    domDialogResult(Element_handle(e))
+}
+
+// A square SVG view box and a single currentColor path. An empty label
+// marks the icon decorative. Path text never becomes HTML markup.
+fn icon(path: Text, size: Float64, label: Text) -> Element
+{
+    Element(domIcon(path, size, label))
+}
+
+// Fetch a retained child or create a detached one. Reconciliation validates
+// the entire list before changing the DOM. Keys belong to one parent.
+fn keyed(parent: Element, key: Text, tag: Text) -> Element
+{
+    Element(domKeyed(Element_handle(parent), key, tag))
+}
+
+fn retain(batch: Int, children: Elements, i: Int, end: Int) -> Bool
+{
+    if i >= end
+    {
+        true
+    }
+    else
+    {
+        if end - i > 64
+        {
+            retain(batch, children, i, i + (end - i) / 2)
+                && retain(batch, children, i + (end - i) / 2, end)
+        }
+        else
+        {
+            domKeep(batch, Element_handle(Elements_get(children, i)))
+                && retain(batch, children, i + 1, end)
+        }
+    }
+}
+
+fn reconcile(parent: Element, children: Elements) -> Bool
+{
+    let batch = domKeys(Element_handle(parent));
+    batch != 0 && domCommit(batch, retain(batch, children, 0, Elements_len(children)))
+}
+
+fn title() -> Text
+{
+    domTitle()
+}
+
+fn setTitle(text: Text) -> Bool
+{
+    domSetTitle(text)
+}
+
+fn query(key: Text) -> Text
+{
+    domQuery(key)
+}
+
+fn hasQuery(key: Text) -> Bool
+{
+    domHasQuery(key)
+}
+
+fn replaceQuery(key: Text, value: Text) -> Bool
+{
+    domReplaceQuery(key, value, false)
+}
+
+fn removeQuery(key: Text) -> Bool
+{
+    domReplaceQuery(key, "", true)
+}
+
+fn location() -> Text
+{
+    domLocation()
+}
+
+fn reducedMotion() -> Bool
+{
+    domReduced()
+}
+
+fn viewportWidth() -> Float64
+{
+    domViewportWidth()
+}
+
+fn viewportHeight() -> Float64
+{
+    domViewportHeight()
+}

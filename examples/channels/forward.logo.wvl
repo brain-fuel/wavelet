@@ -1,0 +1,8 @@
+to main -> Process
+  make "source channel
+  make "target mailbox 1
+  make "writer spawn Publish :source 42
+  make "relay spawn Relay :source :target
+  make "reader spawn Observe :target
+  output expect :observed 42
+end

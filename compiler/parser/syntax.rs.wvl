@@ -1,0 +1,78 @@
+module Syntax
+
+import Reader (
+    Cursor,
+    here,
+    row,
+    column
+)
+
+export
+    Node,
+    Children,
+    Parse,
+    leaf,
+    tree,
+    node,
+    rest,
+    attach,
+    one,
+    two,
+    empty
+
+struct Node
+{
+    tag: Text,
+    value: Text,
+    line: Int,
+    column: Int,
+    children: Children
+}
+
+type Children = Vec<Node>
+
+struct Parse
+{
+    after: Cursor,
+    value: Node
+}
+
+fn empty() -> Children
+{
+    Children_empty()
+}
+
+fn one(a: Node) -> Children
+{
+    Children_push(empty(), a)
+}
+
+fn two(a: Node, b: Node) -> Children
+{
+    Children_push(one(a), b)
+}
+
+fn node(p: Parse) -> Node
+{
+    Parse_value(p)
+}
+
+fn rest(p: Parse) -> Cursor
+{
+    Parse_after(p)
+}
+
+fn tree(c: Cursor, tag: Text, value: Text, children: Children) -> Node
+{
+    Node(tag, value, row(c), column(c), children)
+}
+
+fn leaf(c: Cursor, tag: Text) -> Node
+{
+    tree(c, tag, here(c), empty())
+}
+
+fn attach(n: Node, child: Node) -> Node
+{
+    with_Node_children(n, Children_push(Node_children(n), child))
+}

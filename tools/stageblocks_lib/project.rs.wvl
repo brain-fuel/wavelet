@@ -1,0 +1,319 @@
+module StageBlocks
+
+import BuildGraph (
+    Graph,
+    graph
+)
+import BuildFiles (
+    Inputs,
+    join
+)
+import BuildLinks (
+    here,
+    item
+)
+import ResolveImports (
+    Source,
+    Files,
+    declarations,
+    unit_name
+)
+import ResolveScope (
+    Table,
+    child,
+    shape
+)
+import Syntax (
+    Node
+)
+import Interfaces (
+    Interface,
+    Units,
+    Project,
+    interfaces
+)
+import TypeData (
+    World,
+    Globals,
+    Context,
+    Trace,
+    Ty,
+    Args,
+    Names,
+    NamesByOp,
+    FlagsByName,
+    result_type
+)
+import TypeFunction (
+    check_function
+)
+import IRData (
+    Environment,
+    Block
+)
+import IRLower (
+    lower
+)
+import IRValidate (
+    validate
+)
+import WasmProfile (
+    Procedure,
+    Procedures,
+    inspect,
+    targets
+)
+
+export
+    Output,
+    build
+
+struct Output
+{
+    procedures: Procedures,
+    error: Text
+}
+
+struct UnitContext
+{
+    source: Source,
+    world: World,
+    links: NamesByOp,
+    optimized: Bool
+}
+
+fn fail(message: Text) -> Output
+{
+    Output(Procedures_empty(), message)
+}
+
+fn build(p: Inputs, plain: Table, grants: Table, core: Interface, enabled: Interface, opt: Bool) -> Output
+{
+    let g = graph(p, plain, grants);
+    let files = Graph_files(g);
+    if Graph_error(g) != ""
+    {
+        fail(Graph_error(g))
+    }
+    else
+    {
+        if Graph_granted(g)
+        {
+            fail("grants outside scalar profile")
+        }
+        else
+        {
+            compile(files, interfaces(files, core, enabled), opt)
+        }
+    }
+}
+
+fn compile(files: Files, project: Project, opt: Bool) -> Output
+{
+    if Project_error(project) != ""
+    {
+        fail(Project_error(project))
+    }
+    else
+    {
+        finish(modules(files, Project_units(project), opt, 0, Output(Procedures_empty(), "")))
+    }
+}
+
+fn finish(out: Output) -> Output
+{
+    let ps = Output_procedures(out);
+    if Output_error(out) != ""
+    {
+        out
+    }
+    else
+    {
+        if Procedures_len(ps) == 0
+        {
+            fail("empty module group")
+        }
+        else
+        {
+            checked(out, inspect(ps, targets(ps, 0, 0, FlagsByName_empty()), 0))
+        }
+    }
+}
+
+fn checked(out: Output, error: Text) -> Output
+{
+    if error == ""
+    {
+        out
+    }
+    else
+    {
+        fail(error)
+    }
+}
+
+fn modules(files: Files, units: Units, opt: Bool, i: Int, out: Output) -> Output
+{
+    if i == Files_len(files) || Output_error(out) != ""
+    {
+        out
+    }
+    else
+    {
+        modules(files, units, opt, i + 1, unit(Files_get(files, i), Units_get(units, i), opt, out))
+    }
+}
+
+fn unit(src: Source, u: Interface, opt: Bool, out: Output) -> Output
+{
+    let c = UnitContext(src, Interface_world(u), links(src, 0, NamesByOp_empty()), opt);
+    functions(c, 0, out)
+}
+
+fn label(owner: Text, k: Text) -> Text
+{
+    join(owner, ".", k)
+}
+
+fn links(src: Source, i: Int, table: NamesByOp) -> NamesByOp
+{
+    if i == declarations(src)
+    {
+        table
+    }
+    else
+    {
+        links(src, i + 1, link(unit_name(src), item(src, i), table))
+    }
+}
+
+fn link(owner: Text, n: Node, table: NamesByOp) -> NamesByOp
+{
+    let k = Node_value(n);
+    if Node_tag(n) == "fn"
+    {
+        NamesByOp_put(table, k, label(owner, k))
+    }
+    else
+    {
+        if Node_tag(n) == "import"
+        {
+            imports(n, 0, table)
+        }
+        else
+        {
+            table
+        }
+    }
+}
+
+fn imports(n: Node, i: Int, table: NamesByOp) -> NamesByOp
+{
+    if i == shape(n)
+    {
+        table
+    }
+    else
+    {
+        imports(n, i + 1, imported(table, Node_value(n), Node_value(child(n, i))))
+    }
+}
+
+fn imported(table: NamesByOp, owner: Text, k: Text) -> NamesByOp
+{
+    NamesByOp_put(table, k, label(owner, k))
+}
+
+fn visible(src: Source, k: Text, i: Int) -> Bool
+{
+    i < declarations(src) && (exported(item(src, i), k, 0) || visible(src, k, i + 1))
+}
+
+fn exported(n: Node, k: Text, i: Int) -> Bool
+{
+    Node_tag(n) == "export" && i < shape(n)
+        && (Node_value(child(n, i)) == k || exported(n, k, i + 1))
+}
+
+fn functions(c: UnitContext, i: Int, out: Output) -> Output
+{
+    let src = UnitContext_source(c);
+    if i == declarations(src) || Output_error(out) != ""
+    {
+        out
+    }
+    else
+    {
+        functions(c, i + 1, declaration(c, item(src, i), out))
+    }
+}
+
+fn declaration(c: UnitContext, n: Node, out: Output) -> Output
+{
+    let w = UnitContext_world(c);
+    if Node_tag(n) == "fn"
+    {
+        typed(c, n, out, check_function(w, n))
+    }
+    else
+    {
+        out
+    }
+}
+
+fn typed(c: UnitContext, n: Node, out: Output, ctx: Context) -> Output
+{
+    let w = UnitContext_world(c);
+    let env = Environment(w, Trace_types(Context_trace(ctx)), UnitContext_optimized(c));
+    if Context_error(ctx) != ""
+    {
+        fail(
+            here(
+                Source_path(UnitContext_source(c)),
+                Context_line(ctx),
+                Context_column(ctx),
+                Context_error(ctx)
+            )
+        )
+    }
+    else
+    {
+        append(c, out, lower(env, n), Globals_get(World_globals(w), Node_value(n)))
+    }
+}
+
+fn params(types: Args, i: Int, names: Names) -> Names
+{
+    if i == Args_len(types)
+    {
+        names
+    }
+    else
+    {
+        params(types, i + 1, Names_push(names, Ty_name(Args_get(types, i))))
+    }
+}
+
+fn append(c: UnitContext, out: Output, b: Block, t: Ty) -> Output
+{
+    let src = UnitContext_source(c);
+    let k = Block_name(b);
+    let name = label(unit_name(src), k);
+    let args = params(Ty_args(t), 0, Names_empty());
+    let p = Procedure(
+        b,
+        name,
+        args,
+        Ty_name(result_type(t)),
+        visible(src, k, 0),
+        UnitContext_links(c)
+    );
+    if validate(b)
+    {
+        Output(Procedures_push(Output_procedures(out), p), "")
+    }
+    else
+    {
+        fail(join(name, ": ", "invalid H19 block"))
+    }
+}

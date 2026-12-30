@@ -1,0 +1,737 @@
+// Scalar handles are local to a single invocation. Layouts live in the storage ABI.
+// Scalar checks precede every narrowing to the platform character type.
+fn scalar(n: Int) -> Bool
+{
+    n >= 0 && n < 1114112 && (n < 55296 || n > 57343)
+}
+
+fn within(n: Int, limit: Int) -> Bool
+{
+    is_int(n) && !less(n, integer(0)) && less(n, integer(limit))
+}
+
+fn new_char(n: Int) -> Int
+{
+    if within(n, 1114112) && scalar(number(n))
+    {
+        write(allocate("Char"), "scalar", n)
+    }
+    else
+    {
+        fail("storage: invalid scalar")
+    }
+}
+
+fn char_from_str(s: Int) -> Int
+{
+    if kind(s, "str") && size(s) == 1
+    {
+        new_char(integer(codepoint(s, 0)))
+    }
+    else
+    {
+        fail("storage: expected one scalar")
+    }
+}
+
+fn char_to_str(c: Int) -> Int
+{
+    let n = number(field(c, "scalar"));
+    if scalar(n)
+    {
+        character(n)
+    }
+    else
+    {
+        fail("storage: invalid scalar")
+    }
+}
+
+fn bytes_only(b: Int) -> Int
+{
+    if kind(b, "bytes")
+    {
+        b
+    }
+    else
+    {
+        fail("storage: expected immutable Bytes")
+    }
+}
+
+fn packed(raw: Int, length: Int) -> Int
+{
+    write(write(allocate("Text"), "_packed", raw), "length", integer(length))
+}
+
+fn new_text(raw: Int) -> Int
+{
+    let s = decode(bytes_only(raw));
+    packed(raw, size(s))
+}
+
+fn validate(s: Int, i: Int) -> Int
+{
+    if i == size(s)
+    {
+        packed(encode(s), i)
+    }
+    else
+    {
+        if scalar(codepoint(s, i))
+        {
+            validate(s, i + 1)
+        }
+        else
+        {
+            fail(join_text("storage: invalid scalar at index ", render(integer(i))))
+        }
+    }
+}
+
+fn text_from_str(s: Int) -> Int
+{
+    if kind(s, "str")
+    {
+        validate(s, 0)
+    }
+    else
+    {
+        fail("storage: expected a host string")
+    }
+}
+
+fn text_to_utf8(t: Int) -> Int
+{
+    bytes_only(field(t, "_packed"))
+}
+
+fn text_to_str(t: Int) -> Int
+{
+    let s = decode(text_to_utf8(t));
+    if size(s) == number(field(t, "length"))
+    {
+        s
+    }
+    else
+    {
+        fail("storage: invalid UTF-8 at byte 0")
+    }
+}
+
+fn text_bytes(t: Int) -> Int
+{
+    integer(size(text_to_utf8(t)))
+}
+
+fn checked_index(i: Int, n: Int) -> Int
+{
+    if within(i, n)
+    {
+        number(i)
+    }
+    else
+    {
+        fail("storage: index out of bounds")
+    }
+}
+
+fn range_ok(start: Int, count: Int, n: Int) -> Bool
+{
+    within(start, n + 1) && within(count, n - number(start) + 1)
+}
+
+fn boundary(raw: Int, i: Int) -> Bool
+{
+    i == size(raw) || number(index(raw, i)) / 64 != 2
+}
+
+fn text_at(t: Int, i: Int) -> Int
+{
+    let offset = checked_index(i, number(field(t, "length")));
+    new_char(integer(codepoint(text_to_str(t), offset)))
+}
+
+fn text_slice(t: Int, start: Int, count: Int) -> Int
+{
+    if range_ok(start, count, number(field(t, "length")))
+    {
+        text_from_str(cut(text_to_str(t), number(start), number(start) + number(count)))
+    }
+    else
+    {
+        fail("storage: slice out of bounds")
+    }
+}
+
+fn text_byte_slice(t: Int, start: Int, count: Int) -> Int
+{
+    let raw = text_to_utf8(t);
+    if range_ok(start, count, size(raw))
+    {
+        if boundary(raw, number(start)) && boundary(raw, number(start) + number(count))
+        {
+            new_text(cut(raw, number(start), number(start) + number(count)))
+        }
+        else
+        {
+            fail("storage: slice splits a UTF-8 scalar")
+        }
+    }
+    else
+    {
+        fail("storage: slice out of bounds")
+    }
+}
+
+// An outstanding surrogate is represented by the high unit, or zero.
+fn decode_unit(xs: Int, i: Int, high: Int, acc: Int, n: Int) -> Int
+{
+    if high != 0
+    {
+        if n >= 56320 && n < 57344
+        {
+            units_loop(
+                xs,
+                i + 1,
+                0,
+                push(acc, character(65536 + (high - 55296) * 1024 + n - 56320))
+            )
+        }
+        else
+        {
+            fail("storage: unpaired UTF-16 high surrogate")
+        }
+    }
+    else
+    {
+        if scalar(n)
+        {
+            units_loop(xs, i + 1, 0, push(acc, character(n)))
+        }
+        else
+        {
+            if n < 56320
+            {
+                units_loop(xs, i + 1, n, acc)
+            }
+            else
+            {
+                fail("storage: unpaired UTF-16 low surrogate")
+            }
+        }
+    }
+}
+
+fn units_loop(xs: Int, i: Int, high: Int, acc: Int) -> Int
+{
+    if i == size(xs)
+    {
+        if high == 0
+        {
+            text_from_str(joined(acc))
+        }
+        else
+        {
+            fail("storage: unpaired UTF-16 high surrogate")
+        }
+    }
+    else
+    {
+        if within(index(xs, i), 65536)
+        {
+            decode_unit(xs, i, high, acc, number(index(xs, i)))
+        }
+        else
+        {
+            fail("storage: invalid UTF-16 code unit")
+        }
+    }
+}
+
+fn from_units(xs: Int) -> Int
+{
+    if kind(xs, "list") || kind(xs, "tuple")
+    {
+        units_loop(xs, 0, 0, buffer())
+    }
+    else
+    {
+        fail("storage: expected UTF-16 code units")
+    }
+}
+
+fn encode_unit(acc: Int, n: Int) -> Int
+{
+    if n < 65536
+    {
+        push(acc, integer(n))
+    }
+    else
+    {
+        push(push(acc, integer(55296 + (n - 65536) / 1024)), integer(56320 + n % 1024))
+    }
+}
+
+fn emit_units(s: Int, i: Int, acc: Int) -> Int
+{
+    if i < size(s)
+    {
+        emit_units(s, i + 1, encode_unit(acc, codepoint(s, i)))
+    }
+    else
+    {
+        freeze(acc)
+    }
+}
+
+fn to_units(t: Int) -> Int
+{
+    emit_units(text_to_str(t), 0, buffer())
+}
+
+fn pack_units(xs: Int, i: Int, big: Int, acc: Int) -> Int
+{
+    if i < size(xs)
+    {
+        pack_units(xs, i + 1, big, pack_unit(acc, number(index(xs, i)), big))
+    }
+    else
+    {
+        snapshot(acc)
+    }
+}
+
+fn pack_unit(acc: Int, n: Int, big: Int) -> Int
+{
+    let hi = integer(n / 256);
+    let lo = integer(n % 256);
+    if big == 1
+    {
+        push(push(acc, hi), lo)
+    }
+    else
+    {
+        push(push(acc, lo), hi)
+    }
+}
+
+fn to_utf16_bytes(t: Int, endian: Int) -> Int
+{
+    let big = order(endian);
+    if big < 0
+    {
+        fail("storage: expected explicit UTF-16 byte order")
+    }
+    else
+    {
+        pack_units(to_units(t), 0, big, mutable(empty()))
+    }
+}
+
+fn read_unit(raw: Int, i: Int, big: Int) -> Int
+{
+    integer(number(index(raw, i + big)) + 256 * number(index(raw, i + 1 - big)))
+}
+
+fn unpack_units(raw: Int, i: Int, big: Int, acc: Int) -> Int
+{
+    if i == size(raw)
+    {
+        from_units(acc)
+    }
+    else
+    {
+        unpack_units(raw, i + 2, big, push(acc, read_unit(raw, i, big)))
+    }
+}
+
+fn from_utf16_bytes(raw: Int, endian: Int) -> Int
+{
+    let big = order(endian);
+    if big < 0
+    {
+        fail("storage: expected explicit UTF-16 byte order")
+    }
+    else
+    {
+        if size(bytes_only(raw)) % 2 != 0
+        {
+            fail("storage: truncated UTF-16 unit")
+        }
+        else
+        {
+            unpack_units(raw, 0, big, buffer())
+        }
+    }
+}
+
+// Check byte budgets before modifying the backing array.
+// A consumed builder retains no data, including through an alias.
+fn builder(tag: Int, budget: Int) -> Int
+{
+    if within(budget, 4294967296)
+    {
+        write(write(allocate(tag), "_limit", budget), "_data", mutable(empty()))
+    }
+    else
+    {
+        fail("storage: invalid builder byte budget")
+    }
+}
+
+fn new_builder(budget: Int) -> Int
+{
+    builder("ByteBuilder", budget)
+}
+
+fn new_writer(budget: Int) -> Int
+{
+    builder("TextBuilder", budget)
+}
+
+fn contents(b: Int) -> Int
+{
+    let data = field(b, "_data");
+    if is_none(data)
+    {
+        fail("storage: consumed builder")
+    }
+    else
+    {
+        data
+    }
+}
+
+fn used(b: Int) -> Int
+{
+    integer(size(contents(b)))
+}
+
+fn take(b: Int) -> Int
+{
+    let data = snapshot(contents(b));
+    let discarded = write(b, "_data", none());
+    data
+}
+
+fn take_text(b: Int) -> Int
+{
+    new_text(take(b))
+}
+
+fn extend_bytes(b: Int, raw: Int) -> Int
+{
+    let length = size(bytes_only(raw));
+    let data = contents(b);
+    if length <= number(field(b, "_limit")) - size(data)
+    {
+        extend(data, raw)
+    }
+    else
+    {
+        fail("storage: builder byte budget exhausted")
+    }
+}
+
+fn append_byte(b: Int, value: Int) -> Int
+{
+    if within(value, 256)
+    {
+        extend_bytes(b, snapshot(push(buffer(), value)))
+    }
+    else
+    {
+        fail("storage: expected Byte")
+    }
+}
+
+fn append_char(b: Int, c: Int) -> Int
+{
+    if kind(c, "Char")
+    {
+        extend_bytes(b, encode(char_to_str(c)))
+    }
+    else
+    {
+        fail("storage: expected Char")
+    }
+}
+
+fn extend_text(b: Int, t: Int) -> Int
+{
+    if kind(t, "Text")
+    {
+        extend_bytes(b, text_to_utf8(t))
+    }
+    else
+    {
+        fail("storage: expected Text")
+    }
+}
+
+// An owner holds the storage, the scope bit and the loan table.
+fn own(data: Int) -> Int
+{
+    write(
+        write(write(allocate("ByteArray"), "_data", data), "_entered", boolean(false)),
+        "_views",
+        table()
+    )
+}
+
+fn new_owner(data: Int) -> Int
+{
+    own(mutable(bytes_only(data)))
+}
+
+fn live(owner: Int) -> Int
+{
+    let data = field(owner, "_data");
+    if is_none(data)
+    {
+        fail("storage: moved or dropped owner")
+    }
+    else
+    {
+        data
+    }
+}
+
+fn enter_owner(owner: Int) -> Int
+{
+    let data = live(owner);
+    if truth(field(owner, "_entered")) || size(field(owner, "_views")) != 0
+    {
+        fail("storage: owner already in use")
+    }
+    else
+    {
+        write(owner, "_entered", boolean(true))
+    }
+}
+
+fn exit_owner(owner: Int, typ: Int, exc: Int, tb: Int) -> Int
+{
+    let escaped = size(field(owner, "_views")) > 0;
+    let clear = write(write(owner, "_views", table()), "_data", none());
+    if escaped && is_none(exc)
+    {
+        fail("storage: slice escaped owner scope")
+    }
+    else
+    {
+        none()
+    }
+}
+
+fn blocked(entries: Int, i: Int) -> Bool
+{
+    if i >= size(entries)
+    {
+        false
+    }
+    else
+    {
+        if truth(index(index(entries, i), 2))
+        {
+            true
+        }
+        else
+        {
+            blocked(entries, i + 1)
+        }
+    }
+}
+
+fn access(owner: Int, write: Bool) -> Int
+{
+    let data = live(owner);
+    let entries = field(owner, "_views");
+    if size(entries) > 0 && (write || blocked(loans(entries), 0))
+    {
+        fail("storage: owner is borrowed")
+    }
+    else
+    {
+        data
+    }
+}
+
+fn owner_length(owner: Int) -> Int
+{
+    integer(size(access(owner, false)))
+}
+
+fn owner_read(owner: Int, i: Int) -> Int
+{
+    let data = access(owner, false);
+    index(data, checked_index(i, size(data)))
+}
+
+fn write_checked(data: Int, i: Int, value: Int) -> Int
+{
+    if within(value, 256)
+    {
+        overwrite(data, i, number(value))
+    }
+    else
+    {
+        fail("storage: expected Byte")
+    }
+}
+
+fn owner_write(owner: Int, i: Int, value: Int) -> Int
+{
+    let data = access(owner, true);
+    write_checked(data, checked_index(i, size(data)), value)
+}
+
+fn owner_snapshot(owner: Int) -> Int
+{
+    snapshot(access(owner, false))
+}
+
+fn move_owner(owner: Int) -> Int
+{
+    let target = own(access(owner, true));
+    let invalidate = write(owner, "_data", none());
+    target
+}
+
+fn drop_owner(owner: Int) -> Int
+{
+    let data = access(owner, true);
+    let invalidate = write(owner, "_data", none());
+    none()
+}
+
+// Public construction never creates a loan. Only scope entry registers it.
+fn unregistered(owner: Int) -> Int
+{
+    write(allocate("Slice"), "_owner", owner)
+}
+
+fn loan(owner: Int, start: Int, n: Int, write: Int) -> Int
+{
+    scoped(owner, start, n, write)
+}
+
+fn borrow_start(owner: Int, start: Int, n: Int, write: Int) -> Int
+{
+    if kind(write, "bool")
+    {
+        if range_ok(start, n, size(access(owner, truth(write))))
+        {
+            register(field(owner, "_views"), unregistered(owner), start, n, write)
+        }
+        else
+        {
+            fail("storage: slice out of bounds")
+        }
+    }
+    else
+    {
+        fail("storage: invalid borrow mode")
+    }
+}
+
+fn borrow_end(owner: Int, key: Int) -> Int
+{
+    erase(field(owner, "_views"), key)
+}
+
+fn bounds(key: Int, write: Bool) -> Int
+{
+    let owner = field(key, "_owner");
+    let entry = if kind(owner, "ByteArray")
+    {
+        find(field(owner, "_views"), key)
+    }
+    else
+    {
+        none()
+    };
+    if is_none(entry)
+    {
+        fail("storage: expired or invalid slice")
+    }
+    else
+    {
+        if write && !truth(index(entry, 2))
+        {
+            fail("storage: read-only slice")
+        }
+        else
+        {
+            entry
+        }
+    }
+}
+
+fn slice_length(key: Int) -> Int
+{
+    index(bounds(key, false), 1)
+}
+
+fn position(entry: Int, i: Int) -> Int
+{
+    number(index(entry, 0)) + checked_index(i, number(index(entry, 1)))
+}
+
+fn slice_read(key: Int, i: Int) -> Int
+{
+    let offset = position(bounds(key, false), i);
+    index(live(field(key, "_owner")), offset)
+}
+
+fn slice_write(key: Int, i: Int, value: Int) -> Int
+{
+    let offset = position(bounds(key, true), i);
+    write_checked(live(field(key, "_owner")), offset, value)
+}
+
+fn slice_snapshot(key: Int) -> Int
+{
+    let entry = bounds(key, false);
+    let start = number(index(entry, 0));
+    snapshot(cut(live(field(key, "_owner")), start, start + number(index(entry, 1))))
+}
+
+fn checked_view(key: Int) -> Int
+{
+    let text = new_text(slice_snapshot(key));
+    write(allocate("TextView"), "_view", key)
+}
+
+fn view(key: Int) -> Int
+{
+    if kind(key, "Slice") && !truth(index(bounds(key, false), 2))
+    {
+        checked_view(key)
+    }
+    else
+    {
+        fail("storage: text view requires a shared slice")
+    }
+}
+
+fn view_freeze(v: Int) -> Int
+{
+    new_text(slice_snapshot(field(v, "_view")))
+}
+
+fn view_at(v: Int, i: Int) -> Int
+{
+    text_at(view_freeze(v), i)
+}
+
+fn view_length(v: Int) -> Int
+{
+    field(view_freeze(v), "length")
+}
+
+fn view_bytes(v: Int) -> Int
+{
+    slice_length(field(v, "_view"))
+}

@@ -1,0 +1,43 @@
+// Build a left-associated tree for single-digit additions, reading a bounded source slice.
+fn number(tree: Arena, value: Int) -> ExprId needs { State }
+    requires
+    {
+        value >= 48 && value <= 57
+    }
+{
+    literal(tree, value - 48)
+}
+
+fn more(tree: Arena, source: Bytes, pos: Int, left: ExprId) -> ExprId needs { State }
+{
+    if pos == byte_len(source)
+    {
+        left
+    }
+    else
+    {
+        plus(tree, source, pos, left)
+    }
+}
+
+fn plus(tree: Arena, source: Bytes, pos: Int, left: ExprId) -> ExprId needs { State }
+    requires
+    {
+        byte_at(source, pos) == 43 && pos + 1 < byte_len(source)
+    }
+{
+    let right = number(tree, byte_at(source, pos + 1));
+    let parent = add_node(tree, left, right);
+    more(tree, source, pos + 2, parent)
+}
+
+fn main() -> Int needs { Input, State }
+{
+    let scratch = arena_new(1);
+    let zero = literal(scratch, 0);
+    let tree = arena_new(127);
+    let source = read_chunk(256);
+    let initial = number(tree, byte_at(source, 0));
+    let root = more(tree, source, 1, initial);
+    arena_len(tree)
+}

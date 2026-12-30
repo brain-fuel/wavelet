@@ -1,0 +1,218 @@
+module TypeOps
+
+import Syntax (
+    Node,
+    Children
+)
+import TypeData (
+    Ty,
+    Args,
+    Names,
+    Globals,
+    World,
+    Context,
+    Value,
+    named,
+    linear_ty,
+    transient,
+    wrap,
+    equal
+)
+import TypeState (
+    need,
+    unchanged,
+    problem,
+    bad,
+    invalid
+)
+
+export
+    literal_type,
+    primitive,
+    unary,
+    binary
+
+// A decimal token has at most 19 digits. Compare to the signed limit as
+// digits to avoid overflowing the very arithmetic we are checking.
+fn overflow(s: Text, i: Int) -> Bool
+{
+    if i == 19
+    {
+        false
+    }
+    else
+    {
+        let_digit(s, i, char_code(text_at(s, i)), char_code(text_at("9223372036854775807", i)))
+    }
+}
+
+fn let_digit(s: Text, i: Int, a: Int, b: Int) -> Bool
+{
+    a > b || (a == b && overflow(s, i + 1))
+}
+
+fn literal_type(c: Context, n: Node) -> Value
+{
+    let s = Node_value(n);
+    let b = char_code(text_at(s, 0));
+    if s == "True" || s == "False" || s == "true" || s == "false"
+    {
+        Value(c, named("Bool"))
+    }
+    else
+    {
+        if b == 34
+        {
+            Value(
+                c,
+                named(
+                    if World_provider(Context_world(c))
+                    {
+                        "Int"
+                    }
+                    else
+                    {
+                        "Text"
+                    }
+                )
+            )
+        }
+        else
+        {
+            if b == 39
+            {
+                Value(c, named("Char"))
+            }
+            else
+            {
+                if b == 98
+                {
+                    Value(c, named("Bytes"))
+                }
+                else
+                {
+                    if text_len(s) == 19 && overflow(s, 0)
+                    {
+                        problem(c, n, "integer overflow")
+                    }
+                    else
+                    {
+                        Value(c, named("Int"))
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn primitive(n: Node, arg: Value) -> Value
+{
+    let op = Node_value(n);
+    let t = Value_ty(arg);
+    let c = Value_state(arg);
+    let kind = if op == "consume"
+    {
+        "linear"
+    }
+    else
+    {
+        "borrow"
+    };
+    if op == "linear" || op == "borrow"
+    {
+        if linear_ty(t) || transient(t)
+        {
+            problem(c, n, "invalid capability")
+        }
+        else
+        {
+            Value(c, wrap(op, t))
+        }
+    }
+    else
+    {
+        if Ty_kind(t) == kind
+        {
+            Value(c, Args_get(Ty_args(t), 0))
+        }
+        else
+        {
+            problem(c, n, text_concat("invalid ", op))
+        }
+    }
+}
+
+fn unary(n: Node, a: Value) -> Value
+{
+    let t = named(
+        if Node_tag(n) == "neg"
+        {
+            "Int"
+        }
+        else
+        {
+            "Bool"
+        }
+    );
+    Value(need(a, n, t), t)
+}
+
+fn comparable(t: Text) -> Bool
+{
+    t == "Int" || t == "Bool" || t == "UInt" || t == "Text" || t == "Char"
+}
+
+fn binary(n: Node, a: Value, b: Value) -> Value
+{
+    let op = Node_tag(n);
+    let t = Value_ty(a);
+    let c = need(Value(Value_state(b), t), n, Value_ty(b));
+    let boolean = named("Bool");
+    if bad(c)
+    {
+        invalid(c)
+    }
+    else
+    {
+        if op == "and" || op == "or"
+        {
+            Value(
+                unchanged(
+                    need(b, n, boolean),
+                    n,
+                    Context_remaining(Value_state(a)),
+                    "short circuit consumes linear value"
+                ),
+                boolean
+            )
+        }
+        else
+        {
+            if op == "==" || op == "!="
+            {
+                if comparable(Ty_name(t))
+                {
+                    Value(c, boolean)
+                }
+                else
+                {
+                    problem(c, n, "unsupported equality")
+                }
+            }
+            else
+            {
+                Value(
+                    need(b, n, named("Int")),
+                    if op == "<" || op == "<=" || op == ">" || op == ">="
+                    {
+                        boolean
+                    }
+                    else
+                    {
+                        named("Int")
+                    }
+                )
+            }
+        }
+    }
+}

@@ -1,0 +1,16 @@
+module seed.option
+
+export
+    Option,
+    default_int
+
+enum Option
+{
+    Missing,
+    Some(value: Int)
+}
+
+fn default_int(x: Option, fallback: Int) -> Int
+{
+    cases(x, Missing(), fallback, Some(n), n)
+}

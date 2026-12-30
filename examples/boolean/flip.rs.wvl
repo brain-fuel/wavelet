@@ -1,0 +1,9 @@
+fn flip(value: Bool) -> Bool
+{
+    !value
+}
+
+fn main(value: Bool) -> Bool
+{
+    flip(flip(value))
+}

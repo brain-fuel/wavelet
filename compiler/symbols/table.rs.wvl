@@ -1,0 +1,74 @@
+module Symbols
+
+export
+    Symbol,
+    Names,
+    ByName,
+    Table,
+    empty_table,
+    intern,
+    spelling,
+    resolve,
+    spelling_order
+
+struct Symbol
+{
+    index: Int
+}
+
+type Names = Vec<Text>
+type ByName = Map<Text,
+    Symbol>
+type Cursor = Iter<ByName>
+
+struct Table
+{
+    names: Names,
+    ids: ByName
+}
+
+fn empty_table() -> Table
+{
+    Table(Names_empty(), ByName_empty())
+}
+
+fn intern(t: Table, name: Text) -> Table
+{
+    let ns = Table_names(t);
+    let ids = Table_ids(t);
+    if ByName_has(ids, name)
+    {
+        t
+    }
+    else
+    {
+        Table(Names_push(ns, name), ByName_put(ids, name, Symbol(Names_len(ns))))
+    }
+}
+
+fn resolve(t: Table, name: Text) -> Symbol
+{
+    ByName_get(Table_ids(t), name)
+}
+
+fn spelling(t: Table, id: Symbol) -> Text
+{
+    Names_get(Table_names(t), Symbol_index(id))
+}
+
+fn fold_names(c: Cursor, acc: Text) -> Text
+{
+    if Cursor_done(c)
+    {
+        acc
+    }
+    else
+    {
+        fold_names(Cursor_next(c), text_concat(acc, Cursor_key(c)))
+    }
+}
+
+fn spelling_order(t: Table) -> Text
+{
+    fold_names(Cursor_begin(Table_ids(t)), "")
+}

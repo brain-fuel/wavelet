@@ -1,0 +1,407 @@
+module WebGL2
+
+import Browser (
+    Float64,
+    F64Buffer,
+    U8Buffer,
+    f64Len,
+    u8Len
+)
+import GLHost (
+    openGL,
+    closeGL,
+    isLost,
+    pixelWidth,
+    pixelHeight,
+    setViewport,
+    erase,
+    depthTest,
+    compileGL,
+    linkGL,
+    selectGL,
+    setInteger,
+    set1,
+    set2,
+    set3,
+    set4,
+    setMatrix,
+    newBuffer,
+    dataGL,
+    indicesGL,
+    attributeGL,
+    newTexture,
+    bindGL,
+    imageGL,
+    pixelsGL,
+    issue,
+    indexed,
+    readGL,
+    releaseGL
+)
+
+export
+    Context,
+    Size,
+    Color,
+    Stage,
+    Primitive,
+    Shader,
+    Program,
+    VertexBuffer,
+    IndexBuffer,
+    Texture,
+    context,
+    ready,
+    lost,
+    renderSize,
+    viewport,
+    clear,
+    depth,
+    compileShader,
+    link,
+    pipeline,
+    activate,
+    integer,
+    float1,
+    float2,
+    float3,
+    float4,
+    matrix4,
+    vertices,
+    upload,
+    indices,
+    attribute,
+    texture,
+    bindTexture,
+    uploadImage,
+    uploadRGBA,
+    draw,
+    drawIndexed,
+    readRGBA,
+    releaseShader,
+    releaseProgram,
+    releaseVertices,
+    releaseIndices,
+    releaseTexture,
+    dispose
+
+// GPU names are scoped to one context. Only the host module crosses
+// the foreign boundary. Releasing a context also frees its live children.
+struct Context
+{
+    id: Int
+}
+
+struct Size
+{
+    width: Int,
+    height: Int
+}
+
+struct Color
+{
+    red: Float64,
+    green: Float64,
+    blue: Float64,
+    alpha: Float64
+}
+
+enum Stage
+{
+    Vertex,
+    Fragment
+}
+
+enum Primitive
+{
+    Points,
+    Lines,
+    LineLoop,
+    LineStrip,
+    Triangles,
+    TriangleStrip,
+    TriangleFan
+}
+
+struct Shader
+{
+    owner: Int,
+    key: Int
+}
+
+struct Program
+{
+    owner: Int,
+    key: Int
+}
+
+struct VertexBuffer
+{
+    owner: Int,
+    key: Int
+}
+
+struct IndexBuffer
+{
+    owner: Int,
+    key: Int
+}
+
+struct Texture
+{
+    owner: Int,
+    key: Int,
+    slot: Int
+}
+
+fn context(id: Text, alpha: Bool, antialias: Bool) -> Context
+{
+    Context(openGL(id, alpha, antialias))
+}
+
+fn dispose(c: Context) -> Bool
+{
+    closeGL(Context_id(c))
+}
+
+fn ready(c: Context) -> Bool
+{
+    Context_id(c) > 0 && !lost(c)
+}
+
+fn lost(c: Context) -> Bool
+{
+    isLost(Context_id(c))
+}
+
+fn renderSize(c: Context) -> Size
+{
+    Size(pixelWidth(Context_id(c)), pixelHeight(Context_id(c)))
+}
+
+fn viewport(c: Context, x: Int, y: Int, w: Int, h: Int) -> Bool
+    requires
+    {
+        w >= 0 && h >= 0
+    }
+{
+    setViewport(Context_id(c), x, y, w, h)
+}
+
+fn clear(c: Context, color: Color, withDepth: Bool) -> Bool
+{
+    erase(
+        Context_id(c),
+        Color_red(color),
+        Color_green(color),
+        Color_blue(color),
+        Color_alpha(color),
+        withDepth
+    )
+}
+
+fn depth(c: Context, enabled: Bool) -> Bool
+{
+    depthTest(Context_id(c), enabled)
+}
+
+fn compileShader(c: Context, s: Stage, source: Text) -> Shader
+{
+    let owner = Context_id(c);
+    let stage = cases(s, Vertex(), 35633, Fragment(), 35632);
+    Shader(owner, compileGL(owner, stage, source))
+}
+
+fn link(a: Shader, b: Shader) -> Program
+    requires
+    {
+        Shader_owner(a) == Shader_owner(b)
+    }
+{
+    let owner = Shader_owner(a);
+    Program(owner, linkGL(owner, Shader_key(a), Shader_key(b)))
+}
+
+fn pipeline(c: Context, vertex: Text, fragment: Text) -> Program
+{
+    let a = compileShader(c, Vertex(), vertex);
+    let b = compileShader(c, Fragment(), fragment);
+    let p = link(a, b);
+    let doneA = releaseShader(a);
+    let doneB = releaseShader(b);
+    p
+}
+
+fn activate(p: Program) -> Bool
+{
+    selectGL(Program_owner(p), Program_key(p))
+}
+
+fn integer(p: Program, name: Text, n: Int) -> Bool
+{
+    setInteger(Program_owner(p), Program_key(p), name, n)
+}
+
+fn float1(p: Program, name: Text, x: Float64) -> Bool
+{
+    set1(Program_owner(p), Program_key(p), name, x)
+}
+
+fn float2(p: Program, name: Text, x: Float64, y: Float64) -> Bool
+{
+    set2(Program_owner(p), Program_key(p), name, x, y)
+}
+
+fn float3(p: Program, name: Text, x: Float64, y: Float64, z: Float64) -> Bool
+{
+    set3(Program_owner(p), Program_key(p), name, x, y, z)
+}
+
+fn float4(p: Program, name: Text, x: Float64, y: Float64, z: Float64, w: Float64) -> Bool
+{
+    set4(Program_owner(p), Program_key(p), name, x, y, z, w)
+}
+
+fn matrix4(p: Program, name: Text, values: F64Buffer) -> Bool
+    requires
+    {
+        f64Len(values) == 16
+    }
+{
+    setMatrix(Program_owner(p), Program_key(p), name, values)
+}
+
+// Vertex buffers convert to Float32 on upload. Stride and offset are
+// counted in float components. A divisor of zero advances per vertex.
+fn upload(b: VertexBuffer, data: F64Buffer, dynamic: Bool) -> Bool
+{
+    dataGL(VertexBuffer_owner(b), VertexBuffer_key(b), data, dynamic)
+}
+
+fn vertices(c: Context, data: F64Buffer, dynamic: Bool) -> VertexBuffer
+{
+    let b = VertexBuffer(Context_id(c), newBuffer(Context_id(c)));
+    let ready = upload(b, data, dynamic);
+    b
+}
+
+fn indices(c: Context, data: U8Buffer, dynamic: Bool) -> IndexBuffer
+{
+    let owner = Context_id(c);
+    let key = newBuffer(owner);
+    let ready = indicesGL(owner, key, data, dynamic);
+    IndexBuffer(owner, key)
+}
+
+fn attribute(b: VertexBuffer, location: Int, size: Int, stride: Int, offset: Int, divisor: Int) -> Bool
+    requires
+    {
+        location >= 0 && size >= 1 && size <= 4 && stride >= 0 && offset >= 0 && divisor >= 0
+    }
+{
+    attributeGL(
+        VertexBuffer_owner(b),
+        VertexBuffer_key(b),
+        location,
+        size,
+        stride * 4,
+        offset * 4,
+        divisor
+    )
+}
+
+fn texture(c: Context, slot: Int, repeatX: Bool) -> Texture
+    requires
+    {
+        slot >= 0
+    }
+{
+    let owner = Context_id(c);
+    Texture(owner, newTexture(owner, slot, repeatX), slot)
+}
+
+fn bindTexture(t: Texture) -> Bool
+{
+    bindGL(Texture_owner(t), Texture_key(t), Texture_slot(t))
+}
+
+fn uploadImage(t: Texture, id: Text, mipmap: Bool) -> Bool
+{
+    Texture_owner(t) > 0 && Texture_key(t) > 0
+        && imageGL(Texture_owner(t), Texture_key(t), Texture_slot(t), id, mipmap)
+}
+
+fn uploadRGBA(t: Texture, w: Int, h: Int, data: U8Buffer, mipmap: Bool) -> Bool
+    requires
+    {
+        w > 0 && h > 0 && u8Len(data) == 4 * w * h
+    }
+{
+    pixelsGL(Texture_owner(t), Texture_key(t), Texture_slot(t), w, h, data, mipmap)
+}
+
+fn mode(kind: Primitive) -> Int
+{
+    cases(
+        kind,
+        Points(), 0,
+        Lines(), 1,
+        LineLoop(), 2,
+        LineStrip(), 3,
+        Triangles(), 4,
+        TriangleStrip(), 5,
+        TriangleFan(), 6
+    )
+}
+
+fn draw(c: Context, kind: Primitive, first: Int, count: Int, instances: Int) -> Bool
+    requires
+    {
+        first >= 0 && count >= 0 && instances >= 0
+    }
+{
+    issue(Context_id(c), mode(kind), first, count, instances)
+}
+
+fn drawIndexed(b: IndexBuffer, kind: Primitive, offset: Int, count: Int, instances: Int) -> Bool
+    requires
+    {
+        offset >= 0 && count >= 0 && instances >= 0
+    }
+{
+    indexed(IndexBuffer_owner(b), IndexBuffer_key(b), mode(kind), offset, count, instances)
+}
+
+fn readRGBA(c: Context, x: Int, y: Int, w: Int, h: Int) -> U8Buffer
+    requires
+    {
+        w > 0 && h > 0
+    }
+{
+    readGL(Context_id(c), x, y, w, h)
+}
+
+fn releaseShader(s: Shader) -> Bool
+{
+    releaseGL(Shader_owner(s), Shader_key(s), "Shader")
+}
+
+fn releaseProgram(p: Program) -> Bool
+{
+    releaseGL(Program_owner(p), Program_key(p), "Program")
+}
+
+fn releaseVertices(b: VertexBuffer) -> Bool
+{
+    releaseGL(VertexBuffer_owner(b), VertexBuffer_key(b), "Buffer")
+}
+
+fn releaseIndices(b: IndexBuffer) -> Bool
+{
+    releaseGL(IndexBuffer_owner(b), IndexBuffer_key(b), "Buffer")
+}
+
+fn releaseTexture(t: Texture) -> Bool
+{
+    releaseGL(Texture_owner(t), Texture_key(t), "Texture")
+}

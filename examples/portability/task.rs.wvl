@@ -1,0 +1,113 @@
+// Each child sleeps twice. A positive quantum handles Sleep(0).
+fn duration(n: Int) -> Int
+{
+    if n == 0
+    {
+        1
+    }
+    else
+    {
+        n
+    }
+}
+
+fn timeout(deadline: Int) -> Int needs { Console }
+{
+    let first = print(deadline * 100 + 41);
+    let second = print(deadline * 100 + 42);
+    0
+}
+
+fn finish(time: Int, id: Int) -> Int needs { Console }
+{
+    let done = print(time * 100 + 30 + id);
+    let cancel = print(time * 100 + 40 + (3 - id));
+    id
+}
+
+fn resume(id: Int, time: Int, a: Int, b: Int, left: Int, right: Int, deadline: Int) -> Int needs { Console }
+{
+    let event = print(time * 100 + 20 + id);
+    if id == 1
+    {
+        if left < 0
+        {
+            finish(a, id)
+        }
+        else
+        {
+            tick(a + duration(left), b, -1, right, 2, deadline)
+        }
+    }
+    else
+    {
+        if right < 0
+        {
+            finish(b, id)
+        }
+        else
+        {
+            tick(a, b + duration(right), left, -1, 1, deadline)
+        }
+    }
+}
+
+fn tick(a: Int, b: Int, left: Int, right: Int, older: Int, deadline: Int) -> Int needs { Console }
+{
+    let id = if a < b
+    {
+        1
+    }
+    else
+    {
+        if b < a
+        {
+            2
+        }
+        else
+        {
+            older
+        }
+    };
+    let time = if id == 1
+    {
+        a
+    }
+    else
+    {
+        b
+    };
+    if time >= deadline
+    {
+        timeout(deadline)
+    }
+    else
+    {
+        resume(id, time, a, b, left, right, deadline)
+    }
+}
+
+fn start(a: Int, b: Int, left: Int, right: Int, deadline: Int) -> Int needs { Console }
+{
+    let first = print(21);
+    let second = print(22);
+    tick(duration(a), duration(b), left, right, 1, deadline)
+}
+
+fn main(a: Int, b: Int, left: Int, right: Int, deadline: Int) -> Int needs { Console }
+    requires
+    {
+        a >= 0 && b >= 0 && left >= 0 && right >= 0 && deadline >= 0
+    }
+{
+    let first = print(11);
+    let second = print(12);
+    if deadline == 0
+    {
+        timeout(deadline)
+    }
+    else
+    {
+        start(a, b, left, right, deadline)
+    }
+}

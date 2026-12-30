@@ -1,0 +1,4 @@
+fn main() -> Unit needs { Clock, Console }
+{
+    print(now() + 2)
+}

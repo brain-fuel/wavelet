@@ -1,0 +1,496 @@
+// Collection representation. All Int arguments to exports are frame-local slots.
+fn data(x: Int) -> Int
+{
+    field(x, "_data")
+}
+
+fn length(x: Int) -> Int
+{
+    integer(size(data(x)))
+}
+
+fn arr_iter(x: Int) -> Int
+{
+    iterate(data(x))
+}
+
+fn snapshot(x: Int) -> Int
+{
+    iterate(freeze(data(x)))
+}
+
+fn arr(items: Int) -> Int
+{
+    write(allocate("Arr"), "_data", freeze(items))
+}
+
+fn position(xs: Int, i: Int) -> Int
+{
+    if is_int(i) && less(integer(-1), i) && less(i, integer(size(xs)))
+    {
+        i
+    }
+    else
+    {
+        fail("collections: index out of bounds")
+    }
+}
+
+fn at(x: Int, i: Int) -> Int
+{
+    lookup(data(x), position(data(x), i))
+}
+
+fn vector(n: Int, items: Int) -> Int
+{
+    let xs = if equal(type_name(items), "Arr")
+    {
+        items
+    }
+    else
+    {
+        arr(items)
+    };
+    if is_int(n) && equal(n, length(xs))
+    {
+        write(write(allocate("Vec"), "n", n), "array", xs)
+    }
+    else
+    {
+        fail("collections: Vec length mismatch")
+    }
+}
+
+fn vec_length(x: Int) -> Int
+{
+    field(x, "n")
+}
+
+fn vec_iter(x: Int) -> Int
+{
+    arr_iter(field(x, "array"))
+}
+
+fn vec_at(x: Int, i: Int) -> Int
+{
+    at(field(x, "array"), i)
+}
+
+fn vec_first(x: Int) -> Int
+{
+    if number(vec_length(x)) == 0
+    {
+        fail("collections: Vec.first requires a nonempty vector")
+    }
+    else
+    {
+        vec_at(x, integer(0))
+    }
+}
+
+fn vec_empty() -> Int
+{
+    vector(integer(0), buffer())
+}
+
+fn vec_prepend(x: Int, item: Int) -> Int
+{
+    let xs = push(buffer(), item);
+    vector(integer(number(vec_length(x)) + 1), copy(vec_iter(x), xs))
+}
+
+fn vec_map(x: Int, f: Int) -> Int
+{
+    vector(vec_length(x), mapped(vec_iter(x), f))
+}
+
+fn copy(it: Int, xs: Int) -> Int
+{
+    let next_item = advance(it);
+    if size(next_item) == 0
+    {
+        xs
+    }
+    else
+    {
+        copy(it, push(xs, index(next_item, 0)))
+    }
+}
+
+fn grow(items: Int) -> Int
+{
+    let out = write(allocate("GrowVec"), "_frozen", boolean(false));
+    write(out, "_data", copy(iterate(items), buffer()))
+}
+
+fn writable(x: Int) -> Int
+{
+    if truth(field(x, "_frozen"))
+    {
+        fail("collections: builder already frozen")
+    }
+    else
+    {
+        data(x)
+    }
+}
+
+fn append(x: Int, item: Int) -> Int
+{
+    let changed = push(writable(x), item);
+    none()
+}
+
+fn replace(x: Int, i: Int, item: Int) -> Int
+{
+    let xs = writable(x);
+    update(xs, position(xs, i), item)
+}
+
+fn drop_last(x: Int) -> Int
+{
+    let xs = writable(x);
+    if size(xs) == 0
+    {
+        fail("collections: empty builder")
+    }
+    else
+    {
+        pop(xs)
+    }
+}
+
+fn seal(x: Int) -> Int
+{
+    let xs = writable(x);
+    let out = vector(integer(size(xs)), xs);
+    let lock = write(x, "_frozen", boolean(true));
+    out
+}
+
+fn chain_length(x: Int) -> Int
+{
+    field(x, "_length")
+}
+
+fn cons(x: Int, item: Int) -> Int
+{
+    let node = write(allocate("List"), "_link", two(item, x));
+    write(node, "_length", integer(number(chain_length(x)) + 1))
+}
+
+fn chain(items: Int) -> Int
+{
+    let xs = freeze(items);
+    let nil = write(write(allocate("List"), "_link", none()), "_length", integer(0));
+    reverse_into(xs, size(xs), nil)
+}
+
+fn reverse_into(xs: Int, n: Int, tail_node: Int) -> Int
+{
+    if n == 0
+    {
+        tail_node
+    }
+    else
+    {
+        reverse_into(xs, n - 1, cons(tail_node, index(xs, n - 1)))
+    }
+}
+
+fn link(x: Int, i: Int) -> Int
+{
+    let cell = field(x, "_link");
+    if is_none(cell)
+    {
+        fail("collections: empty list")
+    }
+    else
+    {
+        index(cell, i)
+    }
+}
+
+fn head(x: Int) -> Int
+{
+    link(x, 0)
+}
+
+fn tail(x: Int) -> Int
+{
+    link(x, 1)
+}
+
+fn chain_iter(x: Int) -> Int
+{
+    walk(x, buffer())
+}
+
+fn walk(x: Int, acc: Int) -> Int
+{
+    if is_none(field(x, "_link"))
+    {
+        iterate(acc)
+    }
+    else
+    {
+        walk(tail(x), push(acc, head(x)))
+    }
+}
+
+fn table(items: Int) -> Int
+{
+    let x = write(allocate("KV"), "_data", raw_table());
+    insert_all(x, iterate(items))
+}
+
+fn insert_all(x: Int, it: Int) -> Int
+{
+    let entry = advance(it);
+    if size(entry) == 0
+    {
+        x
+    }
+    else
+    {
+        insert_pair(x, it, unpack_pair(index(entry, 0)))
+    }
+}
+
+fn insert_pair(x: Int, it: Int, pair: Int) -> Int
+{
+    let change = put(x, index(pair, 0), index(pair, 1));
+    insert_all(x, it)
+}
+
+fn pairs(x: Int) -> Int
+{
+    iterate(freeze(entries(data(x))))
+}
+
+fn key(k: Int) -> Int
+{
+    if hashable(k)
+    {
+        k
+    }
+    else
+    {
+        fail("collections: expected hashable key")
+    }
+}
+
+fn put(x: Int, k: Int, v: Int) -> Int
+{
+    update(data(x), key(k), v)
+}
+
+fn find(x: Int, k: Int) -> Int
+{
+    if contains(data(x), key(k))
+    {
+        lookup(data(x), k)
+    }
+    else
+    {
+        fail("collections: missing key")
+    }
+}
+
+fn erase(x: Int, k: Int) -> Int
+{
+    let v = find(x, k);
+    let gone = remove(data(x), k);
+    v
+}
+
+fn queue(items: Int) -> Int
+{
+    write(allocate("Deque"), "_data", copy(iterate(items), raw_deque()))
+}
+
+fn nonempty(x: Int) -> Int
+{
+    if size(data(x)) == 0
+    {
+        fail("collections: empty deque")
+    }
+    else
+    {
+        data(x)
+    }
+}
+
+fn front(x: Int) -> Int
+{
+    index(nonempty(x), 0)
+}
+
+fn back(x: Int) -> Int
+{
+    index(nonempty(x), -1)
+}
+
+fn push_front(x: Int, item: Int) -> Int
+{
+    unshift(data(x), item)
+}
+
+fn push_back(x: Int, item: Int) -> Int
+{
+    let xs = push(data(x), item);
+    none()
+}
+
+fn pop_front(x: Int) -> Int
+{
+    shift(nonempty(x))
+}
+
+fn pop_back(x: Int) -> Int
+{
+    pop(nonempty(x))
+}
+
+fn mapped(items: Int, f: Int) -> Int
+{
+    map_into(iterate(items), f, buffer())
+}
+
+fn map_into(it: Int, f: Int, out: Int) -> Int
+{
+    let slot = advance(it);
+    if size(slot) == 0
+    {
+        arr(out)
+    }
+    else
+    {
+        map_into(it, f, push(out, apply_one(f, index(slot, 0))))
+    }
+}
+
+fn folded(items: Int, seed: Int, f: Int) -> Int
+{
+    reduce(iterate(items), seed, f)
+}
+
+fn reduce(it: Int, acc: Int, f: Int) -> Int
+{
+    let slot = advance(it);
+    if size(slot) == 0
+    {
+        acc
+    }
+    else
+    {
+        reduce(it, apply_two(f, acc, index(slot, 0)), f)
+    }
+}
+
+// Stable bottom-up merge sort. Project the key once per element.
+fn sorted_array(items: Int, f: Int) -> Int
+{
+    let xs = freeze(items);
+    let pairs_buf = decorate(xs, f, 0, buffer());
+    strip(merge_pass(pairs_buf, 1), 0, buffer())
+}
+
+fn decorate(xs: Int, f: Int, i: Int, out: Int) -> Int
+{
+    if i == size(xs)
+    {
+        out
+    }
+    else
+    {
+        decorate(
+            xs,
+            f,
+            i + 1,
+            push(
+                out,
+                two(
+                    if is_none(f)
+                    {
+                        index(xs, i)
+                    }
+                    else
+                    {
+                        apply_one(f, index(xs, i))
+                    },
+                    index(xs, i)
+                )
+            )
+        )
+    }
+}
+
+fn strip(xs: Int, i: Int, out: Int) -> Int
+{
+    if i == size(xs)
+    {
+        arr(out)
+    }
+    else
+    {
+        strip(xs, i + 1, push(out, index(index(xs, i), 1)))
+    }
+}
+
+fn minimum(x: Int, y: Int) -> Int
+{
+    if x < y
+    {
+        x
+    }
+    else
+    {
+        y
+    }
+}
+
+fn merge_pass(xs: Int, width: Int) -> Int
+{
+    if width >= size(xs)
+    {
+        xs
+    }
+    else
+    {
+        merge_ranges(xs, width, 0, buffer())
+    }
+}
+
+fn merge_ranges(xs: Int, width: Int, i: Int, out: Int) -> Int
+{
+    let mid = minimum(i + width, size(xs));
+    let hi = minimum(mid + width, size(xs));
+    if i == size(xs)
+    {
+        merge_pass(out, width * 2)
+    }
+    else
+    {
+        merge_ranges(xs, width, hi, merge(xs, i, mid, mid, hi, out))
+    }
+}
+
+fn merge(xs: Int, i: Int, mid: Int, j: Int, hi: Int, out: Int) -> Int
+{
+    if i == mid && j == hi
+    {
+        out
+    }
+    else
+    {
+        if i == mid || (j < hi && less(index(index(xs, j), 0), index(index(xs, i), 0)))
+        {
+            merge(xs, i, mid, j + 1, hi, push(out, index(xs, j)))
+        }
+        else
+        {
+            merge(xs, i + 1, mid, j, hi, push(out, index(xs, i)))
+        }
+    }
+}

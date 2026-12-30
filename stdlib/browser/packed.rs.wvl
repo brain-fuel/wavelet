@@ -1,0 +1,337 @@
+module Packed
+
+import Browser (
+    Float64,
+    F64Buffer,
+    U8Buffer,
+    f,
+    roundInt
+)
+import PackedHost (
+    packOpen,
+    packSeal,
+    packSize,
+    packKind,
+    packClose,
+    packFill,
+    packCopy,
+    packSlice,
+    packRead,
+    packImport,
+    packExport,
+    packFromF64,
+    packToF64,
+    packToU8,
+    packMap,
+    packXY
+)
+
+export
+    Kind,
+    Writer,
+    PackedBuffer,
+    Reading,
+    IntegerReading,
+    Affine,
+    writer,
+    capacity,
+    write,
+    writeInt,
+    fill,
+    copy,
+    seal,
+    discard,
+    valid,
+    length,
+    kind,
+    width,
+    read,
+    readInt,
+    slice,
+    release,
+    fromBytes,
+    toBytes,
+    fromFloats,
+    gpuFloats,
+    gpuBytes,
+    convert,
+    scaleBias,
+    transformXY
+
+// Indices and half-open ranges count elements. Invalid allocations and
+// conversions return an invalid PackedBuffer. A genuine empty buffer remains valid.
+// Sealing consumes all aliases of a writer and leaves immutable slices safe.
+enum Kind
+{
+    U8,
+    I8,
+    U16,
+    I16,
+    U32,
+    I32,
+    F32,
+    F64,
+    Invalid
+}
+
+struct Writer
+{
+    key: Int
+}
+
+struct PackedBuffer
+{
+    key: Int
+}
+
+enum Reading
+{
+    Value(number: Float64),
+    Missing
+}
+
+enum IntegerReading
+{
+    IntegerValue(number: Int),
+    MissingInteger
+}
+
+struct Affine
+{
+    xx: Float64,
+    xy: Float64,
+    dx: Float64,
+    yx: Float64,
+    yy: Float64,
+    dy: Float64
+}
+
+fn code(k: Kind) -> Int
+{
+    cases(
+        k,
+        U8(), 0,
+        I8(), 1,
+        U16(), 2,
+        I16(), 3,
+        U32(), 4,
+        I32(), 5,
+        F32(), 6,
+        F64(), 7,
+        Invalid(), -1
+    )
+}
+
+fn kind(b: PackedBuffer) -> Kind
+{
+    let n = packKind(PackedBuffer_key(b));
+    if n == 0
+    {
+        U8()
+    }
+    else
+    {
+        if n == 1
+        {
+            I8()
+        }
+        else
+        {
+            if n == 2
+            {
+                U16()
+            }
+            else
+            {
+                if n == 3
+                {
+                    I16()
+                }
+                else
+                {
+                    if n == 4
+                    {
+                        U32()
+                    }
+                    else
+                    {
+                        if n == 5
+                        {
+                            I32()
+                        }
+                        else
+                        {
+                            if n == 6
+                            {
+                                F32()
+                            }
+                            else
+                            {
+                                if n == 7
+                                {
+                                    F64()
+                                }
+                                else
+                                {
+                                    Invalid()
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn width(k: Kind) -> Int
+{
+    cases(
+        k,
+        U8(), 1,
+        I8(), 1,
+        U16(), 2,
+        I16(), 2,
+        U32(), 4,
+        I32(), 4,
+        F32(), 4,
+        F64(), 8,
+        Invalid(), 0
+    )
+}
+
+fn writer(k: Kind, n: Int) -> Writer
+{
+    Writer(packOpen(code(k), n))
+}
+
+fn capacity(w: Writer) -> Int
+{
+    packSize(Writer_key(w), true)
+}
+
+fn fill(w: Writer, start: Int, stop: Int, v: Float64) -> Bool
+{
+    packFill(Writer_key(w), start, stop, v)
+}
+
+fn write(w: Writer, i: Int, v: Float64) -> Bool
+{
+    i >= 0 && i < capacity(w) && fill(w, i, i + 1, v)
+}
+
+fn writeInt(w: Writer, i: Int, v: Int) -> Bool
+{
+    v >= -9007199254740991 && v <= 9007199254740991 && write(w, i, f(v))
+}
+
+fn copy(w: Writer, offset: Int, b: PackedBuffer) -> Bool
+{
+    packCopy(Writer_key(w), offset, PackedBuffer_key(b))
+}
+
+fn seal(w: Writer) -> PackedBuffer
+{
+    PackedBuffer(packSeal(Writer_key(w)))
+}
+
+fn discard(w: Writer) -> Bool
+{
+    packClose(Writer_key(w), true)
+}
+
+fn length(b: PackedBuffer) -> Int
+{
+    packSize(PackedBuffer_key(b), false)
+}
+
+fn valid(b: PackedBuffer) -> Bool
+{
+    length(b) >= 0
+}
+
+fn release(b: PackedBuffer) -> Bool
+{
+    packClose(PackedBuffer_key(b), false)
+}
+
+fn read(b: PackedBuffer, i: Int) -> Reading
+{
+    if i >= 0 && i < length(b)
+    {
+        Value(packRead(PackedBuffer_key(b), i))
+    }
+    else
+    {
+        Missing()
+    }
+}
+
+fn readInt(b: PackedBuffer, i: Int) -> IntegerReading
+{
+    if i >= 0 && i < length(b) && packKind(PackedBuffer_key(b)) < 6
+    {
+        IntegerValue(roundInt(packRead(PackedBuffer_key(b), i)))
+    }
+    else
+    {
+        MissingInteger()
+    }
+}
+
+fn slice(b: PackedBuffer, start: Int, stop: Int) -> PackedBuffer
+{
+    PackedBuffer(packSlice(PackedBuffer_key(b), start, stop))
+}
+
+// Portable bytes are little-endian. Handoff to a worker or the GPU uses
+// an independent copy so detaching its storage cannot invalidate siblings.
+fn fromBytes(k: Kind, data: Bytes) -> PackedBuffer
+{
+    PackedBuffer(packImport(code(k), data))
+}
+
+fn toBytes(b: PackedBuffer) -> Bytes
+{
+    packExport(PackedBuffer_key(b))
+}
+
+fn fromFloats(k: Kind, data: F64Buffer) -> PackedBuffer
+{
+    PackedBuffer(packFromF64(code(k), data))
+}
+
+fn gpuFloats(b: PackedBuffer) -> F64Buffer
+{
+    packToF64(PackedBuffer_key(b))
+}
+
+fn gpuBytes(b: PackedBuffer) -> U8Buffer
+{
+    packToU8(PackedBuffer_key(b))
+}
+
+fn convert(b: PackedBuffer, target: Kind) -> PackedBuffer
+{
+    PackedBuffer(packMap(PackedBuffer_key(b), code(target), f(1), f(0)))
+}
+
+fn scaleBias(b: PackedBuffer, target: Kind, scale: Float64, bias: Float64) -> PackedBuffer
+{
+    PackedBuffer(packMap(PackedBuffer_key(b), code(target), scale, bias))
+}
+// Interleaved x,y pairs map to F64 so subpixel positions stay fractional.
+fn transformXY(b: PackedBuffer, t: Affine) -> PackedBuffer
+{
+    PackedBuffer(
+        packXY(
+            PackedBuffer_key(b),
+            Affine_xx(t),
+            Affine_xy(t),
+            Affine_dx(t),
+            Affine_yx(t),
+            Affine_yy(t),
+            Affine_dy(t)
+        )
+    )
+}

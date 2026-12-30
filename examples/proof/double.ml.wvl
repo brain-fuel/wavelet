@@ -1,0 +1,4 @@
+law double_flip(x: Bool) =
+  ((!(!x)) == x)
+  by goal
+end

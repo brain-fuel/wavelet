@@ -1,0 +1,666 @@
+module LittleLogo
+
+import GrammarSource (
+    Definition,
+    compile,
+    valid,
+    rules
+)
+import Grammar (
+    Rules,
+    Parse,
+    Node,
+    parse,
+    success,
+    offset,
+    expected,
+    line,
+    column,
+    label,
+    node,
+    spelling,
+    root,
+    count,
+    child
+)
+
+export
+    language,
+    readProgram,
+    programTree,
+    run,
+    execute,
+    Expression,
+    Form,
+    Statement,
+    Command,
+    Program,
+    Procedure,
+    Words,
+    Segment,
+    Lines,
+    Drawing,
+    okay,
+    reason,
+    errorLine,
+    errorColumn,
+    main
+
+struct Expression
+{
+    at: Int,
+    form: Form
+}
+
+enum Form
+{
+    Number(value: Int),
+    Parameter(name: Text),
+    Add(a: Expression, b: Expression),
+    Subtract(a: Expression, b: Expression),
+    Multiply(a: Expression, b: Expression),
+    Divide(a: Expression, b: Expression)
+}
+
+struct Statement
+{
+    at: Int,
+    command: Command
+}
+
+enum Command
+{
+    Forward(amount: Expression),
+    Right(amount: Expression),
+    Left(amount: Expression),
+    Repeat(times: Expression, body: Program),
+    Teach(name: Text, parameter: Text, body: Program),
+    Call(name: Text, actual: Expression)
+}
+
+type Program = Vec<Statement>
+
+struct Procedure
+{
+    parameter: Text,
+    body: Program
+}
+
+type Words = Map<Text,
+    Procedure>
+
+struct Argument
+{
+    name: Text,
+    value: Int
+}
+
+struct IntegerResult
+{
+    value: Int,
+    at: Int,
+    problem: Text
+}
+
+struct Segment
+{
+    x0: Int,
+    y0: Int,
+    x1: Int,
+    y1: Int
+}
+
+type Lines = Vec<Segment>
+
+struct Drawing
+{
+    x: Int,
+    y: Int,
+    heading: Int,
+    lines: Lines,
+    words: Words,
+    remaining: Int,
+    reason: Text,
+    at: Int,
+    row: Int,
+    column: Int
+}
+
+// Grammar text is data. Each => name selects a typed tree builder below.
+// Sum and product keep natural left associativity, including subtraction.
+fn language() -> Rules
+{
+    let a =
+        "grammar LittleLogo { rule TOP { \\s* <program> \\s* }\nrule program { <statement> (\\s+ <statement>)* }\n";
+    let b =
+        "rule statement { 'to' \\s+ <name> \\s+ ':' <name> \\s+ <program> \\s+ 'end' => teach | 'repeat' \\s+ <sum> \\s* '[' \\s* <program> \\s* ']' => loop | <name> \\s+ <sum> => word }\n";
+    let c =
+        "rule sum { <sum> \\s* '+' \\s* <product> => plus | <sum> \\s* '-' \\s* <product> => minus | <product> => pass }\n";
+    let d =
+        "rule product { <product> \\s* '*' \\s* <atom> => times | <product> \\s* '/' \\s* <atom> => divide | <atom> => pass }\n";
+    let e =
+        "rule atom { [0-9]+ => number | ':' <name> => parameter | '(' \\s* <sum> \\s* ')' => pass }\ntoken name { [a-zA-Z_]+ } }";
+    rules(compile(text_concat(text_concat(a, b), text_concat(c, text_concat(d, e)))))
+}
+
+fn readProgram(g: Rules, source: Text) -> Parse
+{
+    parse(g, source)
+}
+
+fn numberDigits(s: Text, i: Int, acc: Int) -> Int
+{
+    if i == text_len(s) || acc > 1000000
+    {
+        acc
+    }
+    else
+    {
+        numberDigits(s, i + 1, acc * 10 + (char_code(text_at(s, i)) - 48))
+    }
+}
+
+fn operator(op: Text, a: Expression, b: Expression) -> Form
+    requires
+    {
+        op == "plus" || op == "minus" || op == "times" || op == "divide"
+    }
+{
+    if op == "plus"
+    {
+        Add(a, b)
+    }
+    else
+    {
+        if op == "minus"
+        {
+            Subtract(a, b)
+        }
+        else
+        {
+            if op == "times"
+            {
+                Multiply(a, b)
+            }
+            else
+            {
+                Divide(a, b)
+            }
+        }
+    }
+}
+
+fn expression(p: Parse, n: Int) -> Expression
+{
+    let op = label(p, n);
+    let start = Node_start(node(p, n));
+    if op == "pass"
+    {
+        expression(p, child(p, n, 0))
+    }
+    else
+    {
+        if op == "number"
+        {
+            Expression(start, Number(numberDigits(spelling(p, n), 0, 0)))
+        }
+        else
+        {
+            if op == "parameter"
+            {
+                Expression(start, Parameter(spelling(p, child(p, n, 0))))
+            }
+            else
+            {
+                Expression(
+                    start,
+                    operator(op, expression(p, child(p, n, 0)), expression(p, child(p, n, 1)))
+                )
+            }
+        }
+    }
+}
+
+fn word(name: Text, amount: Expression) -> Command
+{
+    if name == "forward"
+    {
+        Forward(amount)
+    }
+    else
+    {
+        if name == "right"
+        {
+            Right(amount)
+        }
+        else
+        {
+            if name == "left"
+            {
+                Left(amount)
+            }
+            else
+            {
+                Call(name, amount)
+            }
+        }
+    }
+}
+
+fn action(p: Parse, n: Int) -> Command
+{
+    let tag = label(p, n);
+    let first = child(p, n, 0);
+    let second = child(p, n, 1);
+    if tag == "teach"
+    {
+        Teach(spelling(p, first), spelling(p, second), block(p, child(p, n, 2), 0, Program_empty()))
+    }
+    else
+    {
+        if tag == "loop"
+        {
+            Repeat(expression(p, first), block(p, second, 0, Program_empty()))
+        }
+        else
+        {
+            word(spelling(p, first), expression(p, second))
+        }
+    }
+}
+
+fn block(p: Parse, n: Int, i: Int, out: Program) -> Program
+{
+    if i == count(p, n)
+    {
+        out
+    }
+    else
+    {
+        appendStatement(p, n, i, out, child(p, n, i))
+    }
+}
+
+fn appendStatement(p: Parse, n: Int, i: Int, out: Program, id: Int) -> Program
+{
+    let stmt = Statement(Node_start(node(p, id)), action(p, id));
+    block(p, n, i + 1, Program_push(out, stmt))
+}
+
+fn programTree(p: Parse) -> Program
+    requires
+    {
+        success(p)
+    }
+{
+    block(p, child(p, root(p), 0), 0, Program_empty())
+}
+
+// Keep the example inside a checked classroom-sized arithmetic domain.
+fn integer(x: Int, at: Int) -> IntegerResult
+{
+    if x > 1000000 || x < -1000000
+    {
+        IntegerResult(0, at, "number outside the range -1000000 to 1000000")
+    }
+    else
+    {
+        IntegerResult(x, at, "")
+    }
+}
+
+fn combine(op: Int, at: Int, a: IntegerResult, b: IntegerResult) -> IntegerResult
+{
+    let x = IntegerResult_value(a);
+    let y = IntegerResult_value(b);
+    if IntegerResult_problem(a) != ""
+    {
+        a
+    }
+    else
+    {
+        if IntegerResult_problem(b) != ""
+        {
+            b
+        }
+        else
+        {
+            if op == 0
+            {
+                integer(x + y, at)
+            }
+            else
+            {
+                if op == 1
+                {
+                    integer(x - y, at)
+                }
+                else
+                {
+                    if op == 2
+                    {
+                        integer(x * y, at)
+                    }
+                    else
+                    {
+                        if y == 0
+                        {
+                            IntegerResult(0, IntegerResult_at(b), "cannot divide by zero")
+                        }
+                        else
+                        {
+                            integer(x / y, at)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn variable(env: Argument, name: Text, at: Int) -> IntegerResult
+{
+    if Argument_name(env) == name
+    {
+        integer(Argument_value(env), at)
+    }
+    else
+    {
+        IntegerResult(0, at, text_concat("unknown parameter :", name))
+    }
+}
+
+fn evaluate(e: Expression, env: Argument) -> IntegerResult
+{
+    let at = Expression_at(e);
+    cases(
+        Expression_form(e),
+        Number(x), integer(x, at),
+        Parameter(name), variable(env, name, at),
+        Add(a, b), combine(0, at, evaluate(a, env), evaluate(b, env)),
+        Subtract(a, b), combine(1, at, evaluate(a, env), evaluate(b, env)),
+        Multiply(a, b), combine(2, at, evaluate(a, env), evaluate(b, env)),
+        Divide(a, b), combine(3, at, evaluate(a, env), evaluate(b, env))
+    )
+}
+
+// Positions store millionths of a step, clockwise headings use whole degrees.
+// Reduce to a quadrant before evaluating sine. Cardinal directions are exact.
+fn angle(n: Int) -> Int
+{
+    ((n % 360) + 360) % 360
+}
+
+fn scaled(x: Int, y: Int) -> Int
+{
+    (x * y) / 1000000
+}
+
+fn factor(x2: Int, d: Int, next: Int) -> Int
+{
+    1000000 - scaled(x2, next) / d
+}
+
+fn quadrant(deg: Int) -> Int
+{
+    let x = deg * 3141593 / 180;
+    let xx = scaled(x, x);
+    let high = factor(xx, 72, factor(xx, 110, 1000000));
+    let low = factor(xx, 6, factor(xx, 20, factor(xx, 42, high)));
+    if deg == 90
+    {
+        1000000
+    }
+    else
+    {
+        scaled(x, low)
+    }
+}
+
+fn sine(deg: Int) -> Int
+{
+    let a = angle(deg);
+    let r = a % 180;
+    let y = quadrant(
+        if r <= 90
+        {
+            r
+        }
+        else
+        {
+            180 - r
+        }
+    );
+    if a >= 180
+    {
+        -y
+    }
+    else
+    {
+        y
+    }
+}
+
+fn okay(d: Drawing) -> Bool
+{
+    Drawing_reason(d) == ""
+}
+
+fn reason(d: Drawing) -> Text
+{
+    Drawing_reason(d)
+}
+
+fn errorLine(d: Drawing) -> Int
+{
+    Drawing_row(d)
+}
+
+fn errorColumn(d: Drawing) -> Int
+{
+    Drawing_column(d)
+}
+
+fn stop(d: Drawing, at: Int, message: Text) -> Drawing
+{
+    with_Drawing_reason(with_Drawing_at(d, at), message)
+}
+
+fn invalidNumber(d: Drawing, arg: IntegerResult) -> Drawing
+{
+    stop(d, IntegerResult_at(arg), IntegerResult_problem(arg))
+}
+
+fn step(d: Drawing, v: Int) -> Drawing
+{
+    let h = Drawing_heading(d);
+    let x = Drawing_x(d) + v * sine(h);
+    let y = Drawing_y(d) + v * sine(90 - h);
+    let lineSegment = Segment(Drawing_x(d), Drawing_y(d), x, y);
+    with_Drawing_lines(
+        with_Drawing_y(with_Drawing_x(d, x), y),
+        Lines_push(Drawing_lines(d), lineSegment)
+    )
+}
+
+fn move(d: Drawing, delta: IntegerResult, direction: Int) -> Drawing
+{
+    let v = IntegerResult_value(delta);
+    if IntegerResult_problem(delta) != ""
+    {
+        invalidNumber(d, delta)
+    }
+    else
+    {
+        if direction == 0
+        {
+            step(d, v)
+        }
+        else
+        {
+            with_Drawing_heading(d, angle(Drawing_heading(d) + direction * v))
+        }
+    }
+}
+
+fn callWord(d: Drawing, at: Int, name: Text, arg: IntegerResult) -> Drawing
+{
+    let words = Drawing_words(d);
+    if IntegerResult_problem(arg) != ""
+    {
+        invalidNumber(d, arg)
+    }
+    else
+    {
+        if !Words_has(words, name)
+        {
+            stop(d, at, text_concat("unknown word ", name))
+        }
+        else
+        {
+            applyWord(d, Words_get(words, name), IntegerResult_value(arg))
+        }
+    }
+}
+
+fn applyWord(d: Drawing, proc: Procedure, x: Int) -> Drawing
+{
+    executeBlock(d, Procedure_body(proc), 0, Argument(Procedure_parameter(proc), x))
+}
+
+fn teach(d: Drawing, at: Int, name: Text, arg: Text, body: Program) -> Drawing
+{
+    if name == "forward" || name == "left" || name == "right" || name == "repeat" || name == "to"
+        || name == "end"
+    {
+        stop(d, at, text_concat("reserved word ", name))
+    }
+    else
+    {
+        with_Drawing_words(d, Words_put(Drawing_words(d), name, Procedure(arg, body)))
+    }
+}
+
+fn times(d: Drawing, body: Program, n: Int, env: Argument) -> Drawing
+{
+    if !okay(d) || n == 0
+    {
+        d
+    }
+    else
+    {
+        times(executeBlock(d, body, 0, env), body, n - 1, env)
+    }
+}
+
+fn repeatBlock(d: Drawing, amount: IntegerResult, body: Program, env: Argument) -> Drawing
+{
+    if IntegerResult_problem(amount) != ""
+    {
+        invalidNumber(d, amount)
+    }
+    else
+    {
+        if IntegerResult_value(amount) < 0
+        {
+            stop(d, IntegerResult_at(amount), "negative repeat count")
+        }
+        else
+        {
+            times(d, body, IntegerResult_value(amount), env)
+        }
+    }
+}
+
+fn perform(d: Drawing, stmt: Statement, env: Argument) -> Drawing
+{
+    let at = Statement_at(stmt);
+    cases(
+        Statement_command(stmt),
+        Forward(e), move(d, evaluate(e, env), 0),
+        Right(e), move(d, evaluate(e, env), 1),
+        Left(e), move(d, evaluate(e, env), -1),
+        Repeat(e, body), repeatBlock(d, evaluate(e, env), body, env),
+        Teach(name, arg, body), teach(d, at, name, arg, body),
+        Call(name, e), callWord(d, at, name, evaluate(e, env))
+    )
+}
+
+fn executeBlock(d: Drawing, body: Program, i: Int, env: Argument) -> Drawing
+{
+    if !okay(d) || i == Program_len(body)
+    {
+        d
+    }
+    else
+    {
+        if Drawing_remaining(d) == 0
+        {
+            stop(d, Statement_at(Program_get(body, i)), "step limit reached")
+        }
+        else
+        {
+            executeBlock(
+                perform(
+                    with_Drawing_remaining(d, Drawing_remaining(d) - 1),
+                    Program_get(body, i),
+                    env
+                ),
+                body,
+                i + 1,
+                env
+            )
+        }
+    }
+}
+
+fn annotate(d: Drawing, p: Parse) -> Drawing
+{
+    let here = with_Parse_offset(p, Drawing_at(d));
+    if okay(d)
+    {
+        d
+    }
+    else
+    {
+        with_Drawing_column(with_Drawing_row(d, line(here)), column(here))
+    }
+}
+
+fn execute(p: Parse, limit: Int) -> Drawing
+    requires
+    {
+        limit >= 0 && limit <= 512
+    }
+{
+    let d = Drawing(0, 0, 0, Lines_empty(), Words_empty(), limit, "", 0, 0, 0);
+    let out = if success(p)
+    {
+        executeBlock(d, programTree(p), 0, Argument("", 0))
+    }
+    else
+    {
+        stop(d, offset(p), text_concat("expected ", expected(p)))
+    };
+    annotate(out, p)
+}
+
+fn run(g: Rules, source: Text) -> Drawing
+{
+    execute(readProgram(g, source), 512)
+}
+
+fn main() -> Int
+{
+    let lesson =
+        "to square :size\n repeat 4 [forward :size right 90]\nend\nrepeat 36 [square 100 right 10]";
+    let d = run(language(), lesson);
+    if okay(d)
+    {
+        Lines_len(Drawing_lines(d))
+    }
+    else
+    {
+        -1
+    }
+}

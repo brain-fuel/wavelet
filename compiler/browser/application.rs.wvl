@@ -1,0 +1,116 @@
+module AppTarget
+
+import InterfaceIndex (
+    cat,
+    join
+)
+
+export
+    beginMount,
+    startMount,
+    closeMount,
+    lifetime
+
+// The module factory encloses the program, its foreign packages and the
+// resource registries. Two roots in one document never share an index.
+fn lifetime() -> Text
+{
+    let start =
+        "const $release=[];let $closed=false;function $dispose(fn){if($closed)fn();else $release.push(fn)}\n";
+    let stop =
+        "function $close(){if($closed)return;$closed=true;const errors=[];while($release.length){try{$release.pop()()}catch(e){errors.push(e)}}if(errors.length)throw new AggregateError(errors,'Wavelet disposal')}\n";
+    cat(start, stop)
+}
+
+fn beginMount() -> Text
+{
+    let a =
+        "const $roots=new WeakSet();export function mount(root,options={}){const headless=!!options.headless;if(!root&&!headless)throw Error('Wavelet mount needs a root');if(root&&$roots.has(root))throw Error('root already mounted');\n";
+    let b =
+        "const $root=()=>root,$element=id=>id==='app'?root:root?.querySelector('#'+CSS.escape(id));\n";
+    join(a, b, lifetime())
+}
+
+fn commandLoop() -> Text
+{
+    let a = "const jobs=new Map(),queue=[];let frame=null,model=null,running=false,dirty=false;\n";
+    let b = "function cancel(id){if(jobs.has(id)){clearTimeout(jobs.get(id));jobs.delete(id)}}\n";
+    let c =
+        "function command([tag,id,arg,value]){if(tag===0){queue.push(id);return}if(headless)return;if(tag===2){cancel(id);return}\n";
+    let d =
+        "if(tag===1){cancel(id);if(arg<0n||arg>2147483647n)throw RangeError('delay');const h=setTimeout(()=>{if(jobs.get(id)===h){jobs.delete(id);route('timer',id,0,0,value)}},Number(arg));jobs.set(id,h);return}\n";
+    let e =
+        "if(tag===3){const ok=arg(id);route('effect',id,0,0,ok?'ok':'error');return}throw Error('unknown command')}\n";
+    join(join(a, b, c), d, e)
+}
+
+fn drawing() -> Text
+{
+    let a = "function unschedule(){if(frame!==null){cancelAnimationFrame(frame);frame=null}}\n";
+    let b =
+        "function flush(){unschedule();if($closed||!dirty||headless)return false;dirty=false;try{if(!$paint(model))throw Error('Wavelet render failed')}catch(e){dispose();throw e}return true}\n";
+    let c =
+        "function invalidate(){dirty=true;if(!headless&&!options.manual&&frame===null)frame=requestAnimationFrame(flush)}\n";
+    join(a, b, c)
+}
+
+fn dispatch() -> Text
+{
+    let a =
+        "function accept([,next,commands]){model=next;invalidate();for(const c of commands){if($closed)break;command(c)}}\n";
+    let b =
+        "function pump(first){if(running)return;running=true;try{if(first)accept(first);for(let i=0;i<queue.length&&!$closed;i++){if(i>=65536)throw Error('unbounded event loop');accept($update(model,queue[i]))}}catch(e){dispose();throw e}finally{queue.length=0;running=false}}\n";
+    let c =
+        "function route(kind,id='',x=0,y=0,value=''){if($closed)return false;queue.push(M['Application.Event'](kind,id,x,y,value));pump(null);return false}\n";
+    join(a, b, c)
+}
+
+fn teardown() -> Text
+{
+    let a =
+        "function dispose(){if($closed)return;unschedule();for(const id of jobs.keys())cancel(id);queue.length=0;model=null;try{$close()}finally{if(root){$roots.delete(root);root.replaceChildren();root=null}}}\n";
+    let b =
+        "if(root){$roots.add(root);const hide=e=>{if(!e.persisted)dispose()};window.addEventListener('pagehide',hide);$dispose(()=>window.removeEventListener('pagehide',hide))}\n";
+    let c =
+        "const env=M['Application.Environment'](options.width??root?.clientWidth??0,options.height??root?.clientHeight??0,options.scale??globalThis.devicePixelRatio??1,options.query??globalThis.location?.search??'');\n";
+    let d = "try{pump($init(env));if(!options.manual)flush()}catch(e){dispose();throw e}\n";
+    let e =
+        "return Object.freeze({send:route,flush,dispose,inspect:()=>!$closed&&$inspect?$inspect(model):'',get pending(){return jobs.size},get closed(){return $closed}})}\n";
+    join(join(a, b, c), d, e)
+}
+
+fn startMount(name: Text, canvas: Bool, inspect: Bool) -> Text
+{
+    let prefix = join("M['", name, ".");
+    let paint = if canvas
+    {
+        cat(prefix, "render']")
+    }
+    else
+    {
+        join("m=>M['UI.replace'](M['DOM.find']('app'),", prefix, "view'](m))")
+    };
+    let report = if inspect
+    {
+        cat(prefix, "inspect']")
+    }
+    else
+    {
+        "null"
+    };
+    let start = join(join("const $init=", prefix, "init'],$update="), prefix, "update'],");
+    join(start, join("$paint=", paint, ",$inspect="), cat(report, ";\n"))
+}
+
+fn closeMount(page: Bool) -> Text
+{
+    let auto = if page
+    {
+        "mount(document.getElementById('app'));\n"
+    }
+    else
+    {
+        ""
+    };
+    join(join(commandLoop(), drawing(), dispatch()), teardown(), auto)
+}

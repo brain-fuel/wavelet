@@ -1,0 +1,54 @@
+// The host stores the stack. Wavelet decides when to push, pop and emit tokens.
+fn unindent(goal: Int, i: Int, line: Int, col: Int) -> Int needs { Console }
+{
+    let level = indent_top();
+    if level == goal
+    {
+        0
+    }
+    else
+    {
+        if level < goal
+        {
+            lex_error(104, i, i, line, col)
+        }
+        else
+        {
+            pop_level(goal, i, line, col)
+        }
+    }
+}
+
+fn pop_level(goal: Int, i: Int, line: Int, col: Int) -> Int needs { Console }
+{
+    let pop = indent_pop();
+    let mark = send_span(6, i, i, line, col);
+    unindent(goal, i, line, col)
+}
+
+fn push_level(i: Int, line: Int, col: Int) -> Int needs { Console }
+{
+    let push = indent_push(col - 1);
+    let mark = send_span(5, i, i, line, col);
+    0
+}
+
+fn indentation(i: Int, line: Int, col: Int) -> Int needs { Console }
+{
+    let level = indent_top();
+    if level < col - 1
+    {
+        push_level(i, line, col)
+    }
+    else
+    {
+        unindent(col - 1, i, line, col)
+    }
+}
+
+fn close_file(i: Int, line: Int) -> Int needs { Console }
+{
+    let closed = unindent(0, i, line, 1);
+    let eof = send_span(7, i, i, line, 1);
+    closed
+}

@@ -1,0 +1,37 @@
+module seed.ordering
+
+export
+    Ordering,
+    compare,
+    at_most
+
+enum Ordering
+{
+    Less,
+    Equal,
+    Greater
+}
+
+fn compare(x: Int, y: Int) -> Ordering
+{
+    if x < y
+    {
+        Less()
+    }
+    else
+    {
+        if x == y
+        {
+            Equal()
+        }
+        else
+        {
+            Greater()
+        }
+    }
+}
+
+fn at_most(x: Int, y: Int) -> Bool
+{
+    cases(compare(x, y), Less(), true, Equal(), true, Greater(), false)
+}

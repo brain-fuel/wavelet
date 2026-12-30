@@ -1,0 +1,12 @@
+module ResumeTask
+
+import Counter (
+    Task,
+    remember
+)
+
+export
+    resume
+
+resume : Int -> Task
+resume x = remember x

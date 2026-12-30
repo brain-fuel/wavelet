@@ -1,0 +1,218 @@
+module IRValidate
+
+import TypeData (
+    Ty,
+    equal,
+    named
+)
+import IRData (
+    Regs,
+    Tests,
+    Op,
+    Ops,
+    Root,
+    Roots,
+    Block
+)
+
+export
+    validate
+
+// A strictly ordered partition forces argument evaluation in source order.
+// Sharing an argument across calls would repeat or lose an effect.
+fn edges(code: Ops, args: Regs, pos: Int, start: Int, limit: Int) -> Bool
+{
+    if pos == Regs_len(args)
+    {
+        start == limit
+    }
+    else
+    {
+        edge(code, args, pos, start, limit, Regs_get(args, pos))
+    }
+}
+
+fn edge(code: Ops, args: Regs, pos: Int, start: Int, limit: Int, r: Int) -> Bool
+{
+    r >= start && r < limit && Op_first(Ops_get(code, r)) == start
+        && edges(code, args, pos + 1, r + 1, limit)
+}
+
+fn arg_type(code: Ops, op: Op, i: Int) -> Ty
+{
+    Op_ty(Ops_get(code, Regs_get(Op_inputs(op), i)))
+}
+
+fn arms(code: Ops, op: Op, i: Int) -> Bool
+{
+    i == Regs_len(Op_inputs(op))
+        || (equal(arg_type(code, op, i), Op_ty(op)) && arms(code, op, i + 1))
+}
+
+fn check_scalar(code: Ops, op: Op, tag: Text, count: Int) -> Bool
+{
+    let ret = if tag == "zero" || tag == "nonzero"
+    {
+        "Bool"
+    }
+    else
+    {
+        "Int"
+    };
+    if tag == "inc" || tag == "dec" || tag == "zero" || tag == "nonzero" || tag == "neg"
+    {
+        count == 1 && equal(arg_type(code, op, 0), named("Int")) && equal(Op_ty(op), named(ret))
+    }
+    else
+    {
+        if tag == "not"
+        {
+            count == 1 && equal(Op_ty(op), named("Bool")) && arms(code, op, 0)
+        }
+        else
+        {
+            if tag == "call"
+            {
+                count > 2
+            }
+            else
+            {
+                if tag == "dispatch"
+                {
+                    count >= 2
+                }
+                else
+                {
+                    if tag == "const.Int" || tag == "const.Bool" || tag == "const.Char"
+                        || tag == "const.Text" || tag == "const.Bytes"
+                    {
+                        count == 0 && tag == text_concat("const.", Ty_name(Op_ty(op)))
+                    }
+                    else
+                    {
+                        if count != 2
+                        {
+                            false
+                        }
+                        else
+                        {
+                            binary(code, op, tag, arg_type(code, op, 0))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn binary(code: Ops, op: Op, tag: Text, t: Ty) -> Bool
+{
+    let arithmetic = tag == "+" || tag == "-" || tag == "*" || tag == "/" || tag == "%";
+    let order = tag == ">" || tag == "<" || tag == ">=" || tag == "<=";
+    let equality = tag == text_concat("==", Ty_name(t)) || tag == text_concat("!=", Ty_name(t));
+    let ret = if arithmetic
+    {
+        "Int"
+    }
+    else
+    {
+        "Bool"
+    };
+    equal(arg_type(code, op, 1), t) && equal(Op_ty(op), named(ret))
+        && (equality || ((arithmetic || order) && equal(t, named("Int"))))
+}
+
+fn check_op(code: Ops, op: Op, tag: Text, count: Int) -> Bool
+{
+    if tag == "if"
+    {
+        count == 3 && equal(arg_type(code, op, 0), named("Bool")) && arms(code, op, 1)
+    }
+    else
+    {
+        if tag == "and" || tag == "or"
+        {
+            count == 2 && equal(Op_ty(op), named("Bool")) && arms(code, op, 0)
+        }
+        else
+        {
+            if tag == "switch"
+            {
+                count > 1 && Tests_len(Op_tests(op)) == count - 1 && arms(code, op, 1)
+            }
+            else
+            {
+                if tag == "call0" || tag == "var"
+                {
+                    count == 0
+                }
+                else
+                {
+                    if tag == "call1"
+                    {
+                        count == 1
+                    }
+                    else
+                    {
+                        if tag == "call2" || tag == "invoke" || tag == "bind"
+                        {
+                            count == 2
+                        }
+                        else
+                        {
+                            check_scalar(code, op, tag, count)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn good(code: Ops, op: Op, i: Int) -> Bool
+{
+    let inputs = Op_inputs(op);
+    (Op_code(op) == "switch" || Tests_len(Op_tests(op)) == 0) && Op_first(op) >= 0
+        && edges(code, inputs, 0, Op_first(op), i)
+        && check_op(code, op, Op_code(op), Regs_len(inputs))
+}
+
+fn instructions(code: Ops, i: Int) -> Bool
+{
+    i == Ops_len(code) || (good(code, Ops_get(code, i), i) && instructions(code, i + 1))
+}
+
+fn root(code: Ops, roots: Roots, pos: Int, start: Int, body: Bool, item: Root) -> Bool
+{
+    let r = Root_register(item);
+    let key = Root_action(item);
+    let contract = key == "requires" || key == "ensures";
+    let valid = if body
+    {
+        key == "ensures"
+    }
+    else
+    {
+        key == "requires" || key == "let" || key == "body"
+    };
+    valid && r >= start && r < Ops_len(code) && Op_first(Ops_get(code, r)) == start
+        && (!contract || equal(Op_ty(Ops_get(code, r)), named("Bool")))
+        && sequence(code, roots, pos + 1, r + 1, body || key == "body")
+}
+
+fn sequence(code: Ops, roots: Roots, pos: Int, start: Int, body: Bool) -> Bool
+{
+    if pos == Roots_len(roots)
+    {
+        start == Ops_len(code) && body
+    }
+    else
+    {
+        root(code, roots, pos, start, body, Roots_get(roots, pos))
+    }
+}
+
+fn validate(b: Block) -> Bool
+{
+    instructions(Block_code(b), 0) && sequence(Block_code(b), Block_roots(b), 0, 0, false)
+}

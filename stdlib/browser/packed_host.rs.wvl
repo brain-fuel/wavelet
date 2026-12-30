@@ -1,0 +1,19 @@
+foreign PackedHost "wavelet:packed"
+{
+    fn packOpen(Int, Int) -> Int
+    fn packSeal(Int) -> Int
+    fn packSize(Int, Bool) -> Int
+    fn packKind(Int) -> Int
+    fn packClose(Int, Bool) -> Bool
+    fn packFill(Int, Int, Int, Float64) -> Bool
+    fn packCopy(Int, Int, Int) -> Bool
+    fn packSlice(Int, Int, Int) -> Int
+    fn packRead(Int, Int) -> Float64
+    fn packImport(Int, Bytes) -> Int
+    fn packExport(Int) -> Bytes
+    fn packFromF64(Int, F64Buffer) -> Int
+    fn packToF64(Int) -> F64Buffer
+    fn packToU8(Int) -> U8Buffer
+    fn packMap(Int, Int, Float64, Float64) -> Int
+    fn packXY(Int, Float64, Float64, Float64, Float64, Float64, Float64) -> Int
+}

@@ -1,0 +1,527 @@
+module ViewExtra
+
+import Stream (
+    Pos,
+    Read,
+    here,
+    peek,
+    next,
+    expect,
+    name,
+    fail,
+    stuck,
+    kind,
+    eof,
+    node,
+    rest,
+    tree,
+    leaf,
+    style,
+    soft
+)
+import Syntax (
+    Node,
+    Children,
+    attach,
+    one,
+    two,
+    empty
+)
+import Logo (
+    logo_expr
+)
+import Lisp (
+    lisp_expr
+)
+import ViewExpr (
+    expression
+)
+
+export
+    extra
+
+// The signature and block delimiters vary by view. The resulting declarations
+// have one ordered shape for a law and one for an indexed stack transition.
+fn body_start(c: Pos) -> Pos
+{
+    let dialect = style(c);
+    if dialect == 1
+    {
+        expect(c, "{")
+    }
+    else
+    {
+        if dialect == 2
+        {
+            expect(expect(expect(c, ":"), "<newline>"), "<indent>")
+        }
+        else
+        {
+            if dialect == 3
+            {
+                expect(expect(c, "="), "<newline>")
+            }
+            else
+            {
+                if dialect == 4
+                {
+                    expect(c, "<newline>")
+                }
+                else
+                {
+                    if dialect == 5
+                    {
+                        expect(expect(c, "do"), "<newline>")
+                    }
+                    else
+                    {
+                        c
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn header(c: Pos) -> Read
+{
+    let id = next(c);
+    let logo = style(c) == 4;
+    let lisp = style(c) == 6;
+    let param = expect(
+        name(id),
+        if logo
+        {
+            ":"
+        }
+        else
+        {
+            if lisp
+            {
+                "["
+            }
+            else
+            {
+                "("
+            }
+        }
+    );
+    let ty = expect(
+        name(param),
+        if logo
+        {
+            "as"
+        }
+        else
+        {
+            ":"
+        }
+    );
+    let flow = peek(c, "flow");
+    let fields = two(
+        leaf(param, "param"),
+        leaf(
+            ty,
+            if flow
+            {
+                "before"
+            }
+            else
+            {
+                "type"
+            }
+        )
+    );
+    let out = tree(c, here(c), here(id), fields);
+    let after = if flow
+    {
+        expect(name(ty), "/")
+    }
+    else
+    {
+        name(ty)
+    };
+    let end = if flow
+    {
+        name(after)
+    }
+    else
+    {
+        after
+    };
+    let close = if logo
+    {
+        end
+    }
+    else
+    {
+        expect(
+            end,
+            if lisp
+            {
+                "]"
+            }
+            else
+            {
+                ")"
+            }
+        )
+    };
+    Read(
+        body_start(close),
+        if flow
+        {
+            attach(out, leaf(after, "after"))
+        }
+        else
+        {
+            out
+        }
+    )
+}
+
+fn delimiter(c: Pos) -> Text
+{
+    if style(c) == 1
+    {
+        "}"
+    }
+    else
+    {
+        if style(c) == 2
+        {
+            "<dedent>"
+        }
+        else
+        {
+            if style(c) == 6
+            {
+                ")"
+            }
+            else
+            {
+                "end"
+            }
+        }
+    }
+}
+
+fn close(c: Pos, out: Node) -> Read
+{
+    let end = delimiter(c);
+    let after = expect(c, end);
+    Read(
+        if end == "end"
+        {
+            expect(after, "<newline>")
+        }
+        else
+        {
+            after
+        },
+        out
+    )
+}
+
+fn identifier(c: Pos) -> Pos
+{
+    if style(c) == 4
+    {
+        expect(c, ":")
+    }
+    else
+    {
+        c
+    }
+}
+
+fn
+
+law(c: Pos, out: Node) -> Read
+{
+    let dialect = style(c);
+    let goal = if dialect == 4
+    {
+        logo_expr(c)
+    }
+    else
+    {
+        if dialect == 6
+        {
+            lisp_expr(c)
+        }
+        else
+        {
+            expression(c)
+        }
+    };
+    let sep = if dialect == 6
+    {
+        "("
+    }
+    else
+    {
+        if dialect == 1
+        {
+            ";"
+        }
+        else
+        {
+            "<newline>"
+        }
+    };
+    let tactic = expect(expect(rest(goal), sep), "by");
+    let steps = attach(attach(out, node(goal)), leaf(tactic, "tactic"));
+    let cases_tactic = peek(tactic, "cases");
+    let arg = if cases_tactic
+    {
+        identifier(name(tactic))
+    }
+    else
+    {
+        name(tactic)
+    };
+    let end = if cases_tactic
+    {
+        name(arg)
+    }
+    else
+    {
+        arg
+    };
+    let finish = if dialect == 1
+    {
+        soft(end, ";")
+    }
+    else
+    {
+        expect(
+            end,
+            if dialect == 6
+            {
+                ")"
+            }
+            else
+            {
+                "<newline>"
+            }
+        )
+    };
+    close(
+        finish,
+        if cases_tactic
+        {
+            attach(steps, leaf(arg, "arg"))
+        }
+        else
+        {
+            steps
+        }
+    )
+}
+
+fn input_count(op: Text) -> Int
+{
+    if op == "push" || op == "move" || op == "capture" || op == "call"
+    {
+        2
+    }
+    else
+    {
+        if op == "pop" || op == "size" || op == "end_borrow"
+        {
+            1
+        }
+        else
+        {
+            if op == "borrow"
+            {
+                3
+            }
+            else
+            {
+                0
+            }
+        }
+    }
+}
+
+fn parens(c: Pos) -> Bool
+{
+    style(c) == 1 || style(c) == 2 || style(c) == 5
+}
+
+fn transition_end(c: Pos, step: Node) -> Read
+{
+    let end = if parens(c) || style(c) == 6
+    {
+        expect(c, ")")
+    }
+    else
+    {
+        c
+    };
+    let stop = if style(c) == 6
+    {
+        end
+    }
+    else
+    {
+        expect(
+            end,
+            if style(c) == 1
+            {
+                ";"
+            }
+            else
+            {
+                "<newline>"
+            }
+        )
+    };
+    Read(stop, step)
+}
+
+fn arguments(c: Pos, step: Node, remaining: Int) -> Read
+{
+    if stuck(c) || remaining == 0
+    {
+        transition_end(c, step)
+    }
+    else
+    {
+        argument(c, step, remaining)
+    }
+}
+
+fn argument(c: Pos, step: Node, remaining: Int) -> Read
+{
+    let op = Node_value(step);
+    let literal = remaining == 1 && (op == "push" || op == "call");
+    let start = if literal
+    {
+        c
+    }
+    else
+    {
+        identifier(c)
+    };
+    let decimal = if eof(start)
+    {
+        fail(start, "!unexpected end of file")
+    }
+    else
+    {
+        if kind(start) == 2
+        {
+            next(start)
+        }
+        else
+        {
+            fail(start, "!expected a Whole stack element")
+        }
+    };
+    let after = if literal
+    {
+        decimal
+    }
+    else
+    {
+        name(start)
+    };
+    let stop = if remaining > 1 && parens(c)
+    {
+        expect(after, ",")
+    }
+    else
+    {
+        after
+    };
+    arguments(
+        stop,
+        attach(
+            step,
+            leaf(
+                start,
+                if literal
+                {
+                    "literal"
+                }
+                else
+                {
+                    "arg"
+                }
+            )
+        ),
+        remaining - 1
+    )
+}
+
+fn transition(c: Pos) -> Read
+{
+    let op = if style(c) == 6
+    {
+        expect(c, "(")
+    }
+    else
+    {
+        c
+    };
+    let count = input_count(here(op));
+    let after = name(op);
+    let start = if parens(op)
+    {
+        expect(after, "(")
+    }
+    else
+    {
+        after
+    };
+    let label = if peek(op, "end_borrow")
+    {
+        "end"
+    }
+    else
+    {
+        here(op)
+    };
+    let step = tree(op, "step", label, empty());
+    if count == 0
+    {
+        Read(fail(after, text_concat("!unknown Flow operation ", here(op))), step)
+    }
+    else
+    {
+        arguments(start, step, count)
+    }
+}
+
+fn steps(c: Pos, out: Node) -> Read
+{
+    if stuck(c) || peek(c, delimiter(c))
+    {
+        close(c, out)
+    }
+    else
+    {
+        append_step(transition(c), out)
+    }
+}
+
+fn append_step(p: Read, out: Node) -> Read
+{
+    steps(rest(p), attach(out, node(p)))
+}
+
+fn extra(c: Pos) -> Read
+{
+    let p = header(c);
+    if peek(c, "law")
+    {
+        law(rest(p), node(p))
+    }
+    else
+    {
+        steps(rest(p), node(p))
+    }
+}

@@ -1,0 +1,181 @@
+module LawSolver
+grants
+
+import LawReader (
+    Spec,
+    Laws,
+    readSpec,
+    validSpec
+)
+import LawSMT (
+    Query,
+    query
+)
+
+export
+    Verdict,
+    Evidence,
+    classify,
+    verify,
+    verifyText,
+    verdictName,
+    verified
+
+// Each call checks one universally quantified law over the reader profile.
+// A satisfiable negation is an unconfirmed candidate, never a replayed
+// counterexample. This layer does not run user examples or native adapters.
+enum Verdict
+{
+    Proved,
+    Inconsistent,
+    UndefinedCandidate,
+    CounterexampleCandidate,
+    Inconclusive,
+    SolverFailure,
+    Unsupported
+}
+
+struct Evidence
+{
+    verdict: Verdict,
+    task: Query,
+    status: Int,
+    stdout: Text,
+    stderr: Text
+}
+
+fn verdictName(v: Verdict) -> Text
+{
+    cases(
+        v,
+        Proved(), "proved",
+        Inconsistent(), "inconsistent",
+        UndefinedCandidate(), "possible undefined operation",
+        CounterexampleCandidate(), "possible counterexample",
+        Inconclusive(), "incomplete",
+        SolverFailure(), "solver failure",
+        Unsupported(), "unsupported"
+    )
+}
+
+fn verified(e: Evidence) -> Bool
+{
+    cases(Evidence_verdict(e), Proved(), true, _, false)
+}
+
+// Require an exact, complete three-result transcript from the trusted
+// solver. A prefix that happens to end in unsat cannot certify a law.
+fn results(t: Text) -> Verdict
+{
+    if t == "sat\nunsat\nunsat\n"
+    {
+        Proved()
+    }
+    else
+    {
+        if t == "sat\nunsat\nsat\n"
+        {
+            CounterexampleCandidate()
+        }
+        else
+        {
+            if t == "sat\nsat\nsat\n" || t == "sat\nsat\nunsat\n" || t == "sat\nsat\nunknown\n"
+            {
+                UndefinedCandidate()
+            }
+            else
+            {
+                if t == "unsat\nunsat\nunsat\n"
+                {
+                    Inconsistent()
+                }
+                else
+                {
+                    if t == "sat\nunsat\nunknown\n" || t == "sat\nunknown\nsat\n"
+                        || t == "sat\nunknown\nunsat\n" || t == "sat\nunknown\nunknown\n"
+                        || t == "unknown\nunknown\nunknown\n"
+                    {
+                        Inconclusive()
+                    }
+                    else
+                    {
+                        SolverFailure()
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn classify(status: Int, stdout: Text, stderr: Text) -> Verdict
+{
+    if status != 0 || stderr != ""
+    {
+        SolverFailure()
+    }
+    else
+    {
+        results(stdout)
+    }
+}
+
+fn capture(q: Query, c: Child) -> Evidence
+{
+    let status = child_status(c);
+    let out = decode_utf8(child_stdout(c));
+    let err = decode_utf8(child_stderr(c));
+    Evidence(classify(status, out, err), q, status, out, err)
+}
+
+fn verify(spec: Spec, i: Int) -> Evidence needs { Process }
+{
+    let q = query(spec, i);
+    let argv = argument(argument(arguments(), "-in"), "-smt2");
+    if Query_problem(q) != "" || Query_program(q) == ""
+    {
+        Evidence(Unsupported(), q, -1, "", Query_problem(q))
+    }
+    else
+    {
+        capture(q, launch(tool("z3"), argv, utf8(Query_program(q))))
+    }
+}
+
+fn report(e: Evidence) -> Text
+{
+    let name = Query_name(Evidence_task(e));
+    let status = verdictName(Evidence_verdict(e));
+    text_concat(text_concat(name, " — "), text_concat(status, "\n"))
+}
+
+fn all(spec: Spec, i: Int, out: Text) -> Text needs { Process }
+{
+    if i == Laws_len(Spec_laws(spec))
+    {
+        out
+    }
+    else
+    {
+        all(spec, i + 1, text_concat(out, report(verify(spec, i))))
+    }
+}
+
+fn verifyText(source: Text) -> Text needs { Process }
+{
+    let spec = readSpec(source);
+    if !validSpec(spec)
+    {
+        text_concat("unsupported — ", Spec_problem(spec))
+    }
+    else
+    {
+        if Laws_len(Spec_laws(spec)) == 0
+        {
+            "not verified — no laws"
+        }
+        else
+        {
+            all(spec, 0, "")
+        }
+    }
+}

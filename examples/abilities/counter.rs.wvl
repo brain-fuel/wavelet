@@ -1,0 +1,135 @@
+module Counter
+
+export
+    Task,
+    Resume,
+    Answer,
+    pure_value,
+    change,
+    inspect,
+    pick,
+    and_then,
+    writable,
+    readonly,
+    both,
+    closed,
+    remember
+
+type Resume = fn(Int) -> Task
+
+enum Task
+{
+    Done(value: Int),
+    Inspect(k: Resume),
+    Change(delta: Int, k: Resume),
+    Pick(a: Int, b: Int, k: Resume)
+}
+
+enum Answer
+{
+    Ok(value: Int),
+    Denied(operation: Text)
+}
+
+fn pure_value(x: Int) -> Task
+{
+    Done(x)
+}
+
+fn inspect() -> Task
+{
+    Inspect(pure_value)
+}
+
+fn change(n: Int) -> Task
+{
+    Change(n, pure_value)
+}
+
+fn pick(a: Int, b: Int) -> Task
+{
+    Pick(a, b, pure_value)
+}
+
+// Extend a suspended program by composing the remaining continuations.
+fn continue_with(k: Resume, tail: Resume, x: Int) -> Task
+{
+    and_then(k(x), tail)
+}
+
+fn and_then(task: Task, tail: Resume) -> Task
+{
+    cases(
+        task,
+        Done(x), tail(x),
+        Inspect(k), Inspect(continue_with(k, tail)),
+        Change(n, k), Change(n, continue_with(k, tail)),
+        Pick(lo, hi, k), Pick(lo, hi, continue_with(k, tail))
+    )
+}
+
+fn collect(a: Answer, b: Answer) -> Answer
+{
+    cases(
+        a,
+        Ok(x), cases(b, Ok(y), Ok(x + y), Denied(reason), Denied(reason)),
+        Denied(reason), Denied(reason)
+    )
+}
+
+// All handler state is an ordinary value. Each branch starts from the same
+// snapshot. A policy can instead refuse to resume a particular request.
+fn handle(task: Task, state: Int, write: Bool, explore: Bool) -> Answer
+{
+    cases(
+        task,
+        Done(x), Ok(x),
+        Inspect(k), handle(k(state), state, write, explore),
+        Change(n, k), if write
+        {
+            handle(k(state + n), state + n, write, explore)
+        }
+        else
+        {
+            Denied("Change")
+        },
+        Pick(a, b, k), if explore
+        {
+            collect(handle(k(a), state, write, explore), handle(k(b), state, write, explore))
+        }
+        else
+        {
+            handle(k(a), state, write, explore)
+        }
+    )
+}
+
+fn writable(task: Task) -> Answer
+{
+    handle(task, 40, true, false)
+}
+
+fn readonly(task: Task) -> Answer
+{
+    handle(task, 40, false, false)
+}
+
+fn both(task: Task) -> Answer
+{
+    handle(task, 40, true, true)
+}
+
+fn closed(task: Task) -> Answer
+{
+    cases(task, Done(x), Ok(x), _, Denied("Unhandled"))
+}
+
+fn remember(x: Int) -> Task
+{
+    and_then(change(x), read_again)
+}
+
+fn read_again(previous: Int) -> Task
+{
+    inspect()
+}

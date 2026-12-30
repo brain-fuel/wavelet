@@ -1,0 +1,202 @@
+module Prefix
+
+import Stream (
+    Pos,
+    Read,
+    here,
+    peek,
+    next,
+    expect,
+    name,
+    fail,
+    stuck,
+    kind,
+    node,
+    rest,
+    tree,
+    leaf,
+    style
+)
+import Syntax (
+    Node,
+    Children,
+    attach,
+    one,
+    two,
+    empty
+)
+
+export
+    boolean_or_number,
+    binary_name,
+    error_node,
+    field_node,
+    option_match,
+    ReaderFn
+
+type ReaderFn = fn(Pos) -> Read
+
+struct Choices
+{
+    none: Node,
+    some: Node,
+    binder: Text,
+    count: Int,
+    found: Bool
+}
+
+fn boolean_or_number(c: Pos) -> Bool
+{
+    let word = here(c);
+    kind(c) == 2 || word == "true" || word == "false" || word == "True" || word == "False"
+}
+
+fn binary_name(word: Text) -> Text
+{
+    if word == "&&"
+    {
+        "and"
+    }
+    else
+    {
+        if word == "||"
+        {
+            "or"
+        }
+        else
+        {
+            word
+        }
+    }
+}
+
+fn error_node(c: Pos, message: Text) -> Read
+{
+    Read(fail(c, text_concat("!", message)), leaf(c, "error"))
+}
+
+fn field_node(id: Pos, ty: Pos, value: Text) -> Node
+{
+    tree(id, "field", here(id), one(tree(ty, "type", value, empty())))
+}
+
+// The last two children always denote None and Some in that order.
+// Retain each branch's source coordinates even if the order changes.
+fn choices(start: Pos, c: Pos, value: Node, arms: Choices, parse: ReaderFn) -> Read
+{
+    let end = if style(c) == 4
+    {
+        "]"
+    }
+    else
+    {
+        ")"
+    };
+    if stuck(c)
+    {
+        Read(c, value)
+    }
+    else
+    {
+        if peek(c, end)
+        {
+            if Choices_count(arms) == 2 && Choices_found(arms) && Choices_binder(arms) != ""
+            {
+                assemble(start, c, value, arms)
+            }
+            else
+            {
+                error_node(start, "match requires one None and one Some arm")
+            }
+        }
+        else
+        {
+            choice(start, expect(c, "["), value, arms, parse)
+        }
+    }
+}
+
+fn choice(start: Pos, tag: Pos, value: Node, arms: Choices, parse: ReaderFn) -> Read
+{
+    let after = name(tag);
+    let count = Choices_count(arms) + 1;
+    if stuck(after)
+    {
+        Read(after, value)
+    }
+    else
+    {
+        if peek(tag, "None")
+        {
+            none_arm(start, after, value, arms, count, parse)
+        }
+        else
+        {
+            if peek(tag, "Some")
+            {
+                some_arm(start, tag, after, value, arms, count, parse)
+            }
+            else
+            {
+                error_node(start, text_concat("unknown Option pattern ", here(tag)))
+            }
+        }
+    }
+}
+
+fn option_match(start: Pos, parse: ReaderFn) -> Read
+{
+    let input = parse(next(start));
+    let c = rest(input);
+    let arms = Choices(node(input), node(input), "", 0, false);
+    choices(
+        start,
+        if style(c) == 4
+        {
+            expect(c, "[")
+        }
+        else
+        {
+            c
+        },
+        node(input),
+        arms,
+        parse
+    )
+}
+
+fn assemble(start: Pos, c: Pos, value: Node, arms: Choices) -> Read
+{
+    let args = Children_push(two(value, Choices_none(arms)), Choices_some(arms));
+    Read(next(c), tree(start, "match", Choices_binder(arms), args))
+}
+
+fn none_arm(start: Pos, after: Pos, value: Node, arms: Choices, count: Int, parse: ReaderFn) -> Read
+{
+    let branch = parse(after);
+    let updated = Choices(node(branch), Choices_some(arms), Choices_binder(arms), count, true);
+    choices(start, expect(rest(branch), "]"), value, updated, parse)
+}
+
+fn some_arm(
+    start: Pos,
+    tag: Pos,
+    after: Pos,
+    value: Node,
+    arms: Choices,
+    count: Int,
+    parse: ReaderFn
+) -> Read
+{
+    let id = if style(tag) == 4
+    {
+        expect(after, ":")
+    }
+    else
+    {
+        after
+    };
+    let branch = parse(name(id));
+    let updated = Choices(Choices_none(arms), node(branch), here(id), count, Choices_found(arms));
+    choices(start, expect(rest(branch), "]"), value, updated, parse)
+}

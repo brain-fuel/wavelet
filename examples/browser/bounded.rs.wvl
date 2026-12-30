@@ -1,0 +1,32 @@
+// An Elm-style update function. A negative result resets the model to zero.
+fn main(model: Int, change: Int) -> Int
+    requires
+    {
+        model >= 0 && model <= 100
+    }
+    requires
+    {
+        change >= -1 && change <= 1
+    }
+    ensures
+    {
+        result >= 0 && result <= 100
+    }
+{
+    let next = model + change;
+    if next < 0
+    {
+        0
+    }
+    else
+    {
+        if next > 100
+        {
+            100
+        }
+        else
+        {
+            next
+        }
+    }
+}

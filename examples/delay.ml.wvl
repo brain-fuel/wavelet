@@ -1,0 +1,15 @@
+delay : Int -> Int -> Int
+delay now_s due =
+  requires now_s >= 0
+  requires due >= 0
+  ensures result >= 0
+  ensures result <= due
+  let remaining = due - now_s in
+  if remaining > 0 then remaining else 0
+
+main : Int -> Unit needs Clock, Console
+main due =
+  requires due >= 0
+  let t = now () in
+  let safe = if t >= 0 then t else 0 in
+  print (delay safe due)

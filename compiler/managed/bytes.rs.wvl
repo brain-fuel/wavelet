@@ -1,0 +1,498 @@
+module ManagedBytes
+
+import TypeData (
+    FlagsByName
+)
+import ManagedStack (
+    Instruction,
+    Stream,
+    Plan
+)
+
+export
+    Offsets,
+    Body,
+    encode
+
+// Symbols are already allocated constant-pool indices or MethodDef tokens.
+// The two targets use different byte orders and branch reference points.
+struct Target
+{
+    jvm: Bool,
+    refs: FlagsByName,
+    args: Int
+}
+
+type Offsets = Vec<Int>
+type Positions = Map<Int,
+    Int>
+type Chunks = Vec<Bytes>
+
+struct Layout
+{
+    chunks: Chunks,
+    labels: Positions,
+    offsets: Offsets,
+    size: Int
+}
+
+struct Body
+{
+    bytes: Bytes,
+    offsets: Offsets
+}
+
+fn byte(out: Buffer, b: Int) -> Buffer needs { State }
+{
+    buffer_push(out, b)
+}
+
+fn word(out: Buffer, n: Int, little: Bool) -> Buffer needs { State }
+{
+    buffer_append(out, pack_uint(to_uint(n), 2, little))
+}
+
+fn token(t: Target, name: Text) -> Int
+{
+    FlagsByName_get(Target_refs(t), name)
+}
+
+fn decimal(s: Text, i: Int, n: Int) -> Int
+{
+    if i == text_len(s)
+    {
+        n
+    }
+    else
+    {
+        decimal(s, i + 1, n * 10 - (char_code(text_at(s, i)) - 48))
+    }
+}
+
+fn number(s: Text) -> Int
+{
+    if text_at(s, 0) == '-'
+    {
+        decimal(s, 1, 0)
+    }
+    else
+    {
+        -decimal(s, 0, 0)
+    }
+}
+
+fn constant(t: Target, out: Buffer, s: Text) -> Buffer needs { State }
+{
+    if Target_jvm(t)
+    {
+        word(byte(out, 20), token(t, text_concat("constant:", s)), false)
+    }
+    else
+    {
+        buffer_append(byte(out, 33), pack_int(number(s), 8, true))
+    }
+}
+
+fn call(t: Target, out: Buffer, name: Text) -> Buffer needs { State }
+{
+    let refid = token(t, name);
+    if Target_jvm(t)
+    {
+        word(byte(out, 184), refid, false)
+    }
+    else
+    {
+        buffer_append(byte(out, 40), pack_int(refid, 4, true))
+    }
+}
+
+fn slot_jvm(out: Buffer, op: Int, i: Int) -> Buffer needs { State }
+{
+    if i <= 255
+    {
+        byte(byte(out, op), i)
+    }
+    else
+    {
+        word(byte(byte(out, 196), op), i, false)
+    }
+}
+
+fn slot(t: Target, out: Buffer, read_slot: Bool, index: Int) -> Buffer needs { State }
+{
+    let argc = Target_args(t);
+    let arg = index < argc;
+    let code = if arg
+    {
+        9
+    }
+    else
+    {
+        if read_slot
+        {
+            12
+        }
+        else
+        {
+            14
+        }
+    };
+    if Target_jvm(t)
+    {
+        slot_jvm(
+            out,
+            if read_slot
+            {
+                22
+            }
+            else
+            {
+                55
+            },
+            2 * index
+        )
+    }
+    else
+    {
+        word(
+            byte(byte(out, 254), code),
+            if arg
+            {
+                index
+            }
+            else
+            {
+                index - argc
+            },
+            true
+        )
+    }
+}
+// CIL uses initlocals. JVM frames describe all locals as initialized longs.
+fn prefix(t: Target, n: Int, i: Int, out: Buffer) -> Buffer needs { State }
+{
+    if !Target_jvm(t) || i == n
+    {
+        out
+    }
+    else
+    {
+        prefix(t, n, i + 1, slot(t, byte(out, 9), false, Target_args(t) + i))
+    }
+}
+
+fn branch_jvm(test: Text) -> Int
+{
+    if test == "=="
+    {
+        153
+    }
+    else
+    {
+        if test == "!="
+        {
+            154
+        }
+        else
+        {
+            if test == "<"
+            {
+                155
+            }
+            else
+            {
+                if test == ">="
+                {
+                    156
+                }
+                else
+                {
+                    if test == ">"
+                    {
+                        157
+                    }
+                    else
+                    {
+                        158
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn branch_clr(test: Text) -> Int
+{
+    if test == ""
+    {
+        56
+    }
+    else
+    {
+        if test == "=="
+        {
+            59
+        }
+        else
+        {
+            if test == ">="
+            {
+                60
+            }
+            else
+            {
+                if test == ">"
+                {
+                    61
+                }
+                else
+                {
+                    if test == "<="
+                    {
+                        62
+                    }
+                    else
+                    {
+                        if test == "<"
+                        {
+                            63
+                        }
+                        else
+                        {
+                            64
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn jump(t: Target, out: Buffer, test: Text) -> Buffer needs { State }
+{
+    if !Target_jvm(t)
+    {
+        byte(out, branch_clr(test))
+    }
+    else
+    {
+        if test == ""
+        {
+            byte(out, 167)
+        }
+        else
+        {
+            byte(byte(out, 148), branch_jvm(test))
+        }
+    }
+}
+
+fn operation(t: Target, ins: Instruction, out: Buffer) -> Buffer needs { State }
+{
+    let op = Instruction_op(ins);
+    let key = Instruction_key(ins);
+    let jvm = Target_jvm(t);
+    if op == "label"
+    {
+        out
+    }
+    else
+    {
+        if op == "return"
+        {
+            byte(
+                out,
+                if jvm
+                {
+                    173
+                }
+                else
+                {
+                    42
+                }
+            )
+        }
+        else
+        {
+            if op == "const"
+            {
+                constant(t, out, key)
+            }
+            else
+            {
+                if op == "load" || op == "store"
+                {
+                    slot(t, out, op == "load", Instruction_index(ins))
+                }
+                else
+                {
+                    if op == "branch"
+                    {
+                        jump(t, out, key)
+                    }
+                    else
+                    {
+                        if op == "call"
+                        {
+                            call(t, out, text_concat("method:", key))
+                        }
+                        else
+                        {
+                            if op == "requires" || op == "ensures"
+                            {
+                                byte(
+                                    call(t, out, op),
+                                    if jvm
+                                    {
+                                        88
+                                    }
+                                    else
+                                    {
+                                        38
+                                    }
+                                )
+                            }
+                            else
+                            {
+                                if !jvm && (op == "+" || op == "-" || op == "*")
+                                {
+                                    byte(
+                                        out,
+                                        if op == "+"
+                                        {
+                                            214
+                                        }
+                                        else
+                                        {
+                                            if op == "-"
+                                            {
+                                                218
+                                            }
+                                            else
+                                            {
+                                                216
+                                            }
+                                        }
+                                    )
+                                }
+                                else
+                                {
+                                    call(t, out, op)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn layout(t: Target, s: Stream, i: Int, state: Layout) -> Layout needs { State }
+{
+    if i == Stream_len(s)
+    {
+        state
+    }
+    else
+    {
+        place(t, s, i, state, Stream_get(s, i))
+    }
+}
+
+fn place(t: Target, s: Stream, i: Int, state: Layout, ins: Instruction) -> Layout needs { State }
+{
+    let bytes = buffer_freeze(operation(t, ins, buffer_new()));
+    let pos = Layout_size(state);
+    let op = Instruction_op(ins);
+    let width = if op != "branch"
+    {
+        0
+    }
+    else
+    {
+        if Target_jvm(t)
+        {
+            2
+        }
+        else
+        {
+            4
+        }
+    };
+    let labels = if op == "label"
+    {
+        Positions_put(Layout_labels(state), Instruction_index(ins), pos)
+    }
+    else
+    {
+        Layout_labels(state)
+    };
+    let offsets = Offsets_push(Layout_offsets(state), pos);
+    let chunks = Chunks_push(Layout_chunks(state), bytes);
+    layout(t, s, i + 1, Layout(chunks, labels, offsets, pos + byte_len(bytes) + width))
+}
+
+fn write(t: Target, s: Stream, i: Int, positions: Layout, out: Buffer) -> Bytes needs { State }
+{
+    if i == Stream_len(s)
+    {
+        buffer_freeze(out)
+    }
+    else
+    {
+        piece(t, s, i, positions, out, Stream_get(s, i), Chunks_get(Layout_chunks(positions), i))
+    }
+}
+
+fn piece(
+    t: Target,
+    s: Stream,
+    i: Int,
+    positions: Layout,
+    out: Buffer,
+    ins: Instruction,
+    bytes: Bytes
+) -> Bytes needs { State }
+{
+    let end = Offsets_get(Layout_offsets(positions), i) + byte_len(bytes);
+    let prefix_bytes = buffer_append(out, bytes);
+    let next = if Instruction_op(ins) == "branch"
+    {
+        displacement(
+            t,
+            prefix_bytes,
+            end,
+            Positions_get(Layout_labels(positions), Instruction_index(ins))
+        )
+    }
+    else
+    {
+        prefix_bytes
+    };
+    write(t, s, i + 1, positions, next)
+}
+
+fn displacement(t: Target, out: Buffer, end: Int, dest: Int) -> Buffer needs { State }
+{
+    if Target_jvm(t)
+    {
+        buffer_append(out, pack_int(dest - (end - 1), 2, false))
+    }
+    else
+    {
+        buffer_append(out, pack_int(dest - (end + 4), 4, true))
+    }
+}
+
+fn encode(jvm: Bool, refs: FlagsByName, p: Plan) -> Body needs { State }
+{
+    let target = Target(jvm, refs, Plan_params(p));
+    let initial = buffer_freeze(prefix(target, Plan_locals(p), 0, buffer_new()));
+    let start = Layout(Chunks_empty(), Positions_empty(), Offsets_empty(), byte_len(initial));
+    let result = layout(target, Plan_stream(p), 0, start);
+    Body(
+        write(target, Plan_stream(p), 0, result, buffer_append(buffer_new(), initial)),
+        Layout_offsets(result)
+    )
+}

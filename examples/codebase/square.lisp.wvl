@@ -1,0 +1,5 @@
+(defn square [heading: Int] -> Int
+  (turn (turn (turn (turn heading)))))
+
+(defn test_closed [] -> Bool
+  (== (square 15) 15))

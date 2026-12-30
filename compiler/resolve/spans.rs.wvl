@@ -1,0 +1,276 @@
+module ResolveSpans
+
+import Reader (
+    Cursor,
+    advance,
+    row,
+    column,
+    kind,
+    here,
+    eof
+)
+import Syntax (
+    Node,
+    Children
+)
+import ResolveScope (
+    shape,
+    child
+)
+
+export
+    Span,
+    Ranges,
+    Mark,
+    ranges,
+    seek
+// Input has already parsed successfully. Walk each declaration in lexical
+// order to recover punctuation (including redundant grouping). Keep both
+// raw exclusive ends and stage-zero's one-column literal placeholder.
+struct Span
+{
+    line: Int,
+    column: Int,
+    start_row: Int,
+    start_col: Int,
+    end_row: Int,
+    end_col: Int,
+    normalized: Int
+}
+
+type Ranges = Vec<Span>
+
+struct Mark
+{
+    last: Cursor,
+    next: Cursor,
+    spans: Ranges
+}
+
+fn before(c: Cursor, n: Node) -> Bool
+{
+    row(c) < Node_line(n) || (row(c) == Node_line(n) && column(c) < Node_column(n))
+}
+
+fn seek(c: Cursor, n: Node) -> Cursor
+{
+    if eof(c) || !before(c, n)
+    {
+        c
+    }
+    else
+    {
+        seek(advance(c), n)
+    }
+}
+
+fn step(c: Cursor, spans: Ranges) -> Mark
+{
+    Mark(c, advance(c), spans)
+}
+
+fn skip(m: Mark) -> Mark
+{
+    step(Mark_next(m), Mark_spans(m))
+}
+
+fn range(n: Node, start: Cursor, last: Cursor) -> Span
+{
+    let stop = Cursor_after(last);
+    Span(
+        Node_line(n),
+        Node_column(n),
+        row(start),
+        column(start),
+        row(last),
+        stop,
+        if kind(last) == 4
+        {
+            column(last) + 1
+        }
+        else
+        {
+            stop
+        }
+    )
+}
+
+fn stamp(m: Mark, n: Node, start: Cursor, slot: Int) -> Mark
+{
+    with_Mark_spans(m, Ranges_set(Mark_spans(m), slot, range(n, start, Mark_last(m))))
+}
+
+fn args(m: Mark, n: Node, i: Int) -> Mark
+{
+    if i == shape(n)
+    {
+        skip(m)
+    }
+    else
+    {
+        args(
+            visit(
+                if i == 0
+                {
+                    m
+                }
+                else
+                {
+                    skip(m)
+                },
+                child(n, i)
+            ),
+            n,
+            i + 1
+        )
+    }
+}
+
+fn conditional(m: Mark, n: Node) -> Mark
+{
+    let cond = visit(skip(m), child(n, 0));
+    let yes = visit(skip(cond), child(n, 1));
+    let no = visit(skip(skip(skip(yes))), child(n, 2));
+    skip(no)
+}
+// If the first matching ')' precedes a binary operator, that pair
+// belongs to the left operand rather than the enclosing expression.
+fn wraps(c: Cursor, n: Node, depth: Int) -> Bool
+{
+    if eof(c) || !before(c, n)
+    {
+        true
+    }
+    else
+    {
+        if depth == 1 && here(c) == ")"
+        {
+            false
+        }
+        else
+        {
+            wraps(
+                advance(c),
+                n,
+                depth + (
+                    if here(c) == "("
+                    {
+                        1
+                    }
+                    else
+                    {
+                        if here(c) == ")"
+                        {
+                            -1
+                        }
+                        else
+                        {
+                            0
+                        }
+                    }
+                )
+            )
+        }
+    }
+}
+
+fn walk(m: Mark, n: Node) -> Mark
+{
+    let c = Mark_next(m);
+    let tag = Node_tag(n);
+    if here(c) == "(" && wraps(advance(c), n, 1)
+    {
+        skip(walk(skip(m), n))
+    }
+    else
+    {
+        if tag == "if"
+        {
+            conditional(m, n)
+        }
+        else
+        {
+            if tag == "call"
+            {
+                args(skip(skip(m)), n, 0)
+            }
+            else
+            {
+                if shape(n) == 2
+                {
+                    visit(skip(visit(m, child(n, 0))), child(n, 1))
+                }
+                else
+                {
+                    if shape(n) == 1
+                    {
+                        visit(skip(m), child(n, 0))
+                    }
+                    else
+                    {
+                        skip(m)
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn reserve(m: Mark, n: Node) -> Mark
+{
+    let c = Mark_next(m);
+    with_Mark_spans(m, Ranges_push(Mark_spans(m), range(n, c, c)))
+}
+
+fn visit(m: Mark, n: Node) -> Mark
+{
+    stamp(walk(reserve(m, n), n), n, Mark_next(m), Ranges_len(Mark_spans(m)))
+}
+
+fn block(m: Mark, n: Node, i: Int) -> Mark
+{
+    if i == shape(n)
+    {
+        skip(m)
+    }
+    else
+    {
+        block(clause(m, child(n, i)), n, i + 1)
+    }
+}
+
+fn clause(m: Mark, part: Node) -> Mark
+{
+    let tag = Node_tag(part);
+    let c = seek(Mark_next(m), part);
+    let start = with_Mark_next(m, c);
+    if tag == "body"
+    {
+        visit(start, child(part, 0))
+    }
+    else
+    {
+        if tag == "let"
+        {
+            skip(visit(skip(skip(skip(start))), child(part, 0)))
+        }
+        else
+        {
+            if tag == "requires" || tag == "ensures"
+            {
+                skip(visit(skip(skip(start)), child(part, 0)))
+            }
+            else
+            {
+                start
+            }
+        }
+    }
+}
+
+fn ranges(c: Cursor, n: Node) -> Mark
+{
+    let first = seek(c, n);
+    let m = Mark(first, first, Ranges_empty());
+    stamp(block(reserve(m, n), n, 0), n, first, 0)
+}

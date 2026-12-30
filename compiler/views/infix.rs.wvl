@@ -1,0 +1,647 @@
+module ViewExpr
+
+import Stream (
+    Pos,
+    Read,
+    here,
+    peek,
+    next,
+    expect,
+    name,
+    fail,
+    stuck,
+    kind,
+    eof,
+    row,
+    column,
+    node,
+    rest,
+    tree,
+    leaf,
+    style,
+    rich,
+    range,
+    soft
+)
+import Syntax (
+    Node,
+    Children,
+    attach,
+    one,
+    two,
+    empty
+)
+
+export
+    expression,
+    pattern
+
+struct Arms
+{
+    none: Node,
+    some: Node,
+    variable: Text,
+    total: Int,
+    seen: Bool
+}
+
+fn precedence(word: Text) -> Int
+{
+    if word == "|>"
+    {
+        1
+    }
+    else
+    {
+        if word == "||" || word == "or"
+        {
+            2
+        }
+        else
+        {
+            if word == "&&" || word == "and"
+            {
+                3
+            }
+            else
+            {
+                if word == "==" || word == "!="
+                {
+                    4
+                }
+                else
+                {
+                    if word == "<" || word == ">" || word == "<=" || word == ">="
+                    {
+                        5
+                    }
+                    else
+                    {
+                        if word == "+" || word == "-"
+                        {
+                            6
+                        }
+                        else
+                        {
+                            if word == "*" || word == "/" || word == "%"
+                            {
+                                7
+                            }
+                            else
+                            {
+                                -1
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn operator(word: Text) -> Text
+{
+    if word == "&&"
+    {
+        "and"
+    }
+    else
+    {
+        if word == "||"
+        {
+            "or"
+        }
+        else
+        {
+            word
+        }
+    }
+}
+
+fn literal(c: Pos) -> Bool
+{
+    let t = here(c);
+    kind(c) == 2 || t == "true" || t == "false" || t == "True" || t == "False"
+}
+
+fn py_if(left: Read) -> Read
+{
+    let test = expr(next(rest(left)), 1);
+    let no = expr(expect(rest(test), "else"), 0);
+    let yes = node(left);
+    let args = Children_push(two(node(test), yes), node(no));
+    Read(rest(no), Node("if", "", Node_line(yes), Node_column(yes), args))
+}
+
+fn pair(left: Read, op: Pos, strength: Int) -> Read
+{
+    let right = expr(next(op), strength + 1);
+    Read(rest(right), tree(op, operator(here(op)), "", two(node(left), node(right))))
+}
+
+fn pipeline(left: Read, op: Pos) -> Read
+{
+    let id = next(op);
+    let call = tree(op, "call", here(id), one(node(left)));
+    if style(op) == 5
+    {
+        call_args(name(id), call)
+    }
+    else
+    {
+        Read(fail(op, "!pipelines use the Elixir front end"), call)
+    }
+}
+
+fn chain(start: Pos, left: Read, minimum: Int) -> Read
+{
+    let c = rest(left);
+    let strength = precedence(here(c));
+    if stuck(c)
+    {
+        left
+    }
+    else
+    {
+        if strength < minimum
+        {
+            if minimum == 0 && style(c) == 2 && peek(c, "if")
+            {
+                py_if(left)
+            }
+            else
+            {
+                left
+            }
+        }
+        else
+        {
+            chain(
+                start,
+                range(
+                    start,
+                    if strength == 1
+                    {
+                        pipeline(left, c)
+                    }
+                    else
+                    {
+                        pair(left, c, strength)
+                    }
+                ),
+                minimum
+            )
+        }
+    }
+}
+
+fn args(c: Pos, call: Node) -> Read
+{
+    let value = expr(c, 0);
+    let after = rest(value);
+    let more = attach(call, node(value));
+    if peek(after, ",")
+    {
+        args(next(after), more)
+    }
+    else
+    {
+        Read(expect(after, ")"), more)
+    }
+}
+
+fn call_args(c: Pos, call: Node) -> Read
+{
+    if !peek(c, "(")
+    {
+        Read(c, call)
+    }
+    else
+    {
+        if peek(next(c), ")")
+        {
+            Read(next(next(c)), call)
+        }
+        else
+        {
+            args(next(c), call)
+        }
+    }
+}
+
+fn group(c: Pos) -> Read
+{
+    let inside = expr(next(c), 0);
+    Read(expect(rest(inside), ")"), node(inside))
+}
+
+fn plain_word(c: Pos) -> Bool
+{
+    let word = here(c);
+    kind(c) == 1 && word != "then" && word != "else" && word != "in" && word != "and"
+        && word != "or"
+}
+
+fn apply_ml(c: Pos, call: Node) -> Read
+{
+    if stuck(c)
+    {
+        Read(c, call)
+    }
+    else
+    {
+        if peek(c, "(")
+        {
+            if Children_len(Node_children(call)) == 0 && peek(next(c), ")")
+            {
+                Read(next(next(c)), call)
+            }
+            else
+            {
+                continue_ml(group(c), call)
+            }
+        }
+        else
+        {
+            if literal(c) || plain_word(c)
+            {
+                apply_ml(
+                    next(c),
+                    attach(
+                        call,
+                        leaf(
+                            c,
+                            if literal(c)
+                            {
+                                "literal"
+                            }
+                            else
+                            {
+                                "var"
+                            }
+                        )
+                    )
+                )
+            }
+            else
+            {
+                Read(
+                    c,
+                    if Children_len(Node_children(call)) == 0
+                    {
+                        with_Node_tag(call, "var")
+                    }
+                    else
+                    {
+                        call
+                    }
+                )
+            }
+        }
+    }
+}
+
+fn continue_ml(p: Read, call: Node) -> Read
+{
+    apply_ml(rest(p), attach(call, node(p)))
+}
+
+fn variable(c: Pos) -> Read
+{
+    let at = name(c);
+    let call = leaf(c, "call");
+    if style(c) == 3
+    {
+        apply_ml(at, call)
+    }
+    else
+    {
+        if peek(at, "(")
+        {
+            call_args(at, call)
+        }
+        else
+        {
+            Read(at, leaf(c, "var"))
+        }
+    }
+}
+
+fn optional_nl(c: Pos) -> Pos
+{
+    if style(c) == 5
+    {
+        soft(c, "<newline>")
+    }
+    else
+    {
+        c
+    }
+}
+
+fn conditional(c: Pos) -> Read
+{
+    let test = expr(next(c), 0);
+    let marker = if style(c) == 1
+    {
+        "{"
+    }
+    else
+    {
+        if style(c) == 3
+        {
+            "then"
+        }
+        else
+        {
+            "do"
+        }
+    };
+    let yes = expr(optional_nl(expect(rest(test), marker)), 0);
+    let after = if style(c) == 1
+    {
+        expect(rest(yes), "}")
+    }
+    else
+    {
+        optional_nl(rest(yes))
+    };
+    let branch = expect(after, "else");
+    let no = expr(
+        if style(c) == 1
+        {
+            expect(branch, "{")
+        }
+        else
+        {
+            optional_nl(branch)
+        },
+        0
+    );
+    let end = if style(c) == 1
+    {
+        expect(rest(no), "}")
+    }
+    else
+    {
+        if style(c) == 5
+        {
+            expect(optional_nl(rest(no)), "end")
+        }
+        else
+        {
+            rest(no)
+        }
+    };
+    Read(end, tree(c, "if", "", Children_push(two(node(test), node(yes)), node(no))))
+}
+
+fn prefix(c: Pos) -> Read
+{
+    let value = expr(
+        next(c),
+        if style(c) == 2 && peek(c, "not")
+        {
+            4
+        }
+        else
+        {
+            8
+        }
+    );
+    let op = if peek(c, "-")
+    {
+        "neg"
+    }
+    else
+    {
+        "not"
+    };
+    Read(rest(value), tree(c, op, "", one(node(value))))
+}
+
+fn arm_end(c: Pos) -> Pos
+{
+    if style(c) == 2 || style(c) == 5
+    {
+        expect(c, "<newline>")
+    }
+    else
+    {
+        if peek(c, "}")
+        {
+            c
+        }
+        else
+        {
+            expect(c, ",")
+        }
+    }
+}
+
+fn arm_start(c: Pos) -> Pos
+{
+    if style(c) == 2
+    {
+        expect(expect(c, ":"), "return")
+    }
+    else
+    {
+        if style(c) == 1
+        {
+            expect(expect(c, "="), ">")
+        }
+        else
+        {
+            expect(c, "->")
+        }
+    }
+}
+
+fn arm_choice(start: Pos, tag: Pos, value: Node, arms: Arms, end: Text) -> Read
+{
+    let some = peek(tag, "Some");
+    let payload = if style(tag) == 3 || !some
+    {
+        name(tag)
+    }
+    else
+    {
+        expect(name(tag), "(")
+    };
+    let after = if !some
+    {
+        payload
+    }
+    else
+    {
+        if style(tag) == 3
+        {
+            name(payload)
+        }
+        else
+        {
+            expect(name(payload), ")")
+        }
+    };
+    let body = expr(arm_start(after), 0);
+    let total = Arms_total(arms) + 1;
+    let more = if some
+    {
+        Arms(Arms_none(arms), node(body), here(payload), total, Arms_seen(arms))
+    }
+    else
+    {
+        Arms(node(body), Arms_some(arms), Arms_variable(arms), total, true)
+    };
+    if kind(tag) != 1 || stuck(tag)
+    {
+        Read(name(tag), value)
+    }
+    else
+    {
+        if !some && !peek(tag, "None")
+        {
+            Read(fail(start, text_concat("!unknown Option pattern ", here(tag))), value)
+        }
+        else
+        {
+            branches(start, arm_end(rest(body)), value, more, end)
+        }
+    }
+}
+
+fn branches(start: Pos, c: Pos, value: Node, arms: Arms, end: Text) -> Read
+{
+    let args = Children_push(two(value, Arms_none(arms)), Arms_some(arms));
+    if stuck(c)
+    {
+        Read(c, value)
+    }
+    else
+    {
+        if peek(c, end)
+        {
+            if Arms_total(arms) == 2 && Arms_seen(arms) && Arms_variable(arms) != ""
+            {
+                Read(next(c), tree(start, "match", Arms_variable(arms), args))
+            }
+            else
+            {
+                Read(fail(start, "!match requires one None and one Some arm"), value)
+            }
+        }
+        else
+        {
+            arm_choice(
+                start,
+                if style(c) == 2
+                {
+                    expect(c, "case")
+                }
+                else
+                {
+                    c
+                },
+                value,
+                arms,
+                end
+            )
+        }
+    }
+}
+
+fn pattern(c: Pos) -> Read
+{
+    let condition = expr(next(c), 0);
+    let q = rest(condition);
+    let first = if style(c) == 2
+    {
+        expect(expect(expect(q, ":"), "<newline>"), "<indent>")
+    }
+    else
+    {
+        if style(c) == 5
+        {
+            expect(expect(q, "do"), "<newline>")
+        }
+        else
+        {
+            expect(q, "{")
+        }
+    };
+    let end = if style(c) == 2
+    {
+        "<dedent>"
+    }
+    else
+    {
+        if style(c) == 5
+        {
+            "end"
+        }
+        else
+        {
+            "}"
+        }
+    };
+    let value = node(condition);
+    branches(c, first, value, Arms(value, value, "", 0, false), end)
+}
+
+fn atom(c: Pos) -> Read
+{
+    if stuck(c)
+    {
+        Read(c, leaf(c, "error"))
+    }
+    else
+    {
+        if rich(c) && style(c) != 2 && (peek(c, "match") || (style(c) == 5 && peek(c, "case")))
+        {
+            pattern(c)
+        }
+        else
+        {
+            if literal(c)
+            {
+                Read(next(c), leaf(c, "literal"))
+            }
+            else
+            {
+                if peek(c, "(")
+                {
+                    group(c)
+                }
+                else
+                {
+                    if peek(c, "!") || peek(c, "not") || peek(c, "-")
+                    {
+                        prefix(c)
+                    }
+                    else
+                    {
+                        if peek(c, "if") && style(c) != 2
+                        {
+                            conditional(c)
+                        }
+                        else
+                        {
+                            variable(c)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn expr(c: Pos, minimum: Int) -> Read
+{
+    range(c, chain(c, range(c, atom(c)), minimum))
+}
+
+fn expression(c: Pos) -> Read
+{
+    expr(c, 0)
+}

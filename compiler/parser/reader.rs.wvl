@@ -1,0 +1,436 @@
+module Reader
+
+import Octets (
+    at,
+    gap,
+    width,
+    digit,
+    alpha,
+    word_end,
+    op_pair,
+    punctuation,
+    comment,
+    blank
+)
+
+export
+    Cursor,
+    first,
+    next,
+    expect,
+    name,
+    fail,
+    stuck,
+    here,
+    kind,
+    row,
+    column,
+    advance,
+    eof,
+    peek
+
+struct Cursor
+{
+    source: Bytes,
+    start: Int,
+    end: Int,
+    line: Int,
+    column: Int,
+    after: Int,
+    tag: Int,
+    text: Text,
+    lex: Text,
+    error: Text,
+    previous: Int
+}
+
+struct Stop
+{
+    pos: Int,
+    col: Int,
+    closed: Bool,
+    escaped: Bool
+}
+
+struct Trivia
+{
+    pos: Int,
+    line: Int,
+    col: Int,
+    comment: Bool
+}
+
+fn stuck(c: Cursor) -> Bool
+{
+    Cursor_error(c) != ""
+}
+
+fn here(c: Cursor) -> Text
+{
+    Cursor_text(c)
+}
+
+fn row(c: Cursor) -> Int
+{
+    Cursor_line(c)
+}
+
+fn column(c: Cursor) -> Int
+{
+    Cursor_column(c)
+}
+
+fn kind(c: Cursor) -> Int
+{
+    Cursor_tag(c)
+}
+
+fn eof(c: Cursor) -> Bool
+{
+    kind(c) == 0
+}
+
+// Quoted bytes, scalars and text retain their exact spelling. Escape decoding
+// belongs to elaboration. Scan one Unicode scalar at a time to preserve columns.
+fn quote_block(src: Bytes, state: Stop, delim: Int, limit: Int) -> Stop
+{
+    let i = Stop_pos(state);
+    let b = at(src, i);
+    let col = Stop_col(state);
+    let escaped = Stop_escaped(state);
+    if i >= limit || Stop_closed(state) || gap(src, i) > 0
+    {
+        state
+    }
+    else
+    {
+        if limit - i > 64
+        {
+            quote_block(src, quote_block(src, state, delim, i + (limit - i) / 2), delim, limit)
+        }
+        else
+        {
+            if b == delim && !escaped
+            {
+                Stop(i + 1, col + 1, true, false)
+            }
+            else
+            {
+                quote_block(
+                    src,
+                    Stop(i + width(src, i), col + 1, false, b == 92 && !escaped),
+                    delim,
+                    limit
+                )
+            }
+        }
+    }
+}
+
+fn quote(src: Bytes, i: Int, line: Int, col: Int, shift: Int) -> Cursor
+{
+    let start = Stop(i + shift + 1, col + shift + 1, false, false);
+    let end = quote_block(src, start, at(src, i + shift), byte_len(src));
+    let j = Stop_pos(end);
+    let error = if !Stop_closed(end)
+    {
+        "unterminated literal"
+    }
+    else
+    {
+        if alpha(at(src, j)) || digit(at(src, j)) || alpha(at(src, i - 1)) || digit(at(src, i - 1))
+        {
+            "separate literals from identifiers and numbers"
+        }
+        else
+        {
+            ""
+        }
+    };
+    Cursor(
+        src,
+        i,
+        j,
+        line,
+        col,
+        Stop_col(end),
+        if error == ""
+        {
+            4
+        }
+        else
+        {
+            5
+        },
+        decode_utf8(byte_slice(src, i, j)),
+        error,
+        "",
+        line
+    )
+}
+
+fn digits(src: Bytes, i: Int, limit: Int) -> Int
+{
+    if i >= limit || !digit(at(src, i))
+    {
+        i
+    }
+    else
+    {
+        if limit - i <= 64
+        {
+            digits(src, i + 1, limit)
+        }
+        else
+        {
+            digits(src, digits(src, i, i + (limit - i) / 2), limit)
+        }
+    }
+}
+
+fn plain(src: Bytes, i: Int, line: Int, col: Int, tag: Int, j: Int) -> Cursor
+{
+    let fault = if tag == 2 && j - i > 19
+    {
+        "integer literal too large"
+    }
+    else
+    {
+        if tag == 5
+        {
+            "unexpected character"
+        }
+        else
+        {
+            ""
+        }
+    };
+    Cursor(
+        src,
+        i,
+        j,
+        line,
+        col,
+        col + (
+            if tag == 5
+            {
+                1
+            }
+            else
+            {
+                j - i
+            }
+        ),
+        if fault == ""
+        {
+            tag
+        }
+        else
+        {
+            5
+        },
+        decode_utf8(byte_slice(src, i, j)),
+        fault,
+        "",
+        line
+    )
+}
+
+fn item(src: Bytes, i: Int, line: Int, col: Int, a: Int, b: Int) -> Cursor
+{
+    if a == 98 && b == 34
+    {
+        quote(src, i, line, col, 1)
+    }
+    else
+    {
+        if a == 34 || a == 39
+        {
+            quote(src, i, line, col, 0)
+        }
+        else
+        {
+            if alpha(a)
+            {
+                plain(src, i, line, col, 1, word_end(src, i + 1, false))
+            }
+            else
+            {
+                if digit(a)
+                {
+                    plain(src, i, line, col, 2, digits(src, i + 1, byte_len(src)))
+                }
+                else
+                {
+                    if op_pair(a, b)
+                    {
+                        plain(src, i, line, col, 3, i + 2)
+                    }
+                    else
+                    {
+                        if a == 46 || punctuation(a)
+                        {
+                            plain(src, i, line, col, 3, i + 1)
+                        }
+                        else
+                        {
+                            plain(src, i, line, col, 5, i + width(src, i))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Share the work over bounded recursion, including arbitrarily long comments.
+fn trivia(src: Bytes, t: Trivia, limit: Int) -> Trivia
+{
+    let i = Trivia_pos(t);
+    let a = at(src, i);
+    let size = gap(src, i);
+    let ignored = Trivia_comment(t) || comment(1, a, at(src, i + 1));
+    if i >= limit || (size == 0 && !blank(a) && !ignored)
+    {
+        t
+    }
+    else
+    {
+        if limit - i > 64
+        {
+            trivia(src, trivia(src, t, i + (limit - i) / 2), limit)
+        }
+        else
+        {
+            if size > 0
+            {
+                trivia(src, Trivia(i + size, Trivia_line(t) + 1, 1, false), limit)
+            }
+            else
+            {
+                trivia(src, Trivia(i + 1, Trivia_line(t), Trivia_col(t) + 1, ignored), limit)
+            }
+        }
+    }
+}
+
+fn scan(src: Bytes, start: Int, initial_line: Int, initial_column: Int) -> Cursor
+{
+    let t = trivia(src, Trivia(start, initial_line, initial_column, false), byte_len(src));
+    let i = Trivia_pos(t);
+    let line = Trivia_line(t);
+    let col = Trivia_col(t);
+    if i >= byte_len(src)
+    {
+        Cursor(
+            src,
+            i,
+            i,
+            if col == 1
+            {
+                line
+            }
+            else
+            {
+                line + 1
+            },
+            1,
+            1,
+            0,
+            "<eof>",
+            "",
+            "",
+            line
+        )
+    }
+    else
+    {
+        item(src, i, line, col, at(src, i), at(src, i + 1))
+    }
+}
+
+fn first(src: Bytes) -> Cursor
+{
+    let checked = decode_utf8(src);
+    scan(src, 0, 1, 1)
+}
+
+// Only recovery may leave a failed cursor. Ordinary combinators keep the
+// first unexpected token, even if a later subproduction would also fail.
+fn advance(c: Cursor) -> Cursor
+{
+    with_Cursor_previous(scan(Cursor_source(c), Cursor_end(c), row(c), Cursor_after(c)), row(c))
+}
+
+fn next(c: Cursor) -> Cursor
+{
+    if stuck(c) || eof(c)
+    {
+        c
+    }
+    else
+    {
+        advance(c)
+    }
+}
+
+fn peek(c: Cursor, target: Text) -> Bool
+{
+    !stuck(c) && here(c) == target
+}
+
+fn fail(c: Cursor, reason: Text) -> Cursor
+{
+    if stuck(c)
+    {
+        c
+    }
+    else
+    {
+        with_Cursor_error(
+            c,
+            if Cursor_lex(c) == ""
+            {
+                reason
+            }
+            else
+            {
+                Cursor_lex(c)
+            }
+        )
+    }
+}
+
+fn expect(c: Cursor, target: Text) -> Cursor
+{
+    if peek(c, target)
+    {
+        next(c)
+    }
+    else
+    {
+        fail(c, target)
+    }
+}
+
+fn name(c: Cursor) -> Cursor
+{
+    if kind(c) == 1
+    {
+        next(c)
+    }
+    else
+    {
+        fail(
+            c,
+            if eof(c)
+            {
+                "unexpected end of file"
+            }
+            else
+            {
+                "<name>"
+            }
+        )
+    }
+}

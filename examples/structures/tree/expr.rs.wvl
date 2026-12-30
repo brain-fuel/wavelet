@@ -1,0 +1,30 @@
+module compiler.tree
+
+export
+    Expr,
+    evaluate,
+    main
+
+enum Expr
+{
+    Number(value: Int),
+    Pair(left: Expr, right: Expr),
+    Neg(child: Expr)
+}
+
+fn evaluate(e: Expr) -> Int
+{
+    cases(
+        e,
+        Number(value), value,
+        Pair(Number(a), Number(b)), a + b,
+        Pair(left, right), evaluate(left) + evaluate(right),
+        Neg(Neg(x)), evaluate(x),
+        Neg(child), -evaluate(child)
+    )
+}
+
+fn main() -> Int
+{
+    evaluate(Pair(Neg(Neg(Number(2))), Pair(Number(17), Number(23))))
+}

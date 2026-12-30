@@ -1,0 +1,6 @@
+fn io_test_tick() -> Bool needs { Clock, Console }
+{
+    let tick = now();
+    let log = print(tick);
+    tick == 42
+}

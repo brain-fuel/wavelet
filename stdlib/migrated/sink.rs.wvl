@@ -1,0 +1,84 @@
+// Callback views exist for a single write. The host releases them on unwind.
+fn sink(provider: Int) -> Int
+{
+    write(write(allocate("ByteSink"), "provider", provider), "active", boolean(false))
+}
+
+fn result_pair(n: Int, error: Int) -> Int
+{
+    write(write(allocate("WriteResult"), "committed", n), "error", error)
+}
+
+fn valid_prefix(n: Int, limit: Int) -> Bool
+{
+    is_int(n) && !less(n, integer(0)) && !less(integer(limit), n)
+}
+
+fn checked_send(out: Int, data: Int) -> Int
+{
+    let n = size(data);
+    let r = dispatch(write(out, "active", boolean(true)), data);
+    if valid_record(r) && valid_prefix(committed(r), n)
+    {
+        r
+    }
+    else
+    {
+        fail("ByteSink provider violated the prefix contract")
+    }
+}
+
+fn send(out: Int, data: Int) -> Int
+{
+    if truth(field(out, "active"))
+    {
+        fail("concurrent use of exclusive ByteSink")
+    }
+    else
+    {
+        checked_send(out, octets(data))
+    }
+}
+
+fn send_all(out: Int, data: Int) -> Int
+{
+    scoped_bytes(out, data)
+}
+
+fn send_view(out: Int, data: Int) -> Int
+{
+    send_loop(out, data, 0)
+}
+
+fn send_loop(out: Int, data: Int, i: Int) -> Int
+{
+    if i == size(data)
+    {
+        result_pair(integer(i), "")
+    }
+    else
+    {
+        advance(out, data, i, send(out, suffix(data, i)))
+    }
+}
+
+fn advance(out: Int, data: Int, i: Int, r: Int) -> Int
+{
+    let n = number(committed(r));
+    let message = message(r);
+    if size(message) > 0
+    {
+        result_pair(integer(i + n), message)
+    }
+    else
+    {
+        if n == 0
+        {
+            result_pair(integer(i), "NoProgress")
+        }
+        else
+        {
+            send_loop(out, data, i + n)
+        }
+    }
+}

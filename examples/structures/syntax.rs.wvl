@@ -1,0 +1,31 @@
+module compiler.syntax
+
+export
+    Token,
+    Module,
+    start,
+    advance
+
+enum Token
+{
+    Number(value: Int),
+    Word(spelling: Text),
+    End
+}
+
+struct Module
+{
+    current: Token,
+    offset: Int
+}
+
+fn start() -> Module
+{
+    Module(End(), 0)
+}
+
+fn advance(old: Module, current: Token) -> Module
+{
+    let changed = with_Module_current(old, current);
+    with_Module_offset(changed, Module_offset(old) + 1)
+}

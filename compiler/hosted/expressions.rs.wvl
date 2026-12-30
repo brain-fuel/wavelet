@@ -1,0 +1,534 @@
+module HostedExpressions
+
+import TypeData (
+    Ty,
+    FlagsByName
+)
+import IRData (
+    Op,
+    Ops,
+    Regs,
+    Block
+)
+import WasmProfile (
+    Procedure,
+    linked
+)
+
+export
+    Body,
+    expression,
+    function_id,
+    local,
+    scalar,
+    cat,
+    join,
+    surround,
+    decimal,
+    choose,
+    comma
+
+struct Body
+{
+    target: Text,
+    procedure: Procedure,
+    functions: FlagsByName
+}
+
+struct Arguments
+{
+    prefix: Text,
+    args: Text
+}
+
+fn cat(a: Text, b: Text) -> Text
+{
+    text_concat(a, b)
+}
+
+fn join(a: Text, b: Text, c: Text) -> Text
+{
+    cat(a, cat(b, c))
+}
+
+fn surround(a: Text) -> Text
+{
+    join("(", a, ")")
+}
+
+fn decimal(n: Int) -> Text
+{
+    let digit = char_text(char_of(48 + n % 10));
+    if n < 10
+    {
+        digit
+    }
+    else
+    {
+        cat(decimal(n / 10), digit)
+    }
+}
+
+fn choose(target: Text, g: Text, e: Text, t: Text) -> Text
+{
+    if target == "go"
+    {
+        g
+    }
+    else
+    {
+        if target == "beam"
+        {
+            e
+        }
+        else
+        {
+            t
+        }
+    }
+}
+
+fn comma(i: Int) -> Text
+{
+    if i == 0
+    {
+        ""
+    }
+    else
+    {
+        ", "
+    }
+}
+
+fn scalar(target: Text, ty: Text) -> Text
+{
+    if ty == "Int"
+    {
+        choose(target, "int64", "integer()", "bigint")
+    }
+    else
+    {
+        if ty == "Bool"
+        {
+            choose(target, "bool", "boolean()", "boolean")
+        }
+        else
+        {
+            choose(target, "unit", "unit", "null")
+        }
+    }
+}
+
+fn function_id(c: Body, k: Text) -> Text
+{
+    cat("f", decimal(FlagsByName_get(Body_functions(c), k)))
+}
+
+fn local(target: Text, k: Text) -> Text
+{
+    cat(
+        if target == "beam"
+        {
+            "_V_"
+        }
+        else
+        {
+            "v_"
+        },
+        k
+    )
+}
+
+fn instruction(c: Body, i: Int) -> Op
+{
+    Ops_get(Block_code(Procedure_block(Body_procedure(c))), i)
+}
+
+fn arg(c: Body, op: Op, i: Int) -> Text
+{
+    expression(c, Regs_get(Op_inputs(op), i))
+}
+// A leading zero must not select Go's octal grammar.
+fn significant(k: Text, i: Int) -> Int
+{
+    if i + 1 == text_len(k) || text_at(k, i) != '0'
+    {
+        i
+    }
+    else
+    {
+        significant(k, i + 1)
+    }
+}
+
+fn number(target: Text, raw: Text) -> Text
+{
+    let k = text_slice(raw, significant(raw, 0), text_len(raw));
+    join(
+        choose(target, "int64(", "(", "BigInt(\""),
+        k,
+        if target == "ts"
+        {
+            "\")"
+        }
+        else
+        {
+            ")"
+        }
+    )
+}
+
+fn unary(target: Text, k: Text, a: Text) -> Text
+{
+    if k == "not"
+    {
+        surround(
+            cat(
+                if target == "beam"
+                {
+                    "not "
+                }
+                else
+                {
+                    "!"
+                },
+                a
+            )
+        )
+    }
+    else
+    {
+        if k == "neg"
+        {
+            cat("w_neg", surround(a))
+        }
+        else
+        {
+            if k == "inc" || k == "dec"
+            {
+                cat(
+                    if k == "inc"
+                    {
+                        "w_add"
+                    }
+                    else
+                    {
+                        "w_sub"
+                    },
+                    surround(join(a, ", ", number(target, "1")))
+                )
+            }
+            else
+            {
+                surround(
+                    join(
+                        a,
+                        symbol(
+                            target,
+                            if k == "zero"
+                            {
+                                "==Int"
+                            }
+                            else
+                            {
+                                "!=Int"
+                            }
+                        ),
+                        number(target, "0")
+                    )
+                )
+            }
+        }
+    }
+}
+
+fn symbol(target: Text, k: Text) -> Text
+{
+    if k == "and"
+    {
+        if target == "beam"
+        {
+            " andalso "
+        }
+        else
+        {
+            " && "
+        }
+    }
+    else
+    {
+        if k == "or"
+        {
+            if target == "beam"
+            {
+                " orelse "
+            }
+            else
+            {
+                " || "
+            }
+        }
+        else
+        {
+            if k == "==" || k == "==Int" || k == "==Bool"
+            {
+                choose(target, " == ", " =:= ", " === ")
+            }
+            else
+            {
+                if k == "!=Int" || k == "!=Bool"
+                {
+                    choose(target, " != ", " =/= ", " !== ")
+                }
+                else
+                {
+                    if k == "<=" && target == "beam"
+                    {
+                        " =< "
+                    }
+                    else
+                    {
+                        join(" ", k, " ")
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn arithmetic(k: Text) -> Text
+{
+    if k == "+"
+    {
+        "w_add"
+    }
+    else
+    {
+        if k == "-"
+        {
+            "w_sub"
+        }
+        else
+        {
+            if k == "*"
+            {
+                "w_mul"
+            }
+            else
+            {
+                if k == "/"
+                {
+                    "w_div"
+                }
+                else
+                {
+                    if k == "%"
+                    {
+                        "w_rem"
+                    }
+                    else
+                    {
+                        ""
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn branch(target: Text, t: Text, test: Text, a: Text, b: Text) -> Text
+{
+    if target == "go"
+    {
+        join(
+            join("func() ", scalar(target, t), " { if "),
+            join(test, " { return ", a),
+            join(" }; return ", b, " }()")
+        )
+    }
+    else
+    {
+        if target == "beam"
+        {
+            join(join("(case ", test, " of true -> "), a, join("; false -> ", b, " end)"))
+        }
+        else
+        {
+            surround(join(test, " ? ", join(a, " : ", b)))
+        }
+    }
+}
+
+// Erlang does not guarantee argument evaluation order. Sequence eager
+// siblings into fresh SSA variables before the operator or call. Never
+// perform this transformation on the deferred arms of if, and or or.
+fn temporary(op: Op, i: Int) -> Text
+{
+    cat("_R", decimal(Regs_get(Op_inputs(op), i)))
+}
+
+fn ordered(c: Body, op: Op, i: Int, args: Arguments) -> Arguments
+{
+    if i == Regs_len(Op_inputs(op))
+    {
+        args
+    }
+    else
+    {
+        ordered(c, op, i + 1, append(c, op, i, args, arg(c, op, i)))
+    }
+}
+
+fn append(c: Body, op: Op, i: Int, args: Arguments, x: Text) -> Arguments
+{
+    let strict = Body_target(c) == "beam" && Regs_len(Op_inputs(op)) > 1;
+    let name = temporary(op, i);
+    let prefix = if strict
+    {
+        cat(Arguments_prefix(args), join(name, " = ", cat(x, ", ")))
+    }
+    else
+    {
+        ""
+    };
+    Arguments(
+        prefix,
+        join(
+            Arguments_args(args),
+            comma(i),
+            if strict
+            {
+                name
+            }
+            else
+            {
+                x
+            }
+        )
+    )
+}
+
+fn sequence(args: Arguments, value: Text) -> Text
+{
+    if Arguments_prefix(args) == ""
+    {
+        value
+    }
+    else
+    {
+        join("(begin ", cat(Arguments_prefix(args), value), " end)")
+    }
+}
+
+fn target_id(c: Body, op: Op) -> Text
+{
+    let link = linked(Body_procedure(c), Op_value(op));
+    if link == ""
+    {
+        "w_print"
+    }
+    else
+    {
+        function_id(c, link)
+    }
+}
+
+fn comparison(c: Body, op: Op, k: Text) -> Text
+{
+    let target = Body_target(c);
+    let token = symbol(target, k);
+    if target == "beam"
+    {
+        sequence(
+            ordered(c, op, 0, Arguments("", "")),
+            surround(join(temporary(op, 0), token, temporary(op, 1)))
+        )
+    }
+    else
+    {
+        surround(join(arg(c, op, 0), token, arg(c, op, 1)))
+    }
+}
+
+fn call(c: Body, op: Op, name: Text) -> Text
+{
+    let args = ordered(c, op, 0, Arguments("", ""));
+    sequence(args, cat(name, surround(Arguments_args(args))))
+}
+
+fn operation(c: Body, op: Op, k: Text) -> Text
+{
+    let target = Body_target(c);
+    if k == "if"
+    {
+        branch(target, Ty_name(Op_ty(op)), arg(c, op, 0), arg(c, op, 1), arg(c, op, 2))
+    }
+    else
+    {
+        if k == "and" || k == "or"
+        {
+            surround(join(arg(c, op, 0), symbol(target, k), arg(c, op, 1)))
+        }
+        else
+        {
+            if k == "call" || k == "call0" || k == "call1" || k == "call2"
+            {
+                call(c, op, target_id(c, op))
+            }
+            else
+            {
+                if Regs_len(Op_inputs(op)) == 1
+                {
+                    unary(target, k, arg(c, op, 0))
+                }
+                else
+                {
+                    if arithmetic(k) != ""
+                    {
+                        call(c, op, arithmetic(k))
+                    }
+                    else
+                    {
+                        comparison(c, op, k)
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn expression(c: Body, i: Int) -> Text
+{
+    let op = instruction(c, i);
+    let k = Op_code(op);
+    let value = Op_value(op);
+    if k == "var"
+    {
+        local(Body_target(c), value)
+    }
+    else
+    {
+        if k == "const.Int"
+        {
+            number(Body_target(c), value)
+        }
+        else
+        {
+            if k == "const.Bool"
+            {
+                if value == "true" || value == "True"
+                {
+                    "true"
+                }
+                else
+                {
+                    "false"
+                }
+            }
+            else
+            {
+                operation(c, op, k)
+            }
+        }
+    }
+}

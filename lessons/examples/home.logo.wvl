@@ -1,0 +1,11 @@
+to polygon :sides :size
+  requires :sides >= 3
+  ensures heading = old heading
+  ensures position = old position
+  repeat :sides [
+    forward :size
+    right 360 / :sides
+  ]
+end
+
+polygon 7 80

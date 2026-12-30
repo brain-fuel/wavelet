@@ -1,0 +1,157 @@
+module TypeFunction
+
+import Syntax (
+    Node,
+    Children
+)
+import TypeData (
+    Ty,
+    Args,
+    Names,
+    Globals,
+    NameSet,
+    World,
+    Context,
+    Value,
+    named,
+    borrowed,
+    linear_ty,
+    result_type
+)
+import TypeState (
+    start,
+    bad,
+    fail_at,
+    need,
+    define,
+    contract,
+    unchanged,
+    operand
+)
+import TypeExpr (
+    infer
+)
+
+export
+    check_function
+
+fn size(n: Node) -> Int
+{
+    Children_len(Node_children(n))
+}
+
+fn parameters(c: Context, n: Node, params: Args, i: Int) -> Context
+{
+    if i == Args_len(params) || bad(c)
+    {
+        c
+    }
+    else
+    {
+        parameters(
+            define(c, operand(n, i), Node_value(operand(n, i)), Args_get(params, i)),
+            n,
+            params,
+            i + 1
+        )
+    }
+}
+// Preconditions and postconditions run in a pure scope. Each clause
+// preserves the incoming ownership set. Only the postcondition sees result.
+fn goal(c: Context, clause: Node, result: Ty, phase: Text) -> Context
+{
+    let post = phase == "ensures";
+    let scope = if post
+    {
+        define(c, clause, "result", result)
+    }
+    else
+    {
+        c
+    };
+    let pure = with_Context_allowed(scope, Names_empty());
+    let checked = need(infer(pure, operand(clause, 0)), clause, named("Bool"));
+    let stable = unchanged(checked, clause, Context_remaining(c), "linear value in contract");
+    let after = with_Context_allowed(
+        with_Context_locals(stable, Context_locals(c)),
+        Context_allowed(c)
+    );
+    if post && linear_ty(result)
+    {
+        fail_at(c, clause, "linear result in contract")
+    }
+    else
+    {
+        contract(after, phase)
+    }
+}
+
+fn clauses(c: Context, n: Node, result: Ty, phase: Text, i: Int) -> Context
+{
+    if i == size(n) || bad(c)
+    {
+        c
+    }
+    else
+    {
+        if Node_tag(operand(n, i)) == phase
+        {
+            clauses(goal(c, operand(n, i), result, phase), n, result, phase, i + 1)
+        }
+        else
+        {
+            clauses(c, n, result, phase, i + 1)
+        }
+    }
+}
+
+fn assignment(item: Node, v: Value) -> Context
+{
+    define(Value_state(v), item, Node_value(item), Value_ty(v))
+}
+
+fn lets(c: Context, n: Node, i: Int) -> Context
+{
+    if bad(c) || i == size(n) - 1
+    {
+        c
+    }
+    else
+    {
+        if Node_tag(operand(n, i)) == "let"
+        {
+            lets(assignment(operand(n, i), infer(c, operand(operand(n, i), 0))), n, i + 1)
+        }
+        else
+        {
+            lets(c, n, i + 1)
+        }
+    }
+}
+
+fn check_function(world: World, n: Node) -> Context
+{
+    let ty = Globals_get(World_globals(world), Node_value(n));
+    let t = result_type(ty);
+    let initial = start(world, Ty_needs(ty));
+    let scope = parameters(initial, n, Ty_args(ty), 0);
+    let assumptions = clauses(scope, n, t, "requires", 0);
+    let before = lets(assumptions, n, 0);
+    let root = operand(operand(n, size(n) - 1), 0);
+    let after = need(infer(before, root), root, t);
+    if borrowed(t)
+    {
+        fail_at(initial, n, "escaping borrow")
+    }
+    else
+    {
+        if NameSet_len(Context_remaining(after)) > 0
+        {
+            fail_at(after, n, "unconsumed linear values")
+        }
+        else
+        {
+            clauses(after, n, t, "ensures", 0)
+        }
+    }
+}

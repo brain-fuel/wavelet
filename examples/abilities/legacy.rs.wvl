@@ -1,0 +1,63 @@
+module Legacy
+
+import Counter (
+    Task,
+    Resume,
+    Answer
+)
+
+export
+    LegacyTask,
+    OldResume,
+    old,
+    prior,
+    upgraded
+
+type OldResume = fn(Int) -> LegacyTask
+
+enum LegacyTask
+{
+    Return(value: Int),
+    Bump(k: OldResume)
+}
+
+fn finish(x: Int) -> LegacyTask
+{
+    Return(x)
+}
+
+fn again(x: Int) -> LegacyTask
+{
+    Bump(finish)
+}
+
+fn old() -> LegacyTask
+{
+    Bump(again)
+}
+
+fn original(job: LegacyTask, n: Int) -> Answer
+{
+    cases(job, Return(x), Ok(x), Bump(k), original(k(n + 1), n + 1))
+}
+
+fn prior(job: LegacyTask) -> Answer
+{
+    original(job, 40)
+}
+
+// Translate the operation and the rest of the suspended computation.
+fn adapt(k: OldResume, x: Int) -> Task
+{
+    migrate(k(x))
+}
+
+fn migrate(job: LegacyTask) -> Task
+{
+    cases(job, Return(x), Done(x), Bump(k), Change(1, bind(adapt, k)))
+}
+
+fn upgraded() -> Task
+{
+    migrate(old())
+}

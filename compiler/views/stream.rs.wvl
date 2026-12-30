@@ -1,0 +1,522 @@
+module Stream
+
+import TokenTree (
+    Span,
+    Token,
+    Tokens,
+    Tree
+)
+import Syntax (
+    Node,
+    Children,
+    attach,
+    one,
+    two,
+    empty
+)
+
+export
+    Pos,
+    Read,
+    Arities,
+    here,
+    peek,
+    next,
+    expect,
+    name,
+    fail,
+    stuck,
+    kind,
+    eof,
+    row,
+    column,
+    arity,
+    node,
+    rest,
+    tree,
+    leaf,
+    style,
+    rich,
+    range,
+    stem,
+    first,
+    soft,
+    start,
+    last,
+    widths
+
+type Arities = Map<Text,
+    Int>
+
+struct Pos
+{
+    tokens: Tokens,
+    offset: Int,
+    dialect: Int,
+    extended: Bool,
+    names: Arities,
+    error: Text
+}
+
+struct Read
+{
+    after: Pos,
+    value: Node
+}
+
+struct Fold
+{
+    cursor: Pos,
+    tokens: Tokens
+}
+
+fn item(c: Pos) -> Token
+{
+    Tokens_get(Pos_tokens(c), Pos_offset(c))
+}
+
+fn here(c: Pos) -> Text
+{
+    Token_spelling(item(c))
+}
+
+fn kind(c: Pos) -> Int
+{
+    Token_kind(item(c))
+}
+
+fn row(c: Pos) -> Int
+{
+    Span_line(Token_span(item(c)))
+}
+
+fn column(c: Pos) -> Int
+{
+    Span_column(Token_span(item(c)))
+}
+
+fn style(c: Pos) -> Int
+{
+    Pos_dialect(c)
+}
+
+fn rich(c: Pos) -> Bool
+{
+    Pos_extended(c)
+}
+
+fn stuck(c: Pos) -> Bool
+{
+    Pos_error(c) != ""
+}
+
+fn eof(c: Pos) -> Bool
+{
+    kind(c) == 7
+}
+
+fn peek(c: Pos, word: Text) -> Bool
+{
+    !stuck(c) && here(c) == word
+}
+
+fn next(c: Pos) -> Pos
+{
+    if stuck(c) || eof(c)
+    {
+        c
+    }
+    else
+    {
+        with_Pos_offset(c, Pos_offset(c) + 1)
+    }
+}
+
+fn soft(c: Pos, word: Text) -> Pos
+{
+    if peek(c, word)
+    {
+        next(c)
+    }
+    else
+    {
+        c
+    }
+}
+
+fn fail(c: Pos, message: Text) -> Pos
+{
+    if stuck(c)
+    {
+        c
+    }
+    else
+    {
+        with_Pos_error(c, message)
+    }
+}
+
+fn expect(c: Pos, word: Text) -> Pos
+{
+    if peek(c, word)
+    {
+        next(c)
+    }
+    else
+    {
+        fail(c, word)
+    }
+}
+
+fn name(c: Pos) -> Pos
+{
+    if kind(c) == 1
+    {
+        next(c)
+    }
+    else
+    {
+        fail(
+            c,
+            if eof(c)
+            {
+                "!unexpected end of file"
+            }
+            else
+            {
+                "<name>"
+            }
+        )
+    }
+}
+
+fn rest(p: Read) -> Pos
+{
+    Read_after(p)
+}
+
+fn node(p: Read) -> Node
+{
+    Read_value(p)
+}
+
+fn tree(c: Pos, tag: Text, value: Text, children: Children) -> Node
+{
+    Node(tag, value, row(c), column(c), children)
+}
+
+fn leaf(c: Pos, tag: Text) -> Node
+{
+    tree(c, tag, here(c), empty())
+}
+
+fn start(c: Pos) -> Bool
+{
+    Pos_offset(c) == 0 || Token_kind(Tokens_get(Pos_tokens(c), Pos_offset(c) - 1)) == 4
+}
+
+fn last(c: Pos) -> Pos
+{
+    let prior = with_Pos_offset(
+        c,
+        if Pos_offset(c) > 0
+        {
+            Pos_offset(c) - 1
+        }
+        else
+        {
+            0
+        }
+    );
+    if Pos_offset(prior) > 0 && (kind(prior) == 4 || kind(prior) == 6)
+    {
+        last(prior)
+    }
+    else
+    {
+        prior
+    }
+}
+// Keep diagnostic anchors distinct from the half-open range of a whole parse.
+fn widths(c: Pos) -> Node
+{
+    // Match stage zero, which uses canonical token spelling after generic folding.
+    let size = if kind(c) < 4
+    {
+        text_len(here(c))
+    }
+    else
+    {
+        0
+    };
+    Node("stop", "", row(c), column(c) + size, empty())
+}
+
+fn range(c: Pos, p: Read) -> Read
+{
+    let mark = tree(c, "span", "", one(widths(last(rest(p)))));
+    Read(rest(p), attach(node(p), mark))
+}
+
+fn cut(key: Text, i: Int) -> Text
+{
+    if i + 12 > text_len(key)
+    {
+        key
+    }
+    else
+    {
+        if text_slice(key, i, i + 12) == "__wvl_type__"
+        {
+            text_slice(key, 0, i)
+        }
+        else
+        {
+            cut(key, i + 1)
+        }
+    }
+}
+
+fn stem(key: Text) -> Text
+{
+    cut(key, 0)
+}
+
+fn arity(c: Pos, key: Text) -> Int
+{
+    let names = Pos_names(c);
+    let base = if rich(c)
+    {
+        stem(key)
+    }
+    else
+    {
+        key
+    };
+    if Arities_has(names, base)
+    {
+        Arities_get(names, base)
+    }
+    else
+    {
+        -1
+    }
+}
+
+fn flatten(t: Tree, tokens: Tokens) -> Tokens
+{
+    cases(
+        t,
+        Nothing(), tokens,
+        Atom(x), Tokens_push(tokens, x),
+        Join(l, r), flatten(r, flatten(l, tokens))
+    )
+}
+
+fn close_type(c: Pos, end: Pos, arg: Text, target: Text) -> Read
+{
+    let merged = text_concat(here(c), text_concat("__wvl_type__", arg));
+    let after = if peek(end, target)
+    {
+        next(end)
+    }
+    else
+    {
+        fail(
+            end,
+            text_concat(
+                "!expected ",
+                text_concat(
+                    if target == "]"
+                    {
+                        "']'"
+                    }
+                    else
+                    {
+                        "'>'"
+                    },
+                    " after type argument"
+                )
+            )
+        )
+    };
+    Read(after, tree(c, "word", merged, empty()))
+}
+
+fn generic(c: Pos, begin: Pos, target: Text) -> Read
+{
+    let follow = next(begin);
+    let n = next(follow);
+    let stack = here(c) == "Stack";
+    if kind(begin) != 1 && !(stack && kind(begin) == 2)
+    {
+        Read(fail(begin, "!expected type argument or stack index"), leaf(c, "error"))
+    }
+    else
+    {
+        if stack && peek(follow, "+")
+        {
+            if kind(begin) != 1 || kind(n) != 2
+            {
+                Read(fail(n, "!expected a symbolic length plus a Whole offset"), leaf(c, "error"))
+            }
+            else
+            {
+                close_type(
+                    c,
+                    next(n),
+                    text_concat(here(begin), text_concat("__wvl_plus__", here(n))),
+                    target
+                )
+            }
+        }
+        else
+        {
+            close_type(c, follow, here(begin), target)
+        }
+    }
+}
+
+fn fold_at(c: Pos) -> Read
+{
+    let q = next(c);
+    let adjacent = row(c) == row(q) && column(c) + text_len(here(c)) == column(q);
+    let rust = style(c) == 1;
+    if kind(c) != 1 || !adjacent
+    {
+        Read(q, leaf(c, "word"))
+    }
+    else
+    {
+        if peek(q, "[")
+        {
+            generic(c, next(q), "]")
+        }
+        else
+        {
+            if rust && peek(q, "<")
+            {
+                generic(c, next(q), ">")
+            }
+            else
+            {
+                if rust && peek(q, ":") && peek(next(q), ":") && peek(next(next(q)), "<")
+                {
+                    generic(c, next(next(next(q))), ">")
+                }
+                else
+                {
+                    Read(q, leaf(c, "word"))
+                }
+            }
+        }
+    }
+}
+
+fn reserved(key: Text, i: Int) -> Bool
+{
+    if i + 12 > text_len(key)
+    {
+        false
+    }
+    else
+    {
+        text_slice(key, i, i + 12) == "__wvl_type__" || text_slice(key, i, i + 12) == "__wvl_plus__"
+            || reserved(key, i + 1)
+    }
+}
+// Split scans into blocks so the call stack grows logarithmically with file size.
+fn validate(c: Pos, end: Int) -> Pos
+{
+    let i = Pos_offset(c);
+    if stuck(c) || i >= end
+    {
+        c
+    }
+    else
+    {
+        if end - i > 64
+        {
+            validate(validate(c, i + (end - i) / 2), end)
+        }
+        else
+        {
+            if kind(c) == 1 && reserved(here(c), 0)
+            {
+                fail(c, "!reserved generic separator")
+            }
+            else
+            {
+                validate(next(c), end)
+            }
+        }
+    }
+}
+
+fn collect(state: Fold, end: Int) -> Fold
+{
+    let c = Fold_cursor(state);
+    let i = Pos_offset(c);
+    if stuck(c) || i >= end
+    {
+        state
+    }
+    else
+    {
+        if end - i > 64
+        {
+            collect(collect(state, i + (end - i) / 2), end)
+        }
+        else
+        {
+            collect(collect_next(c, Fold_tokens(state), fold_at(c)), end)
+        }
+    }
+}
+
+fn collect_next(c: Pos, out: Tokens, p: Read) -> Fold
+{
+    let tok = with_Token_spelling(item(c), Node_value(node(p)));
+    Fold(rest(p), Tokens_push(out, tok))
+}
+
+fn merge(c: Pos, end: Int, checked: Pos) -> Pos
+{
+    let state = collect(
+        Fold(
+            if stuck(checked)
+            {
+                checked
+            }
+            else
+            {
+                c
+            },
+            Tokens_empty()
+        ),
+        end
+    );
+    let after = Fold_cursor(state);
+    if stuck(after)
+    {
+        after
+    }
+    else
+    {
+        with_Pos_tokens(c, Tokens_push(Fold_tokens(state), item(after)))
+    }
+}
+
+fn first(t: Tree, dialect: Int, extended: Bool, names: Arities) -> Pos
+{
+    let c = Pos(flatten(t, Tokens_empty()), 0, dialect, extended, names, "");
+    let end = Tokens_len(Pos_tokens(c)) - 1;
+    if extended
+    {
+        merge(c, end, validate(c, end))
+    }
+    else
+    {
+        c
+    }
+}

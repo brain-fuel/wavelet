@@ -1,0 +1,82 @@
+module std.diagnostics
+
+export
+    Span,
+    Diagnostic,
+    Result,
+    Errors,
+    map_ok,
+    number,
+    problem,
+    render
+
+struct Span
+{
+    line: Int,
+    column: Int,
+    begin: Int,
+    end: Int
+}
+
+struct Diagnostic
+{
+    span: Span,
+    message: Text,
+    suggestion: Text
+}
+
+enum Result
+{
+    Ok(value: Int),
+    Err(error: Diagnostic)
+}
+
+type Errors = Vec<Diagnostic>
+type Transform = fn(Int) -> Int
+
+// A transform is called only for a value. Failure keeps its original span.
+fn map_ok(input: Result, transform: Transform) -> Result
+{
+    cases(input, Ok(v), Ok(transform(v)), Err(error), Err(error))
+}
+
+fn number(n: Int) -> Text
+    requires
+    {
+        n >= 0
+    }
+{
+    let last = char_text(char_of(48 + n % 10));
+    if n < 10
+    {
+        last
+    }
+    else
+    {
+        text_concat(number(n / 10), last)
+    }
+}
+
+// Source coordinates count scalars from one. Byte intervals are zero-based and half-open.
+fn problem(line: Text, row: Int, base: Int, start: Int, stop: Int, message: Text, suggestion: Text)
+    -> Result
+{
+    let begin = base + byte_len(utf8(text_slice(line, 0, start)));
+    let end = begin + byte_len(utf8(text_slice(line, start, stop)));
+    Err(Diagnostic(Span(row, start + 1, begin, end), message, suggestion))
+}
+
+fn location(span: Span) -> Text
+{
+    let row = text_concat(number(Span_line(span)), ":");
+    let position = text_concat(row, number(Span_column(span)));
+    let interval = text_concat(number(Span_begin(span)), text_concat("..", number(Span_end(span))));
+    text_concat(position, text_concat(" [bytes ", text_concat(interval, "] ")))
+}
+
+fn render(error: Diagnostic) -> Text
+{
+    let where = location(Diagnostic_span(error));
+    let title = text_concat(where, Diagnostic_message(error));
+    text_concat(title, text_concat("\n  try ", Diagnostic_suggestion(error)))
+}

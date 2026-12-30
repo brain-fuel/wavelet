@@ -1,0 +1,213 @@
+module TextureChecks
+
+import Browser (
+    Float64,
+    U8Buffer,
+    f,
+    u8Set,
+    u8New,
+    u8Get,
+    u8Len
+)
+import DOM (
+    find,
+    setText,
+    setAttr,
+    append,
+    create,
+    subscribed
+)
+import DOMEvents (
+    Event,
+    current,
+    onContextLoss,
+    onContextRestore
+)
+import GLTextures (
+    Target,
+    Filter,
+    Wrap,
+    Comparison,
+    readR8,
+    readR16,
+    uploadR8,
+    uploadR16,
+    depth24,
+    depthTarget,
+    activateTarget,
+    sampling,
+    depthState,
+    releaseTarget,
+    screen
+)
+import WebGL2 (
+    Context,
+    Texture,
+    Color,
+    Primitive,
+    context,
+    ready,
+    texture,
+    clear,
+    viewport,
+    pipeline,
+    activate,
+    integer,
+    draw,
+    bindTexture,
+    depth,
+    readRGBA,
+    uploadRGBA,
+    dispose
+)
+import ShaderInputs (
+    Format,
+    Interpolation,
+    varyingIn,
+    varyingOut
+)
+import RasterDSL (
+    Expr,
+    Kind,
+    Binary,
+    Unary,
+    assign,
+    symbol,
+    literal,
+    xy,
+    uniform,
+    shader,
+    over
+)
+
+export
+    main,
+    event,
+    check
+
+fn channelData() -> U8Buffer
+{
+    let src = u8New(6);
+    let first = u8Set(src, 0, 127);
+    let last = u8Set(src, 5, 191);
+    src
+}
+
+fn elevations() -> U8Buffer
+{
+    let src = u8New(12);
+    let hi = u8Set(src, 1, 128);
+    let middle = u8Set(src, 8, 255);
+    let lo = u8Set(src, 10, 55);
+    let last = u8Set(src, 11, 254);
+    src
+}
+
+fn bytes(data: U8Buffer) -> Bool
+{
+    u8Len(data) == 6 && u8Get(data, 0) == 127 && u8Get(data, 5) == 191
+}
+
+fn words(data: U8Buffer) -> Bool
+{
+    u8Len(data) == 12 && u8Get(data, 1) == 128 && u8Get(data, 8) == 255 && u8Get(data, 10) == 55
+        && u8Get(data, 11) == 254
+}
+
+fn channels(t: Texture) -> Bool
+{
+    uploadR8(t, 3, 2, channelData()) && sampling(t, Linear(), Mirror(), Repeat())
+        && bytes(readR8(t)) && !uploadR16(t, 3, 2, channelData())
+        && uploadR16(t, 3, 2, elevations()) && words(readR16(t)) && u8Len(readR8(t)) == 0
+        && !sampling(t, Linear(), ClampEdge(), ClampEdge())
+        && sampling(t, Nearest(), ClampEdge(), ClampEdge())
+}
+
+fn axis(n: Text) -> Expr
+{
+    Choose(Combine(Equal(), symbol("gl_VertexID"), literal(n)), literal("3."), literal("-1."))
+}
+
+fn vertex() -> Text
+{
+    let point = Vec2(axis("1"), axis("2"));
+    let position = assign("gl_Position", QuadPosition(point, literal("0.")));
+    let uv = assign("uv", xy(".5", ".5"));
+    shader(false, varyingOut(Smooth(), Float2(), "uv"), text_concat(position, uv))
+}
+
+fn fragment() -> Text
+{
+    let tex = uniform(UnsignedSampler(), "heights");
+    let inputs = text_concat(varyingIn(Smooth(), Float2(), "uv"), tex);
+    let sample = Field(Sample(symbol("heights"), symbol("uv")), "r");
+    let red = over(Apply(ToFloat(), sample), literal("255."));
+    let color = RGBA(Vec3(red, literal("0."), literal("0.")), literal("1."));
+    shader(true, inputs, assign("color", color))
+}
+
+fn shade(c: Context, t: Texture) -> Bool
+{
+    let p = pipeline(c, vertex(), fragment());
+    let black = Color(f(0), f(0), f(0), f(1));
+    viewport(c, 0, 0, 4, 4) && depth(c, true) && depthState(c, DepthLess(), true)
+        && clear(c, black, true) && activate(p) && bindTexture(t) && integer(p, "heights", 2)
+        && draw(c, Triangles(), 0, 3, 1) && u8Get(readRGBA(c, 2, 2, 1, 1), 0) == 255
+}
+
+fn render(c: Context, t: Texture, target: Target) -> Bool
+{
+    activateTarget(target) && words(readR16(t)) && shade(c, t) && screen(c) && releaseTarget(target)
+}
+
+fn run(c: Context) -> Bool
+{
+    let color = texture(c, 0, false);
+    let z = texture(c, 1, false);
+    let t = texture(c, 2, false);
+    channels(t) && depth24(z, 4, 4) && uploadRGBA(color, 4, 4, u8New(64), false)
+        && render(c, t, depthTarget(color, z))
+}
+
+fn check() -> Bool
+{
+    let gl = context("terrain", true, false);
+    let ok = ready(gl) && run(gl);
+    dispose(gl) && ok
+}
+
+fn event(kind: Text, id: Text, x: Float64, y: Float64, value: Text) -> Bool
+{
+    cases(
+        current(kind, id, x, y, value),
+        ContextChange(name, unavailable), if unavailable
+        {
+            setAttr(find(name), "data-state", "lost")
+        }
+        else
+        {
+            check() && setAttr(find(name), "data-state", "restored")
+        },
+        _, false
+    )
+}
+
+fn main() -> Bool
+{
+    let root = find("app");
+    let display = create("canvas");
+    let status = create("p");
+    let ok = setAttr(display, "id", "terrain") && append(root, display) && append(root, status)
+        && subscribed(onContextLoss(display)) && subscribed(onContextRestore(display)) && check();
+    setText(
+        status,
+        if ok
+        {
+            "Texture checks passed"
+        }
+        else
+        {
+            "Texture checks failed"
+        }
+    ) && ok
+}

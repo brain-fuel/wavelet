@@ -1,0 +1,321 @@
+module BuildDriver
+
+import BuildFiles (
+    Inputs,
+    locked,
+    join,
+    cat
+)
+import BuildGraph (
+    Graph,
+    graph
+)
+import BuildLinks (
+    item,
+    entry_ok,
+    reference,
+    here
+)
+import Syntax (
+    Node
+)
+import ResolveScope (
+    Table
+)
+import ResolveImports (
+    Files,
+    Source,
+    declarations
+)
+import TypeData (
+    Names,
+    Context,
+    Trace
+)
+import TypeFunction (
+    check_function
+)
+import Interfaces (
+    Interface,
+    Units,
+    Project,
+    interfaces
+)
+import IRData (
+    Block,
+    Environment
+)
+import IRLower (
+    lower
+)
+import IRValidate (
+    validate
+)
+import JSCodegen (
+    emit
+)
+
+export
+    Runtime,
+    Result,
+    run,
+    compile_project
+
+struct Runtime
+{
+    plain: Table,
+    grants: Table,
+    standard: Interface,
+    enabled: Interface,
+    header: Text,
+    footer: Text,
+    grant_header: Text,
+    grant_footer: Text
+}
+
+struct Result
+{
+    status: Int,
+    diagnostic: Text,
+    artifact: Text
+}
+
+struct Output
+{
+    js: Text,
+    entry: Text,
+    found: Bool,
+    error: Text
+}
+
+struct ModuleInput
+{
+    src: Source,
+    symbols: Interface
+}
+
+fn success(text: Text) -> Result
+{
+    Result(0, "", text)
+}
+
+fn failure(error: Text) -> Result
+{
+    Result(1, error, "")
+}
+
+fn run(mode: Text, p: Inputs, hashes: Names, rt: Runtime) -> Result
+{
+    if Inputs_problem(p) != ""
+    {
+        failure(Inputs_problem(p))
+    }
+    else
+    {
+        select_build(mode, p, locked(p, hashes), rt)
+    }
+}
+
+fn select_build(mode: Text, p: Inputs, lock: Text, rt: Runtime) -> Result
+{
+    if mode == "lock"
+    {
+        success(lock)
+    }
+    else
+    {
+        if lock != Inputs_expected(p)
+        {
+            failure("lock: runtime, manifest or source changed")
+        }
+        else
+        {
+            resolve_project(mode, p, rt, graph(p, Runtime_plain(rt), Runtime_grants(rt)))
+        }
+    }
+}
+
+fn resolve_project(mode: Text, p: Inputs, rt: Runtime, g: Graph) -> Result
+{
+    if Graph_error(g) != ""
+    {
+        failure(Graph_error(g))
+    }
+    else
+    {
+        compile_project(
+            mode,
+            p,
+            rt,
+            g,
+            interfaces(Graph_files(g), Runtime_standard(rt), Runtime_enabled(rt))
+        )
+    }
+}
+
+fn compile_project(mode: Text, p: Inputs, rt: Runtime, g: Graph, project: Project) -> Result
+{
+    let initial = Output(Project_js(project), Inputs_entry(p), false, "");
+    if Project_error(project) != ""
+    {
+        failure(Project_error(project))
+    }
+    else
+    {
+        if Units_len(Project_units(project)) != Files_len(Graph_files(g))
+        {
+            failure("incomplete interface set")
+        }
+        else
+        {
+            finish(
+                mode,
+                rt,
+                Graph_granted(g),
+                modules(Graph_files(g), Project_units(project), 0, initial)
+            )
+        }
+    }
+}
+
+fn modules(files: Files, units: Units, i: Int, out: Output) -> Output
+{
+    if i == Files_len(files) || Output_error(out) != ""
+    {
+        out
+    }
+    else
+    {
+        modules(
+            files,
+            units,
+            i + 1,
+            functions(ModuleInput(Files_get(files, i), Units_get(units, i)), 0, out)
+        )
+    }
+}
+
+fn functions(m: ModuleInput, i: Int, out: Output) -> Output
+{
+    if i == declarations(ModuleInput_src(m)) || Output_error(out) != ""
+    {
+        out
+    }
+    else
+    {
+        functions(m, i + 1, declaration(m, item(ModuleInput_src(m), i), out))
+    }
+}
+
+fn declaration(m: ModuleInput, n: Node, out: Output) -> Output
+{
+    if Node_tag(n) != "fn"
+    {
+        out
+    }
+    else
+    {
+        checked(m, n, out, check_function(Interface_world(ModuleInput_symbols(m)), n))
+    }
+}
+
+fn checked(m: ModuleInput, n: Node, out: Output, c: Context) -> Output
+{
+    let env = Environment(
+        Interface_world(ModuleInput_symbols(m)),
+        Trace_types(Context_trace(c)),
+        true
+    );
+    let path = Source_path(ModuleInput_src(m));
+    if Context_error(c) != ""
+    {
+        with_Output_error(out, here(path, Context_line(c), Context_column(c), Context_error(c)))
+    }
+    else
+    {
+        lowered(m, n, out, lower(env, n))
+    }
+}
+
+fn lowered(m: ModuleInput, n: Node, out: Output, block: Block) -> Output
+{
+    let src = ModuleInput_src(m);
+    let iface = ModuleInput_symbols(m);
+    let found = Output_found(out) || entry_ok(src, Output_entry(out), n);
+    if !validate(block)
+    {
+        with_Output_error(
+            out,
+            here(Source_path(src), Node_line(n), Node_column(n), "invalid block")
+        )
+    }
+    else
+    {
+        Output(
+            join(
+                Output_js(out),
+                "\n",
+                emit(block, Interface_globals(iface), Interface_literals(iface))
+            ),
+            Output_entry(out),
+            found,
+            ""
+        )
+    }
+}
+
+fn finish(mode: Text, rt: Runtime, granted: Bool, out: Output) -> Result
+{
+    let lib = Output_entry(out) == "library";
+    if Output_error(out) != ""
+    {
+        failure(Output_error(out))
+    }
+    else
+    {
+        if mode == "library" && lib
+        {
+            success(Output_js(out))
+        }
+        else
+        {
+            if mode == "check" && (lib || Output_found(out))
+            {
+                success("")
+            }
+            else
+            {
+                if mode == "build" && Output_found(out)
+                {
+                    success(application(rt, granted, out))
+                }
+                else
+                {
+                    failure("manifest: expected an exported nullary entry or library mode")
+                }
+            }
+        }
+    }
+}
+
+fn application(rt: Runtime, granted: Bool, out: Output) -> Text
+{
+    let head = if granted
+    {
+        Runtime_grant_header(rt)
+    }
+    else
+    {
+        Runtime_header(rt)
+    };
+    let tail = if granted
+    {
+        Runtime_grant_footer(rt)
+    }
+    else
+    {
+        Runtime_footer(rt)
+    };
+    let entry = join("\nconst entry=", reference(Output_entry(out)), ";\n");
+    join(head, Output_js(out), cat(entry, tail))
+}

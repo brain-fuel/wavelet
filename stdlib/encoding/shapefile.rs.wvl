@@ -1,0 +1,528 @@
+module Shapefile
+
+import ByteView (
+    View,
+    Word,
+    view,
+    window,
+    available,
+    octet,
+    i32le,
+    i64le
+)
+
+export
+    Point,
+    Bounds,
+    Header,
+    Record,
+    Summary,
+    header,
+    record,
+    part,
+    point,
+    microdegrees,
+    validate
+
+// ESRI Shapefile Technical Description, July 1998, pp. 2–9.
+// Polygon (5) and PolyLine (3) are XY only. Preserve every part in
+// original order, including holes. X and Y use signed Int containers
+// for the original IEEE binary64 bits. Views never copy geometry.
+struct Point
+{
+    x: Int,
+    y: Int,
+    valid: Bool
+}
+
+struct Bounds
+{
+    left: Int,
+    bottom: Int,
+    right: Int,
+    top: Int
+}
+
+struct Header
+{
+    file: View,
+    kind: Int,
+    box: Bounds,
+    error: Text
+}
+
+struct Record
+{
+    body: View,
+    next: Int,
+    id: Int,
+    kind: Int,
+    parts: Int,
+    points: Int,
+    error: Text
+}
+
+struct Summary
+{
+    records: Int,
+    parts: Int,
+    points: Int,
+    offset: Int,
+    error: Text
+}
+
+fn big(v: View, i: Int) -> Int
+{
+    ((octet(v, i) * 256 + octet(v, i + 1)) * 256 + octet(v, i + 2)) * 256 + octet(v, i + 3)
+}
+
+fn little(v: View, i: Int) -> Int
+{
+    Word_value(i32le(v, i))
+}
+
+fn real(v: View, i: Int) -> Int
+{
+    Word_value(i64le(v, i))
+}
+
+fn finite(bits: Int) -> Bool
+{
+    if bits < 0
+    {
+        bits < -4503599627370496
+    }
+    else
+    {
+        bits < 9218868437227405312
+    }
+}
+
+// Normalize only for comparisons, so zero and negative zero close a ring.
+fn order(bits: Int) -> Int
+{
+    if bits < 0
+    {
+        (-9223372036854775807 - 1) - bits
+    }
+    else
+    {
+        bits
+    }
+}
+
+fn box(v: View, i: Int) -> Bounds
+{
+    Bounds(real(v, i), real(v, i + 8), real(v, i + 16), real(v, i + 24))
+}
+
+fn inside(b: Bounds, x: Int, y: Int) -> Bool
+{
+    finite(x) && finite(y) && order(x) >= order(Bounds_left(b))
+        && order(x) <= order(Bounds_right(b)) && order(y) >= order(Bounds_bottom(b))
+        && order(y) <= order(Bounds_top(b))
+}
+
+fn ordered(b: Bounds) -> Bool
+{
+    inside(b, Bounds_left(b), Bounds_bottom(b)) && inside(b, Bounds_right(b), Bounds_top(b))
+}
+
+fn headerError(v: View, k: Int, b: Bounds) -> Text
+{
+    if !available(v, 0, 100)
+    {
+        "short shapefile header"
+    }
+    else
+    {
+        if big(v, 0) != 9994 || little(v, 28) != 1000
+        {
+            "bad shapefile signature"
+        }
+        else
+        {
+            if big(v, 24) * 2 != View_length(v)
+            {
+                "file length mismatch"
+            }
+            else
+            {
+                if k != 3 && k != 5
+                {
+                    "unsupported shape type"
+                }
+                else
+                {
+                    if !ordered(b)
+                    {
+                        "invalid file bounds"
+                    }
+                    else
+                    {
+                        ""
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn header(v: View) -> Header
+{
+    let k = little(v, 32);
+    let b = box(v, 36);
+    Header(v, k, b, headerError(v, k, b))
+}
+
+fn point(v: View, i: Int) -> Point
+{
+    if i < 0 || i >= View_length(v) / 16 || !available(v, 16 * i, 16)
+    {
+        Point(0, 0, false)
+    }
+    else
+    {
+        coordinates(real(v, 16 * i), real(v, 16 * i + 8))
+    }
+}
+
+fn coordinates(x: Int, y: Int) -> Point
+{
+    Point(x, y, finite(x) && finite(y))
+}
+
+fn same(a: Point, b: Point) -> Bool
+{
+    order(Point_x(a)) == order(Point_x(b)) && order(Point_y(a)) == order(Point_y(b))
+}
+
+fn within(v: View, b: Bounds, i: Int, end: Int) -> Bool
+{
+    if i >= end
+    {
+        true
+    }
+    else
+    {
+        if end - i > 64
+        {
+            within(v, b, i, i + (end - i) / 2) && within(v, b, i + (end - i) / 2, end)
+        }
+        else
+        {
+            inside(b, real(v, 16 * i), real(v, 16 * i + 8)) && within(v, b, i + 1, end)
+        }
+    }
+}
+
+fn split(r: Record, i: Int) -> Int
+{
+    if i == Record_parts(r)
+    {
+        Record_points(r)
+    }
+    else
+    {
+        little(Record_body(r), 44 + 4 * i)
+    }
+}
+
+fn part(r: Record, i: Int) -> View
+{
+    let v = Record_body(r);
+    if Record_error(r) != "" || i < 0 || i >= Record_parts(r) || i > View_length(v) / 4
+    {
+        window(v, 0, -1)
+    }
+    else
+    {
+        section(r, split(r, i), split(r, i + 1))
+    }
+}
+
+fn section(r: Record, start: Int, end: Int) -> View
+{
+    let v = Record_body(r);
+    if start < 0 || end <= start || end > Record_points(r)
+    {
+        window(v, 0, -1)
+    }
+    else
+    {
+        window(v, 44 + 4 * Record_parts(r) + 16 * start, 16 * (end - start))
+    }
+}
+
+fn ring(r: Record, v: View) -> Bool
+{
+    let n = View_length(v) / 16;
+    if Record_kind(r) == 3
+    {
+        n >= 2
+    }
+    else
+    {
+        n >= 4 && same(point(v, 0), point(v, n - 1))
+    }
+}
+
+fn parts(r: Record, i: Int, end: Int) -> Bool
+{
+    if i >= end
+    {
+        true
+    }
+    else
+    {
+        if end - i > 64
+        {
+            parts(r, i, i + (end - i) / 2) && parts(r, i + (end - i) / 2, end)
+        }
+        else
+        {
+            ring(r, part(r, i)) && parts(r, i + 1, end)
+        }
+    }
+}
+
+fn geometry(h: Header, r: Record, b: Bounds) -> Text
+{
+    let bounds = Header_box(h);
+    let n = Record_parts(r);
+    let m = Record_points(r);
+    let v = Record_body(r);
+    let data = window(v, 44 + 4 * n, 16 * m);
+    if n <= 0 || m < 2 * n || 44 + 4 * n + 16 * m != View_length(v)
+    {
+        "bad multipart length"
+    }
+    else
+    {
+        if !ordered(b) || !inside(bounds, Bounds_left(b), Bounds_bottom(b))
+            || !inside(bounds, Bounds_right(b), Bounds_top(b))
+        {
+            "bad record bounds"
+        }
+        else
+        {
+            if split(r, 0) != 0 || !parts(r, 0, n)
+            {
+                "invalid part offsets or unclosed ring"
+            }
+            else
+            {
+                if !within(data, b, 0, m)
+                {
+                    "nonfinite or out-of-bounds point"
+                }
+                else
+                {
+                    ""
+                }
+            }
+        }
+    }
+}
+
+fn decode(h: Header, v: View, id: Int, end: Int, budget: Int) -> Record
+{
+    let k = little(v, 0);
+    let r = Record(v, end, id, k, little(v, 36), little(v, 40), "");
+    if !available(v, 0, 4)
+    {
+        with_Record_error(r, "truncated record")
+    }
+    else
+    {
+        if k == 0 && View_length(v) == 4
+        {
+            r
+        }
+        else
+        {
+            if k != Header_kind(h) || View_length(v) < 44
+            {
+                with_Record_error(r, "unexpected record type or size")
+            }
+            else
+            {
+                if Record_points(r) > budget
+                {
+                    with_Record_error(r, "point budget exceeded")
+                }
+                else
+                {
+                    with_Record_error(r, geometry(h, r, box(v, 4)))
+                }
+            }
+        }
+    }
+}
+
+// Pass offset 100 and record number 1 initially. On success, advance to
+// Record_next. A null shape consumes one record number and has no parts.
+fn record(h: Header, offset: Int, id: Int, budget: Int) -> Record
+{
+    let v = Header_file(h);
+    if Header_error(h) != "" || offset < 100 || !available(v, offset, 8) || id <= 0
+        || id != big(v, offset) || budget < 0
+    {
+        Record(window(v, 0, -1), offset, id, 0, 0, 0, "invalid record header")
+    }
+    else
+    {
+        body(h, offset, id, budget, big(v, offset + 4) * 2)
+    }
+}
+
+fn body(h: Header, pos: Int, id: Int, budget: Int, size: Int) -> Record
+{
+    let content = window(Header_file(h), pos + 8, size);
+    decode(h, content, id, pos + 8 + size, budget)
+}
+
+fn count(h: Header, budget: Int, s: Summary, remaining: Int) -> Summary
+{
+    let pos = Summary_offset(s);
+    if remaining <= 0 || Summary_error(s) != "" || pos == View_length(Header_file(h))
+    {
+        s
+    }
+    else
+    {
+        if remaining > 64
+        {
+            count(h, budget, count(h, budget, s, remaining / 2), remaining - remaining / 2)
+        }
+        else
+        {
+            advance(
+                h,
+                budget,
+                s,
+                remaining,
+                record(h, pos, Summary_records(s) + 1, budget - Summary_points(s))
+            )
+        }
+    }
+}
+
+fn advance(h: Header, budget: Int, s: Summary, left: Int, r: Record) -> Summary
+{
+    let next = Summary(
+        Record_id(r),
+        Summary_parts(s) + Record_parts(r),
+        Summary_points(s) + Record_points(r),
+        Record_next(r),
+        ""
+    );
+    if Record_error(r) != ""
+    {
+        with_Summary_error(s, Record_error(r))
+    }
+    else
+    {
+        count(h, budget, next, left - 1)
+    }
+}
+
+fn validate(v: View, maxRecords: Int, maxPoints: Int) -> Summary
+{
+    let h = header(v);
+    let start = Summary(0, 0, 0, 100, Header_error(h));
+    let s = count(h, maxPoints, start, maxRecords);
+    if maxRecords < 0 || maxPoints < 0
+    {
+        Summary(0, 0, 0, 0, "negative limit")
+    }
+    else
+    {
+        if Summary_error(s) == "" && Summary_offset(s) != View_length(v)
+        {
+            with_Summary_error(s, "record budget exceeded")
+        }
+        else
+        {
+            s
+        }
+    }
+}
+
+// Convert geographic coordinates only. Clip no values. Reject projected
+// or invalid coordinates with a value outside the longitude range.
+// Split before scaling so the 53-bit mantissa cannot overflow Int.
+fn power(n: Int) -> Int
+{
+    if n <= 0
+    {
+        1
+    }
+    else
+    {
+        2 * power(n - 1)
+    }
+}
+
+fn rounded(m: Int, exp: Int) -> Int
+{
+    let t = (m / 16384) * 15625 + ((m % 16384) * 15625) / 16384;
+    let d = power(1055 - exp);
+    if exp < 1002
+    {
+        0
+    }
+    else
+    {
+        (t + d / 2) / d
+    }
+}
+
+fn scale(bits: Int) -> Int
+{
+    let unit = 4503599627370496;
+    let e = bits / unit;
+    if e < 1002
+    {
+        0
+    }
+    else
+    {
+        rounded(bits % unit + unit, e)
+    }
+}
+
+fn microdegrees(bits: Int) -> Int
+{
+    let n = order(bits);
+    if n < -4640572387918159872 || n > 4640572387918159872
+    {
+        180000001
+    }
+    else
+    {
+        if n < 0
+        {
+            -degrees(-n)
+        }
+        else
+        {
+            degrees(n)
+        }
+    }
+}
+
+// A source vertex may lie a few ulps beyond the antimeridian. Check the
+// rounded geographic value rather than discarding a valid boundary point.
+fn degrees(n: Int) -> Int
+{
+    let v = scale(n);
+    if v > 180000000
+    {
+        180000001
+    }
+    else
+    {
+        v
+    }
+}

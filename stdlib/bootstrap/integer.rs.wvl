@@ -1,0 +1,38 @@
+// Decimal magnitudes in the bootstrap language have at most 19 digits.
+fn decimal_digit(b: Int) -> Bool
+{
+    b >= 48 && b <= 57
+}
+
+fn decimal_step(n: Int, b: Int) -> Int
+    requires
+    {
+        n >= 0
+    }
+    requires
+    {
+        b >= 48 && b <= 57
+    }
+    ensures
+    {
+        result >= -1
+    }
+    ensures
+    {
+        (result == -1) == (n > 922337203685477580 || (n == 922337203685477580 && b > 55))
+    }
+    ensures
+    {
+        result == -1 || result == n * 10 + (b - 48)
+    }
+{
+    let d = b - 48;
+    if n > 922337203685477580 || (n == 922337203685477580 && d > 7)
+    {
+        -1
+    }
+    else
+    {
+        n * 10 + d
+    }
+}

@@ -1,0 +1,90 @@
+# Wavelet
+
+Wavelet is a programming language with six syntax views. The **0.25.0-beta.1** compiler runs structured Wavelet programs, builds browser pages and checks specifications with LawSpec. Files ending in `.rs.wvl` use Wavelet’s Rust-like syntax.
+
+## Run your first program
+
+Use Node 26 and npm. The [public beta](https://github.com/brain-fuel/wavelet/releases/tag/v0.25.0-beta.1) was tested on Apple Silicon with macOS. Install directly from GitHub in a POSIX shell.
+
+```sh
+npm install --global --ignore-scripts https://github.com/brain-fuel/wavelet/releases/download/v0.25.0-beta.1/wavelet-0.25.0-beta.1.tgz
+wvl --version
+mkdir wavelet-hello && cd wavelet-hello
+printf 'module Hello\nexport main\nfn main() -> Int { 6 * 7 }\n' > hello.rs.wvl
+wvl run hello.rs.wvl
+```
+
+The program prints `42`. Change the expression and run it again.
+
+## Explore the examples
+
+Download [Wavelet-0.25.0-beta.1.zip](https://github.com/brain-fuel/wavelet/releases/download/v0.25.0-beta.1/Wavelet-0.25.0-beta.1.zip) for the compiler, sources and two ready-to-open browser demos in `previews/`. Extract the ZIP and enter the extracted directory. Node 26 is required for the compiler. Z3 is optional until the proof step.
+
+```sh
+shasum -a 256 -c SHA256SUMS
+export PATH="$PWD:$PATH"
+cd source
+wvl run tests/grammar/arithmetic.rs.wvl
+wvl spec test examples/lawspec/model.rs.wvl
+out=$(mktemp -d)
+wvl page Counter examples/browser/counter.rs.wvl -o "$out/counter.html"
+wvl page TriangleCheck examples/browser/triangle.rs.wvl tests/browser/gl.rs.wvl -o "$out/triangle.html"
+echo "$out"
+```
+
+Open either generated page directly. The counter draws waves, handles keyboard events and keeps the update function pure. The triangle checks WebGL pixels and texture uploads. See [browser programming](docs/browser.md) for retained state, assets and drawing.
+
+## Everyday commands
+
+Run `wvl run tests/grammar/arithmetic.rs.wvl` to evaluate a left-recursive arithmetic grammar. It prints `42`. The built-in runner for named `.rs.wvl` modules looks for an exported zero-argument `main`. It follows imports by declared module name, starting with files you pass explicitly, then their siblings, then the standard library. Include files from other directories explicitly. If several inputs export a main, use `--entry Module.main`.
+
+```sh
+wvl run tests/grammar/source.rs.wvl
+wvl run --entry GrammarChecks.main tests/grammar/*.rs.wvl
+wvl project . runner
+```
+
+The runner uses the same compiler as `wvl exec`. Other dialects, flat programs, arguments after `--` and additional target profiles continue to use the optional reference toolchain.
+
+Run `wvl format` on a directory tree or pass one file. Run `wvl format --install-hook` in a Git checkout to format staged Wavelet sources before every commit. Use `wvl format --check` in automation.
+
+[Project manifests](docs/projects.md) are Wavelet programs. Try `wvl project . --list`, `wvl project . zip` and `wvl project examples/browser counter --preview`. The browser runner uses local Chrome. [Retained applications](docs/browser.md) keep their model across input events, and [binary readers](docs/encoding.md) handle bounded ZIP and shapefile data.
+
+## Specifications and languages
+
+[LawSpec](docs/lawspec.md) belongs to the standard library. The ZIP kit’s `lawspec` command points to the Wavelet compiler. Both commands use the same reader, example checks, property generator and verification obligations.
+
+```sh
+wvl spec check examples/lawspec/model.rs.wvl
+wvl spec test examples/lawspec/model.rs.wvl --seed 42 --count 100
+wvl spec prove examples/lawspec/model.rs.wvl
+wvl exec GrammarSourceChecks.main stdlib/parsing/*.wvl tests/grammar/*.wvl
+wvl exec LittleLogo.main stdlib/parsing/*.wvl examples/languages/*.wvl
+```
+
+The grammar checks print 42. [LittleLogo](examples/languages/logo.rs.wvl) defines a language, builds a typed tree and teaches a turtle to draw a square. Its flower contains 144 segments. [Grammar](stdlib/parsing/grammar.rs.wvl) provides parser combinators, named references, labeled alternatives, actions and an Earley chart for direct, indirect and nullable left recursion. [GrammarSource](stdlib/parsing/grammar_source.rs.wvl) compiles rule and token declarations with explicit whitespace. An ambiguous parse yields a single derivation. See [arithmetic](tests/grammar/arithmetic.rs.wvl) for precedence and semantic actions. The compiler uses this library for [package declarations](compiler/browser/foreign.rs.wvl) and the LawSpec reader. Regenerating all six language views is open.
+
+## Rebuild the compiler
+
+Run in the source root. The compiler refuses to overwrite existing files. Use `WVL_STDLIB` to point an installed compiler at another checkout's stdlib.
+
+```sh
+out=$(mktemp -d)
+wvl rebuild -o "$out/stage2.cjs"
+"$out/stage2.cjs" rebuild -o "$out/stage3.cjs"
+cmp "$out/stage2.cjs" "$out/stage3.cjs"
+```
+
+[WaveletKit.bootstrap](compiler/driver/kit.rs.wvl) lists the inputs. Rebuild replaces the compiler modules in the seed. Its fixed host frame still supplies file and process transport, primitive bindings, bootstrap code and runtime templates. Matching bytes check reproducibility of the compiled modules under that seed. Independent bootstrap review is outstanding. Compiler emitters contain target syntax as strings. No separate host-language implementation files are tracked in this source revision.
+
+The portable kit handles structured Wavelet compilation to Node, browser modules and pages, type declarations, grammars, the supported LawSpec profile and rebuilding. Set `WVL_Z3` to an absolute solver path if Z3 is outside PATH. Use `wvl --help` for commands.
+
+## Beta scope and releases
+
+The formatter handles all six views. The portable runner accepts structured modules and targets Node. Browser builds emit JavaScript. The earlier reference toolchain for Studio, the REPL and other execution profiles is separate and is excluded from this beta.
+
+Read the [release guide](docs/release.md) to build, verify and publish a version. The [release graph](docs/roadmap/README.md) distinguishes historical evidence from current capabilities. Full Unison parity, a clean independent bootstrap, complete LawSpec compatibility and 1.0 qualification remain open.
+
+## License
+
+Copyright © 2026 goforge.dev. Wavelet is available under the [MIT License](LICENSE). External tools, libraries and imagery retain their own licenses.

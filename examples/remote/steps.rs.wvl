@@ -1,0 +1,29 @@
+// Store a heading. One step invokes a private helper, fetched by address.
+fn quarter() -> Int
+{
+    90
+}
+
+fn step(heading: Int, turns: Int) -> Int
+    requires
+    {
+        turns >= 0 && turns <= 4
+    }
+    ensures
+    {
+        result >= 0 && result < 360
+    }
+{
+    (heading + turns * quarter()) % 360
+}
+
+fn at_home(heading: Int) -> Bool
+{
+    heading == 0
+}
+
+fn record_tick(heading: Int) -> Int needs { Clock }
+{
+    let timestamp = now();
+    heading
+}

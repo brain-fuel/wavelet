@@ -1,0 +1,153 @@
+module LawFormatChecks
+
+import LawReader (
+    Spec,
+    Functions,
+    Function,
+    Laws,
+    Law,
+    Expr,
+    readSpec,
+    validSpec
+)
+import LawFormat (
+    pretty
+)
+import LawSpec (
+    Sort,
+    Formula,
+    Property,
+    Draft,
+    unit,
+    define,
+    law,
+    example,
+    source
+)
+
+export
+    main,
+    beta,
+    formatted
+
+fn formatted() -> Text
+{
+    let intro = "unit sample.flags function flip(x::Bool)->Bool is not (x) end function ";
+    let claim = "law \"|two flips| is definition: apply law \"|involution| flip end definition ";
+    let test = "example \"|switch off|:x=true expect flip x=false end example end law end unit";
+    pretty(text_concat(intro, text_concat(claim, test)))
+}
+
+fn golden() -> Bool
+{
+    let intro =
+        "unit sample.flags\n\nfunction flip (x :: Bool) -> Bool is\n  not x\nend function\n\n";
+    let claim =
+        "law \"|two flips| is\n  definition:\n    apply law \"|involution| flip\n  end definition\n";
+    let test =
+        "\n  example \"|switch off|:\n    x = true\n    expect flip x = false\n  end example\nend law\n\nend unit\n";
+    let result = formatted();
+    result == text_concat(intro, text_concat(claim, test)) && pretty(result) == result
+}
+
+fn definitions() -> Draft
+{
+    let x = Input();
+    let encode = Choose(x, Literal(1), Literal(0));
+    let d = define(unit("demo.beta"), "encode", Flag(), Signed32(), encode);
+    let d1 = define(d, "decode", Signed32(), Flag(), Equal(x, Literal(1)));
+    let valid = Both(GreaterEqual(x, Literal(0)), LessEqual(x, Literal(1)));
+    let d2 = define(d1, "valid", Signed32(), Flag(), valid);
+    let test = Either(Equal(x, Literal(0)), Equal(x, Literal(1)));
+    let d3 = define(d2, "other", Signed32(), Flag(), test);
+    let agrees = Equal(Apply("decode", Apply("encode", x)), x);
+    let d4 = define(d3, "agrees", Flag(), Flag(), agrees);
+    let d5 = define(d4, "flip", Flag(), Flag(), Negate(x));
+    define(d5, "clamp", Signed32(), Signed32(), Choose(Greater(x, Literal(0)), x, Literal(0)))
+}
+
+fn beta() -> Text
+{
+    let d = law(definitions(), "same predicate", Equivalent("other"), "valid");
+    let d1 = law(d, "decoding agrees", Satisfies(), "agrees");
+    let d2 = law(d1, "round trip", RoundTrip("decode"), "encode");
+    let d3 = law(
+        example(d2, "flag", Bit(true), Literal(1)),
+        "valid tags",
+        RecoverWhen("valid", "encode"),
+        "decode"
+    );
+    let d4 = law(example(d3, "tag", Literal(0), Bit(false)), "inverse", Recover("decode"), "encode");
+    let d5 = law(example(d4, "off", Bit(false), Literal(0)), "two flips", Twice(), "flip");
+    let d6 = example(d5, "switch off", Bit(true), Bit(false));
+    let d7 = law(d6, "clamp twice", Stable(), "clamp");
+    source(example(d7, "below zero", Literal(-8), Literal(0)))
+}
+
+fn arguments(s: Spec) -> Bool
+{
+    let laws = Spec_laws(s);
+    validSpec(s) && Laws_len(laws) == 7 && Law_first(Laws_get(laws, 2)) == "encode"
+        && Law_second(Laws_get(laws, 2)) == "decode" && Law_predicate(Laws_get(laws, 3)) == "valid"
+        && Law_first(Laws_get(laws, 3)) == "encode" && Law_second(Laws_get(laws, 3)) == "decode"
+        && Law_first(Laws_get(laws, 4)) == "decode"
+}
+
+fn arithmetic() -> Bool
+{
+    let input = "unit a function f (n :: Int32) -> Int32 is n-(n-1)*(-2147483648+n) end function ";
+    let claim =
+        "law \"|arithmetic| is definition: apply law \"|involution| f end definition end law end unit";
+    let text = pretty(text_concat(input, claim));
+    let s = readSpec(text);
+    validSpec(s) && pretty(text) == text
+        && cases(
+        Function_body(Functions_get(Spec_functions(s), 0)),
+        Binary(a, Var(_), Binary(b, Binary(c, Var(_), Number(k)), Binary(d, Number(m), Var(_)))), a ==
+            "-" && b == "*" && c == "-" && d == "+" && k == 1 && m == -2147483648,
+        _, false
+    )
+}
+
+fn invalid() -> Bool
+{
+    let bad = law(definitions(), "bad| name", Satisfies(), "agrees");
+    let missing = law(definitions(), "unknown name", Satisfies(), "missing");
+    let badType = law(definitions(), "mismatch", Equivalent("encode"), "decode");
+    pretty("unit bad end unit") == "" && pretty("unit open") == "" && source(bad) == ""
+        && source(missing) == "" && source(badType) == ""
+}
+
+fn main() -> Int
+{
+    let text = beta();
+    if !golden()
+    {
+        1
+    }
+    else
+    {
+        if !arguments(readSpec(text)) || pretty(text) != text
+        {
+            2
+        }
+        else
+        {
+            if !arithmetic()
+            {
+                3
+            }
+            else
+            {
+                if !invalid()
+                {
+                    4
+                }
+                else
+                {
+                    42
+                }
+            }
+        }
+    }
+}

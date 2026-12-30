@@ -1,0 +1,39 @@
+foreign GLHost "wavelet:webgl2"
+{
+    fn openGL(Text, Bool, Bool) -> Int
+    fn closeGL(Int) -> Bool
+    fn isLost(Int) -> Bool
+    fn pixelWidth(Int) -> Int
+    fn pixelHeight(Int) -> Int
+    fn setViewport(Int, Int, Int, Int, Int) -> Bool
+    fn erase(Int, Float64, Float64, Float64, Float64, Bool) -> Bool
+    fn depthTest(Int, Bool) -> Bool
+    fn compileGL(Int, Int, Text) -> Int
+    fn linkGL(Int, Int, Int) -> Int
+    fn selectGL(Int, Int) -> Bool
+    fn setInteger(Int, Int, Text, Int) -> Bool
+    fn set1(Int, Int, Text, Float64) -> Bool
+    fn set2(Int, Int, Text, Float64, Float64) -> Bool
+    fn set3(Int, Int, Text, Float64, Float64, Float64) -> Bool
+    fn set4(Int, Int, Text, Float64, Float64, Float64, Float64) -> Bool
+    fn setMatrix(Int, Int, Text, F64Buffer) -> Bool
+    fn newBuffer(Int) -> Int
+    fn dataGL(Int, Int, F64Buffer, Bool) -> Bool
+    fn indicesGL(Int, Int, U8Buffer, Bool) -> Bool
+    fn attributeGL(Int, Int, Int, Int, Int, Int, Int) -> Bool
+    fn newTexture(Int, Int, Bool) -> Int
+    fn bindGL(Int, Int, Int) -> Bool
+    fn imageGL(Int, Int, Int, Text, Bool) -> Bool
+    fn pixelsGL(Int, Int, Int, Int, Int, U8Buffer, Bool) -> Bool
+    fn issue(Int, Int, Int, Int, Int) -> Bool
+    fn indexed(Int, Int, Int, Int, Int, Int) -> Bool
+    fn readGL(Int, Int, Int, Int, Int) -> U8Buffer
+    fn releaseGL(Int, Int, Text) -> Bool
+    fn redGL(Int, Int, Int, Int, Int, Int, U8Buffer) -> Bool
+    fn readRedGL(Int, Int, Int) -> U8Buffer
+    fn depthGL(Int, Int, Int, Int, Int) -> Bool
+    fn filterGL(Int, Int, Int, Bool, Int, Int) -> Bool
+    fn targetGL(Int, Int, Int) -> Int
+    fn selectTargetGL(Int, Int) -> Bool
+    fn depthStateGL(Int, Int, Bool) -> Bool
+}

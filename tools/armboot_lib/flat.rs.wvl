@@ -1,0 +1,307 @@
+module ViewProject
+
+import ViewUnit (
+    Output
+)
+import Syntax (
+    Node,
+    Children,
+    empty
+)
+import ResolveScope (
+    Scope,
+    Site,
+    Table,
+    Fault,
+    bad,
+    child,
+    shape
+)
+import ResolveImports (
+    Source,
+    Files,
+    environment
+)
+import ResolveBind (
+    Context,
+    Links,
+    elaborate
+)
+import BuildGraph (
+    Graph
+)
+import BuildFiles (
+    join
+)
+import BuildLinks (
+    here
+)
+import TypeData (
+    Names
+)
+
+export
+    Group,
+    project
+
+// Scalar views use one shared top-level namespace. Preserve declaration
+// coordinates and ignore only the additional extent metadata.
+type Group = Vec<Output>
+
+struct State
+{
+    tree: Children,
+    names: Children,
+    error: Text
+}
+
+fn lower(n: Node) -> Node
+{
+    let kind = if Node_tag(n) == "type"
+    {
+        "name"
+    }
+    else
+    {
+        Node_tag(n)
+    };
+    with_Node_children(with_Node_tag(n, kind), nodes(n, 0, empty()))
+}
+
+fn nodes(n: Node, i: Int, out: Children) -> Children
+{
+    if i == shape(n)
+    {
+        out
+    }
+    else
+    {
+        nodes(
+            n,
+            i + 1,
+            if Node_tag(child(n, i)) == "span"
+            {
+                out
+            }
+            else
+            {
+                Children_push(out, lower(child(n, i)))
+            }
+        )
+    }
+}
+// ML signatures put the result type before the parameter binders.
+// H18 expects all fields first, followed by result, effects and body.
+fn ordered(n: Node, i: Int, fields: Bool, out: Children) -> Children
+{
+    if i == shape(n)
+    {
+        out
+    }
+    else
+    {
+        ordered(
+            n,
+            i + 1,
+            fields,
+            if (Node_tag(child(n, i)) == "field") == fields
+            {
+                Children_push(out, child(n, i))
+            }
+            else
+            {
+                out
+            }
+        )
+    }
+}
+
+fn function_view(n: Node) -> Node
+{
+    with_Node_children(n, ordered(n, 0, false, ordered(n, 0, true, empty())))
+}
+
+fn add(s: State, decls: Children, path: Text, i: Int) -> State
+{
+    if i == Children_len(decls)
+    {
+        s
+    }
+    else
+    {
+        insert(s, decls, path, i, Children_get(decls, i))
+    }
+}
+
+fn insert(s: State, decls: Children, path: Text, i: Int, n: Node) -> State
+{
+    let id = Node("name", Node_value(n), Node_line(n), Node_column(n), empty());
+    let next = State(
+        Children_push(State_tree(s), function_view(lower(n))),
+        Children_push(State_names(s), id),
+        ""
+    );
+    if Node_tag(n) == "fn"
+    {
+        add(next, decls, path, i + 1)
+    }
+    else
+    {
+        with_State_error(
+            s,
+            here(path, Node_line(n), Node_column(n), "expected a function declaration")
+        )
+    }
+}
+
+fn collect(g: Group, paths: Names, i: Int, s: State) -> State
+{
+    if i == Group_len(g) || State_error(s) != ""
+    {
+        s
+    }
+    else
+    {
+        next_file(g, paths, i, s, Group_get(g, i), Names_get(paths, i))
+    }
+}
+
+fn next_file(g: Group, paths: Names, i: Int, s: State, file: Output, path: Text) -> State
+{
+    if Output_message(file) != ""
+    {
+        with_State_error(
+            s,
+            here(path, Output_line(file), Output_column(file), Output_message(file))
+        )
+    }
+    else
+    {
+        collect(g, paths, i + 1, add(s, Output_root(file), path, 0))
+    }
+}
+
+fn make(s: State, base: Table) -> Graph
+{
+    let exports = Node("export", "", 1, 1, State_names(s));
+    let tree = Children_set(State_tree(s), 1, exports);
+    let src = Source("Views", "", tree, base);
+    let files = Files_push(Files_empty(), src);
+    if State_error(s) != ""
+    {
+        Graph(files, false, State_error(s))
+    }
+    else
+    {
+        if Children_len(tree) == 2
+        {
+            Graph(files, false, "empty view project")
+        }
+        else
+        {
+            Graph(files, false, named_scope("Views", tree, 0, environment(files, src)))
+        }
+    }
+}
+
+fn project(g: Group, paths: Names, base: Table) -> Graph
+{
+    let head = Node("module", "Views", 1, 1, empty());
+    let tree = Children_push(Children_push(empty(), head), head);
+    make(collect(g, paths, 0, State(tree, empty(), "")), base)
+}
+
+// Named modules share a header grammar. The body keeps the source view.
+// Resolve after every file has been collected, without looking up names
+// in the current branch or flattening the module namespace.
+fn named_scope(path: Text, tree: Children, i: Int, scope: Scope) -> Text
+{
+    let fault = Scope_error(scope);
+    let use = Fault_use_site(fault);
+    if bad(scope)
+    {
+        here(Site_path(use), Site_line(use), Site_column(use), Fault_code(fault))
+    }
+    else
+    {
+        if i == Children_len(tree)
+        {
+            ""
+        }
+        else
+        {
+            named_scope(
+                path,
+                tree,
+                i + 1,
+                Context_globals(
+                    elaborate(
+                        Context(path, scope, Table_empty(), Links_empty()),
+                        Children_get(tree, i)
+                    )
+                )
+            )
+        }
+    }
+}
+
+fn validate_modules(files: Files, i: Int, error: Text) -> Graph
+{
+    if i == Files_len(files) || error != ""
+    {
+        Graph(files, false, error)
+    }
+    else
+    {
+        validate_one(files, i, Files_get(files, i))
+    }
+}
+
+fn validate_one(files: Files, i: Int, src: Source) -> Graph
+{
+    let message = named_scope(Source_path(src), Source_tree(src), 0, environment(files, src));
+    validate_modules(files, i + 1, message)
+}
+
+fn extend(files: Files, bodies: Group, i: Int, error: Text) -> Graph
+{
+    if error != ""
+    {
+        Graph(files, false, error)
+    }
+    else
+    {
+        if i == Files_len(files)
+        {
+            validate_modules(files, 0, "")
+        }
+        else
+        {
+            extend_one(files, bodies, i, Files_get(files, i), Group_get(bodies, i))
+        }
+    }
+}
+
+fn extend_one(files: Files, bodies: Group, i: Int, src: Source, body: Output) -> Graph
+{
+    let path = Source_path(src);
+    let start = State(Source_tree(src), empty(), "");
+    if Output_message(body) != ""
+    {
+        Graph(
+            files,
+            false,
+            here(path, Output_line(body), Output_column(body), Output_message(body))
+        )
+    }
+    else
+    {
+        attach_body(files, bodies, i, src, add(start, Output_root(body), path, 0))
+    }
+}
+
+fn attach_body(files: Files, bodies: Group, i: Int, src: Source, s: State) -> Graph
+{
+    let updated = with_Source_tree(src, State_tree(s));
+    extend(Files_set(files, i, updated), bodies, i + 1, State_error(s))
+}

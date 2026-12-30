@@ -1,0 +1,38 @@
+module VolumeLaws
+
+import LawSpec (
+    Sort,
+    Formula,
+    Property,
+    Draft,
+    unit,
+    define,
+    law,
+    example,
+    source
+)
+
+export
+    model,
+    main
+
+// ref:DEC-wavelet-lawspec
+// Volume levels range from 0 through 8. Reapplying the clamp changes nothing.
+fn model() -> Draft
+{
+    let x = Input();
+    let lo = Literal(0);
+    let hi = Literal(8);
+    let clamp = Choose(Less(x, lo), lo, Choose(Less(hi, x), hi, x));
+    let levels = define(unit("volume"), "clampLevel", Signed32(), Signed32(), clamp);
+    let toggles = define(levels, "toggle", Flag(), Flag(), Negate(x));
+    let bounded = law(toggles, "stableLevel", Stable(), "clampLevel");
+    let withCase = example(bounded, "tooHigh", Literal(10), hi);
+    let flipped = law(withCase, "toggleTwice", Twice(), "toggle");
+    example(flipped, "turnOff", Bit(true), Bit(false))
+}
+
+fn main() -> Text
+{
+    source(model())
+}

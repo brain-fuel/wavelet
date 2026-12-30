@@ -1,0 +1,16 @@
+module Demo.Labels
+
+export
+    bonus
+
+fn bonus(label: Text) -> Int
+{
+    if text_len(label) > 0
+    {
+        text_len(label)
+    }
+    else
+    {
+        0
+    }
+}

@@ -1,0 +1,4 @@
+(defn main [a: Int b: Int] -> Checked32
+  (requires (and (>= a (- 2147483648)) (<= a 2147483647)))
+  (requires (and (>= b (- 2147483648)) (<= b 2147483647)))
+  (add-checked a b))

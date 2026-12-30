@@ -1,0 +1,9 @@
+def main() -> Process:
+    source = channel()
+    left = channel()
+    right = mailbox(1)
+    producer = spawn(Publish(source, 42))
+    distributor = spawn(Broadcast(source, left, right))
+    a = spawn(Observe(left))
+    b = spawn(Observe(right))
+    return count(observed, 2)
