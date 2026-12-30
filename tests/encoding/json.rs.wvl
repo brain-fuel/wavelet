@@ -1,0 +1,118 @@
+module JsonChecks
+
+import TurtleJson (
+    Turtle,
+    Decoded,
+    encode,
+    decode
+)
+import JsonWrite (
+    mustEscape,
+    decimal,
+    quote,
+    quoteWith
+)
+import JsonLab (
+    checkWriter,
+    checkReader,
+    writeSample,
+    readSample,
+    roundTrip
+)
+
+export
+    main
+
+fn combine(total: Int, digit: Int) -> Int
+{
+    total * 16 + digit
+}
+
+fn decimalFold(total: Int, digit: Int) -> Int
+{
+    total * 10 + digit
+}
+
+fn nearMiss(total: Int, digit: Int) -> Int
+{
+    if total == 4095 && digit == 15
+    {
+        1
+    }
+    else
+    {
+        combine(total, digit)
+    }
+}
+
+fn plain(code: Int) -> Bool
+{
+    false
+}
+
+fn all(code: Int) -> Bool
+{
+    true
+}
+
+fn rejected(s: Text) -> Bool
+{
+    Decoded_problem(decode(utf8(s), combine)) != ""
+}
+
+fn malformed() -> Bool
+{
+    let tail = "\",\"steps\":5,\"penDown\":true}";
+    let a = "{\"name\":\"";
+    let valid = text_concat(a, tail);
+    rejected("{}") && rejected("null") && rejected(text_concat(valid, "false"))
+        && rejected(text_concat("{\"name\":\"\\uD800", tail))
+        && rejected(text_concat("{\"name\":\"\\uDC00", tail))
+        && rejected(text_concat("{\"name\":\"\\uD800\\u0061", tail))
+        && rejected(text_concat("{\"name\":\"\\u12x4", tail))
+        && rejected(text_concat("{\"name\":\"\\q", tail))
+        && rejected(text_concat("{\"name\":\"\n", tail))
+        && rejected(text_concat("{\"name\":1,\"name\":\"", tail))
+        && rejected(text_concat("{\"steps\":7,\"name\":\"", tail))
+        && rejected(text_concat("{\"extra\":false,\"name\":\"", tail))
+        && rejected("{\"name\":\"t\",\"steps\":3.25,\"penDown\":false}")
+        && rejected("{\"name\":\"t\",\"steps\":1,\"penDown\":0}")
+}
+
+fn signed(n: Int) -> Bool
+{
+    let name = text_concat("🐢\n\"\\", char_text(char_of(0)));
+    let t = Turtle(name, n, false);
+    let d = decode(utf8(encode(t, mustEscape)), combine);
+    let result = Decoded_turtle(d);
+    Decoded_problem(d) == "" && Turtle_steps(result) == n && !Turtle_penDown(result)
+        && Turtle_name(result) == name
+}
+
+fn independent() -> Bool
+{
+    let src = utf8("{\"penDown\":true,\"steps\":4.2e1,\"na\\u006de\":\"\\uD83D\\uDC22\"}");
+    let d = decode(src, combine);
+    let turtle = Decoded_turtle(d);
+    Decoded_problem(d) == "" && Turtle_name(turtle) == "🐢" && Turtle_steps(turtle) == 42
+        && Turtle_penDown(turtle) && quoteWith("🐢", all) == "\"\\ud83d\\udc22\""
+        && quote("") == "\"\"" && checkWriter(mustEscape) == "" && checkReader(combine) == ""
+        && checkWriter(plain) != "" && checkWriter(all) != "" && checkReader(decimalFold) != ""
+        && checkReader(nearMiss) != "" && readSample(src, combine) != readSample(src, decimalFold)
+        && roundTrip(src, mustEscape, combine) != roundTrip(src, plain, decimalFold)
+        && writeSample(utf8("42\n1\na\"b"), mustEscape) != writeSample(utf8("42\n1\na\"b"), plain)
+}
+
+fn main() -> Int
+{
+    let min = -9223372036854775807 - 1;
+    if malformed() && independent() && signed(0) && signed(-9) && signed(min)
+        && signed(9223372036854775807) && decimal(min) == "-9223372036854775808"
+    {
+        42
+    }
+    else
+    {
+        0
+    }
+}

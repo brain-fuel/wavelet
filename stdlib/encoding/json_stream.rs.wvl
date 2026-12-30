@@ -14,6 +14,9 @@ import ByteView (
 
 export
     Kind,
+    HexStep,
+    startWith,
+    nextWith,
     Frame,
     Stream,
     Integer,
@@ -41,6 +44,8 @@ export
 
 // A pull reader over one byte view. Containers retain only their parent,
 // with no tree of children. The current token has a half-open byte span.
+type HexStep = fn(Int, Int) -> Int
+
 enum Kind
 {
     ArrayStart,
@@ -279,12 +284,24 @@ fn hex(b: Int) -> Int
     }
 }
 
-fn hex4(c: Cursor, n: Int, v: Int) -> Escape
+fn appendHex(v: Int, digit: Int) -> Int
+{
+    v * 16 + digit
+}
+
+fn hex4(combine: HexStep, c: Cursor, n: Int, v: Int) -> Escape
 {
     let digit = hex(ascii(c));
     if n == 0
     {
-        Escape(v, c, "")
+        if v < 0 || v > 65535
+        {
+            Escape(0, c, "hexadecimal escape is outside one UTF-16 code unit")
+        }
+        else
+        {
+            Escape(v, c, "")
+        }
     }
     else
     {
@@ -294,7 +311,7 @@ fn hex4(c: Cursor, n: Int, v: Int) -> Escape
         }
         else
         {
-            hex4(advance(c), n - 1, v * 16 + digit)
+            hex4(combine, advance(c), n - 1, combine(v, digit))
         }
     }
 }
@@ -319,7 +336,7 @@ fn pair(high: Int, low: Escape) -> Escape
     }
 }
 
-fn unicode(first: Escape) -> Escape
+fn unicode(combine: HexStep, first: Escape) -> Escape
 {
     let x = Escape_code(first);
     let c = Escape_after(first);
@@ -341,18 +358,18 @@ fn unicode(first: Escape) -> Escape
             }
             else
             {
-                pair(x, hex4(advance(advance(c)), 4, 0))
+                pair(x, hex4(combine, advance(advance(c)), 4, 0))
             }
         }
     }
 }
 
-fn escape(c: Cursor) -> Escape
+fn escape(combine: HexStep, c: Cursor) -> Escape
 {
     let b = ascii(c);
     if b == 117
     {
-        unicode(hex4(advance(c), 4, 0))
+        unicode(combine, hex4(combine, advance(c), 4, 0))
     }
     else
     {
@@ -414,7 +431,7 @@ fn escaped(s: StringPart, e: Escape) -> StringPart
     StringPart(c, Cursor_offset(c), value, Escape_error(e), Escape_error(e) != "")
 }
 
-fn character(s: StringPart, c: Cursor, b: Int) -> StringPart
+fn character(combine: HexStep, s: StringPart, c: Cursor, b: Int) -> StringPart
 {
     if b == 34
     {
@@ -424,7 +441,7 @@ fn character(s: StringPart, c: Cursor, b: Int) -> StringPart
     {
         if b == 92
         {
-            escaped(s, escape(advance(c)))
+            escaped(s, escape(combine, advance(c)))
         }
         else
         {
@@ -460,7 +477,7 @@ fn character(s: StringPart, c: Cursor, b: Int) -> StringPart
     }
 }
 
-fn chars(s: StringPart, n: Int) -> StringPart
+fn chars(combine: HexStep, s: StringPart, n: Int) -> StringPart
 {
     let c = StringPart_pos(s);
     if StringPart_closed(s)
@@ -471,16 +488,16 @@ fn chars(s: StringPart, n: Int) -> StringPart
     {
         if n == 1
         {
-            character(s, c, scalar(c))
+            character(combine, s, c, scalar(c))
         }
         else
         {
-            chars(chars(s, n / 2), n - n / 2)
+            chars(combine, chars(combine, s, n / 2), n - n / 2)
         }
     }
 }
 
-fn stringPart(s: StringPart, n: Int) -> StringPart
+fn stringPart(combine: HexStep, s: StringPart, n: Int) -> StringPart
 {
     if StringPart_closed(s)
     {
@@ -488,13 +505,13 @@ fn stringPart(s: StringPart, n: Int) -> StringPart
     }
     else
     {
-        stringPart(chars(s, n), n * 2)
+        stringPart(combine, chars(combine, s, n), n * 2)
     }
 }
 
-fn quoted(s: Stream, c: Cursor, kind: Kind) -> Stream
+fn quoted(combine: HexStep, s: Stream, c: Cursor, kind: Kind) -> Stream
 {
-    let part = stringPart(StringPart(advance(c), Cursor_offset(c) + 1, "", "", false), 8);
+    let part = stringPart(combine, StringPart(advance(c), Cursor_offset(c) + 1, "", "", false), 8);
     if StringPart_error(part) == ""
     {
         token(s, kind, c, StringPart_pos(part), StringPart_text(part))
@@ -662,7 +679,7 @@ fn literal(s: Stream, start: Cursor, c: Cursor, k: Kind, word: Text, i: Int) -> 
     }
 }
 
-fn value(s: Stream, c: Cursor) -> Stream
+fn value(combine: HexStep, s: Stream, c: Cursor) -> Stream
 {
     let b = ascii(c);
     if b == 91
@@ -679,7 +696,7 @@ fn value(s: Stream, c: Cursor) -> Stream
         {
             if b == 34
             {
-                quoted(s, c, StringValue())
+                quoted(combine, s, c, StringValue())
             }
             else
             {
@@ -717,11 +734,11 @@ fn value(s: Stream, c: Cursor) -> Stream
     }
 }
 
-fn key(s: Stream, c: Cursor) -> Stream
+fn key(combine: HexStep, s: Stream, c: Cursor) -> Stream
 {
     if ascii(c) == 34
     {
-        quoted(s, c, Key())
+        quoted(combine, s, c, Key())
     }
     else
     {
@@ -729,11 +746,11 @@ fn key(s: Stream, c: Cursor) -> Stream
     }
 }
 
-fn afterKey(s: Stream, c: Cursor) -> Stream
+fn afterKey(combine: HexStep, s: Stream, c: Cursor) -> Stream
 {
     if ascii(c) == 58
     {
-        value(s, blank(advance(c), 4))
+        value(combine, s, blank(advance(c), 4))
     }
     else
     {
@@ -741,7 +758,7 @@ fn afterKey(s: Stream, c: Cursor) -> Stream
     }
 }
 
-fn array(s: Stream, c: Cursor, parent: Frame) -> Stream
+fn array(combine: HexStep, s: Stream, c: Cursor, parent: Frame) -> Stream
 {
     if ascii(c) == 93
     {
@@ -751,13 +768,13 @@ fn array(s: Stream, c: Cursor, parent: Frame) -> Stream
     {
         if isArray(s)
         {
-            value(s, c)
+            value(combine, s, c)
         }
         else
         {
             if ascii(c) == 44
             {
-                value(s, blank(advance(c), 4))
+                value(combine, s, blank(advance(c), 4))
             }
             else
             {
@@ -767,7 +784,7 @@ fn array(s: Stream, c: Cursor, parent: Frame) -> Stream
     }
 }
 
-fn object(s: Stream, c: Cursor, parent: Frame) -> Stream
+fn object(combine: HexStep, s: Stream, c: Cursor, parent: Frame) -> Stream
 {
     if ascii(c) == 125
     {
@@ -777,13 +794,13 @@ fn object(s: Stream, c: Cursor, parent: Frame) -> Stream
     {
         if isObject(s)
         {
-            key(s, c)
+            key(combine, s, c)
         }
         else
         {
             if ascii(c) == 44
             {
-                key(s, blank(advance(c), 4))
+                key(combine, s, blank(advance(c), 4))
             }
             else
             {
@@ -793,11 +810,11 @@ fn object(s: Stream, c: Cursor, parent: Frame) -> Stream
     }
 }
 
-fn step(s: Stream, c: Cursor) -> Stream
+fn step(combine: HexStep, s: Stream, c: Cursor) -> Stream
 {
     if isKey(s)
     {
-        afterKey(s, c)
+        afterKey(combine, s, c)
     }
     else
     {
@@ -811,24 +828,36 @@ fn step(s: Stream, c: Cursor) -> Stream
             {
                 error(s, c, "trailing data")
             },
-            Items(parent), array(s, c, parent),
-            Fields(parent), object(s, c, parent)
+            Items(parent), array(combine, s, c, parent),
+            Fields(parent), object(combine, s, c, parent)
         )
     }
 }
 
-fn fromView(v: View) -> Stream
+fn begin(v: View, combine: HexStep) -> Stream
 {
     let c = cursor(v);
     let s = Stream(Done(), c, c, Root(), 0, "", "");
     if valid(v)
     {
-        value(s, blank(c, 4))
+        value(combine, s, blank(c, 4))
     }
     else
     {
         error(s, c, "invalid byte view")
     }
+}
+
+fn fromView(v: View) -> Stream
+{
+    begin(v, appendHex)
+}
+
+// Supply the same fold for each event to trace how JSON escapes are decoded.
+// Syntax, surrogate validation and byte offsets stay in the shared reader.
+fn startWith(b: Bytes, combine: HexStep) -> Stream
+{
+    begin(view(b), combine)
 }
 
 fn start(b: Bytes) -> Stream
@@ -838,13 +867,18 @@ fn start(b: Bytes) -> Stream
 
 fn next(s: Stream) -> Stream
 {
+    nextWith(s, appendHex)
+}
+
+fn nextWith(s: Stream, combine: HexStep) -> Stream
+{
     if done(s) || failed(s)
     {
         s
     }
     else
     {
-        step(s, blank(Stream_after(s), 4))
+        step(combine, s, blank(Stream_after(s), 4))
     }
 }
 

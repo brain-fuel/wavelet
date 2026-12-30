@@ -1,0 +1,131 @@
+module JsonWrite
+
+export
+    EscapeRule,
+    mustEscape,
+    quote,
+    quoteWith,
+    decimal,
+    boolean
+
+type EscapeRule = fn(Int) -> Bool
+
+fn mustEscape(code: Int) -> Bool
+{
+    code < 32 || code == 34 || code == 92
+}
+
+fn hex(n: Int) -> Text
+{
+    char_text(text_at("0123456789abcdef", n % 16))
+}
+
+fn pair(n: Int) -> Text
+{
+    text_concat(hex(n / 16), hex(n))
+}
+
+fn unit(n: Int) -> Text
+{
+    text_concat("\\u", text_concat(pair(n / 256), pair(n)))
+}
+
+fn escaped(n: Int) -> Text
+{
+    if n == 34 || n == 92
+    {
+        text_concat("\\", char_text(char_of(n)))
+    }
+    else
+    {
+        if n <= 65535
+        {
+            unit(n)
+        }
+        else
+        {
+            text_concat(unit(55296 + (n - 65536) / 1024), unit(56320 + (n - 65536) % 1024))
+        }
+    }
+}
+
+fn emit(code: Int, rule: EscapeRule) -> Text
+{
+    if rule(code)
+    {
+        escaped(code)
+    }
+    else
+    {
+        char_text(char_of(code))
+    }
+}
+
+fn range(s: Text, lo: Int, hi: Int, rule: EscapeRule) -> Text
+{
+    let mid = lo + (hi - lo) / 2;
+    if lo == hi
+    {
+        ""
+    }
+    else
+    {
+        if lo == mid
+        {
+            emit(char_code(text_at(s, lo)), rule)
+        }
+        else
+        {
+            text_concat(range(s, lo, mid, rule), range(s, mid, hi, rule))
+        }
+    }
+}
+
+// The caller owns this policy. Use quote for the standard JSON rules.
+fn quoteWith(s: Text, rule: EscapeRule) -> Text
+{
+    text_concat("\"", text_concat(range(s, 0, text_len(s), rule), "\""))
+}
+
+fn quote(s: Text) -> Text
+{
+    quoteWith(s, mustEscape)
+}
+
+// Work with negative magnitudes so the minimum signed integer fits.
+fn digits(n: Int) -> Text
+{
+    let last = char_text(char_of(48 - (n % 10)));
+    if n > -10
+    {
+        last
+    }
+    else
+    {
+        text_concat(digits(n / 10), last)
+    }
+}
+
+fn decimal(n: Int) -> Text
+{
+    if n < 0
+    {
+        text_concat("-", digits(n))
+    }
+    else
+    {
+        digits(-n)
+    }
+}
+
+fn boolean(flag: Bool) -> Text
+{
+    if flag
+    {
+        "true"
+    }
+    else
+    {
+        "false"
+    }
+}

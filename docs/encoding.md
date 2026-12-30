@@ -36,3 +36,9 @@ To walk the geometry one record at a time, use these steps.
 The reader implements the XY PolyLine and Polygon layouts from the [ESRI Shapefile Technical Description](https://www.esri.com/content/dam/esrisites/sitecore-archive/Files/Pdfs/library/whitepapers/pdfs/shapefile.pdf). It checks finite coordinates, enclosing bounds, part lengths, offsets and polygon closure. It preserves source order. Winding, topology, attribute tables, indexes, projection files and coordinate transformation remain outside this reader.
 
 As an integration check, the [Natural Earth 110m land archive](https://naturalearth.s3.amazonaws.com/110m_physical/ne_110m_land.zip) decoded into seven members. Its `ne_110m_land.shp` layer contained 127 records, 128 parts and 5,143 vertices. The bundled checks use small local fixtures and work offline.
+
+## Write and read JSON
+
+[JsonWrite](../stdlib/encoding/json_write.rs.wvl) emits JSON string, signed integer and Boolean tokens. Use `quote(text)`, `decimal(n)` and `boolean(flag)`. The string writer escapes control characters, quotes and backslashes. The [turtle example](../tools/studio/json.rs.wvl) shows how to compose those tokens into a record and read it with [JsonStream](../stdlib/encoding/json_stream.rs.wvl).
+
+The [Studio exercises](studio.md#json-lab) use the low-level `quoteWith`, `startWith` and `nextWith` functions. These accept a caller-supplied escape policy or hexadecimal step and can deliberately produce invalid results. For the usual JSON rules, use `quote`, `start` and `next`. To test a different hexadecimal step, pass it to every token read. The convenience functions `field`, `skip` and `complete` advance with the standard step.

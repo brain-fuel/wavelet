@@ -4,7 +4,7 @@ A separate development archive tagged `last-bootstrapped-commit` holds the 0.23 
 
 ## 0.25 development checks
 
-The [root manifest](../../wavelet.rs.wvl) records eleven focused runner, formatter, binary reader, finite-domain and browser checks. [Project commands](../projects.md) describe how to repeat them. The compiler rebuilds reproducibly on the current Arm64 host. The external seed still supplies file, process, HTTP and browser transport. The retained application profile targets browser JavaScript.
+The [root manifest](../../wavelet.rs.wvl) records twelve focused runner, formatter, binary reader, JSON, finite-domain and browser checks. [Project commands](../projects.md) describe how to repeat them. The compiler rebuilds reproducibly on the current Arm64 host. The external seed still supplies file, process, HTTP and browser transport. The retained application profile targets browser JavaScript.
 
 These checks extend the development evidence. The historical release count does not certify the new tree.
 

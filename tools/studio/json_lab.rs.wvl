@@ -1,0 +1,326 @@
+module JsonLab
+
+import TurtleJson (
+    Turtle,
+    Decoded,
+    encode,
+    decode
+)
+import JsonWrite (
+    EscapeRule,
+    decimal,
+    boolean,
+    quote
+)
+import JsonStream (
+    HexStep,
+    complete,
+    Integer,
+    start,
+    next,
+    done,
+    integer
+)
+
+export
+    checkWriter,
+    checkReader,
+    writeSample,
+    readSample,
+    roundTrip
+
+fn cat(a: Text, b: Text) -> Text
+{
+    text_concat(a, b)
+}
+
+fn join(a: Text, b: Text, c: Text) -> Text
+{
+    cat(a, cat(b, c))
+}
+
+fn same(a: Turtle, b: Turtle) -> Bool
+{
+    Turtle_name(a) == Turtle_name(b) && Turtle_steps(a) == Turtle_steps(b)
+        && Turtle_penDown(a) == Turtle_penDown(b)
+}
+
+fn show(t: Turtle) -> Text
+{
+    let name = cat("name     ", Turtle_name(t));
+    let steps = cat("\nsteps    ", decimal(Turtle_steps(t)));
+    join(name, steps, cat("\npenDown  ", boolean(Turtle_penDown(t))))
+}
+
+// Check the two directions against separate examples. A pair of inverse
+// mistakes must not be able to certify each other.
+fn asciiCheck(rule: EscapeRule, i: Int) -> Text
+{
+    let expected = i <= 31 || i == 34 || i == 92;
+    if i == 128
+    {
+        ""
+    }
+    else
+    {
+        if rule(i) == expected
+        {
+            asciiCheck(rule, i + 1)
+        }
+        else
+        {
+            join("Counterexample · code ", decimal(i), cat(" should return ", boolean(expected)))
+        }
+    }
+}
+
+fn checkWriter(rule: EscapeRule) -> Text
+{
+    let ascii = asciiCheck(rule, 0);
+    let sample = Turtle("雪🐢\"\\\n", -42, true);
+    let wire = encode(sample, rule);
+    let expected = "{\"name\":\"雪🐢\\\"\\\\\\u000a\",\"steps\":-42,\"penDown\":true}";
+    if ascii != ""
+    {
+        ascii
+    }
+    else
+    {
+        if wire == expected
+        {
+            ""
+        }
+        else
+        {
+            cat("Expected minimal escapes · ", expected)
+        }
+    }
+}
+
+fn expectName(combine: HexStep, escaped: Text, expected: Text) -> Text
+{
+    let src = join("{\"steps\":7,\"name\":\"", escaped, "\",\"penDown\":false}");
+    let result = decode(utf8(src), combine);
+    if Decoded_problem(result) != ""
+    {
+        join("Counterexample · ", escaped, cat(" · ", Decoded_problem(result)))
+    }
+    else
+    {
+        if same(Decoded_turtle(result), Turtle(expected, 7, false))
+        {
+            ""
+        }
+        else
+        {
+            join(
+                "Counterexample · ",
+                escaped,
+                join(
+                    " should decode to ",
+                    quote(expected),
+                    cat(", got ", quote(Turtle_name(Decoded_turtle(result))))
+                )
+            )
+        }
+    }
+}
+
+// Split each possible UTF-16 unit into a prefix and one nibble. Checking
+// the inverse covers all 4096 × 16 states reached by a four-digit escape.
+fn stepCheck(combine: HexStep, lo: Int, hi: Int) -> Text
+{
+    let mid = lo + (hi - lo) / 2;
+    if hi - lo == 1
+    {
+        stepResult(lo, combine(lo / 16, lo % 16))
+    }
+    else
+    {
+        continueCheck(combine, mid, hi, stepCheck(combine, lo, mid))
+    }
+}
+
+fn stepResult(unit: Int, actual: Int) -> Text
+{
+    let prefix = decimal(unit / 16);
+    let digit = decimal(unit % 16);
+    if actual == unit
+    {
+        ""
+    }
+    else
+    {
+        join(
+            "Counterexample · jsonHex(",
+            prefix,
+            join(", ", digit, join(") gave ", decimal(actual), cat(" instead of ", decimal(unit))))
+        )
+    }
+}
+
+fn continueCheck(combine: HexStep, mid: Int, hi: Int, prior: Text) -> Text
+{
+    if prior == ""
+    {
+        stepCheck(combine, mid, hi)
+    }
+    else
+    {
+        prior
+    }
+}
+
+fn checkReader(combine: HexStep) -> Text
+{
+    let a = expectName(combine, "\\u0041", "A");
+    let b = expectName(combine, "\\u00e9\\u2603", "é☃");
+    let c = expectName(combine, "\\uD83D\\uDc22", "🐢");
+    if a != ""
+    {
+        a
+    }
+    else
+    {
+        if b != ""
+        {
+            b
+        }
+        else
+        {
+            if c == ""
+            {
+                stepCheck(combine, 0, 65536)
+            }
+            else
+            {
+                c
+            }
+        }
+    }
+}
+
+fn feedback(problem: Text, ok: Text) -> Text
+{
+    if problem == ""
+    {
+        ok
+    }
+    else
+    {
+        problem
+    }
+}
+
+// The UI sends steps, the pen flag and the raw name on separate lines.
+// The entire remainder is the name, including any quotes or newlines.
+fn separator(b: Bytes, i: Int) -> Int
+{
+    if i >= byte_len(b) || i >= 32 || byte_at(b, i) == 10
+    {
+        i
+    }
+    else
+    {
+        separator(b, i + 1)
+    }
+}
+
+fn writeSample(input: Bytes, rule: EscapeRule) -> Text
+{
+    let i = separator(input, 0);
+    let number = start(byte_slice(input, 0, i));
+    let steps = integer(number);
+    if i + 3 > byte_len(input) || byte_at(input, i) != 10 || byte_at(input, i + 2) != 10
+        || (byte_at(input, i + 1) != 48 && byte_at(input, i + 1) != 49)
+        || Integer_error(steps) != "" || !done(next(number))
+    {
+        "Enter a whole number for steps."
+    }
+    else
+    {
+        writeTurtle(
+            Turtle(
+                decode_utf8(byte_slice(input, i + 3, byte_len(input))),
+                Integer_value(steps),
+                byte_at(input, i + 1) == 49
+            ),
+            rule
+        )
+    }
+}
+
+fn writeTurtle(t: Turtle, rule: EscapeRule) -> Text
+{
+    let wire = encode(t, rule);
+    let report = feedback(checkWriter(rule), "Writer checks passed · ASCII and Unicode");
+    if done(complete(start(utf8(wire))))
+    {
+        join(report, "\n", wire)
+    }
+    else
+    {
+        join("Invalid JSON · ", report, cat("\n", wire))
+    }
+}
+
+fn readSample(input: Bytes, combine: HexStep) -> Text
+{
+    let result = decode(input, combine);
+    let report = feedback(
+        checkReader(combine),
+        "Reader checks passed · 65,536 hex steps and Unicode samples"
+    );
+    if Decoded_problem(result) == ""
+    {
+        join(report, "\n", show(Decoded_turtle(result)))
+    }
+    else
+    {
+        join("Decode error · ", Decoded_problem(result), cat("\n", report))
+    }
+}
+
+fn roundTrip(input: Bytes, rule: EscapeRule, combine: HexStep) -> Text
+{
+    let result = decode(input, combine);
+    if Decoded_problem(result) != ""
+    {
+        cat("Decode error · ", Decoded_problem(result))
+    }
+    else
+    {
+        compare(Decoded_turtle(result), rule, combine)
+    }
+}
+
+fn compare(t: Turtle, rule: EscapeRule, combine: HexStep) -> Text
+{
+    let wire = encode(t, rule);
+    let after = decode(utf8(wire), combine);
+    let writer = checkWriter(rule);
+    let reader = checkReader(combine);
+    let result = if writer != ""
+    {
+        writer
+    }
+    else
+    {
+        if reader != ""
+        {
+            reader
+        }
+        else
+        {
+            if Decoded_problem(after) == "" && same(t, Decoded_turtle(after))
+            {
+                "Round trip passed · all three fields match"
+            }
+            else
+            {
+                cat("Round trip failed · ", Decoded_problem(after))
+            }
+        }
+    };
+    join(result, "\n", wire)
+}

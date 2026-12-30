@@ -41,6 +41,17 @@ fn runner(t: Targets) -> Targets
     Targets_push(t, test("runner", "RunChecks.main", files, "42"))
 }
 
+fn jsonLab(t: Targets) -> Targets
+{
+    let bytes = source("stdlib/encoding/byte_view.rs.wvl");
+    let reader = Sources_push(bytes, "stdlib/encoding/json_stream.rs.wvl");
+    let writer = Sources_push(reader, "stdlib/encoding/json_write.rs.wvl");
+    let codec = Sources_push(writer, "tools/studio/json.rs.wvl");
+    let lab = Sources_push(codec, "tools/studio/json_lab.rs.wvl");
+    let files = Sources_push(lab, "tests/encoding/json.rs.wvl");
+    Targets_push(t, test("json", "JsonChecks.main", files, "42"))
+}
+
 fn readers(t: Targets) -> Targets
 {
     let bytes = source("stdlib/encoding/byte_view.rs.wvl");
@@ -93,5 +104,5 @@ fn browser(t: Targets) -> Targets
 
 fn main() -> Text
 {
-    manifest(Project("", "", browser(readers(runner(checks())))))
+    manifest(Project("", "", browser(jsonLab(readers(runner(checks()))))))
 }

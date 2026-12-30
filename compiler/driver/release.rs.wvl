@@ -72,13 +72,14 @@ fn checks(v: Text, full: Bool) -> Steps
     let f = add(e, "run examples/armboot/six.rs.wvl", "42");
     let g = add(f, "run examples/armboot", "42");
     let h = add(g, "run tools/studio/holes.rs.wvl", "42");
+    let i = add(h, "project . json", "42");
     if full
     {
-        qualify(h)
+        qualify(i)
     }
     else
     {
-        h
+        i
     }
 }
 

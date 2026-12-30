@@ -1,0 +1,198 @@
+module TurtleJson
+
+import JsonWrite (
+    EscapeRule,
+    quoteWith,
+    decimal,
+    boolean
+)
+import JsonStream (
+    HexStep,
+    Kind,
+    Stream,
+    Integer,
+    startWith,
+    nextWith,
+    integer,
+    textValue,
+    isKey,
+    isObject,
+    isString,
+    done,
+    failed,
+    row,
+    column
+)
+
+export
+    Turtle,
+    Decoded,
+    encode,
+    decode
+
+struct Turtle
+{
+    name: Text,
+    steps: Int,
+    penDown: Bool
+}
+
+struct Decoded
+{
+    turtle: Turtle,
+    problem: Text
+}
+
+struct Fields
+{
+    data: Turtle,
+    name: Bool,
+    steps: Bool,
+    pen: Bool
+}
+
+fn join(a: Text, b: Text, c: Text) -> Text
+{
+    text_concat(text_concat(a, b), c)
+}
+
+fn encode(t: Turtle, rule: EscapeRule) -> Text
+{
+    let head = join("{\"name\":", quoteWith(Turtle_name(t), rule), ",\"steps\":");
+    let body = join(head, decimal(Turtle_steps(t)), ",\"penDown\":");
+    join(body, boolean(Turtle_penDown(t)), "}")
+}
+
+fn problem(s: Stream, why: Text) -> Decoded
+{
+    let where = join(decimal(row(s)), ":", decimal(column(s)));
+    let message = if failed(s)
+    {
+        Stream_error(s)
+    }
+    else
+    {
+        why
+    };
+    Decoded(Turtle("", 0, false), join(where, " · ", message))
+}
+
+// One pass over the fields, with an explicit policy for duplicates, missing
+// members, incorrect types and trailing input. Object order is immaterial.
+fn fields(s: Stream, f: Fields, combine: HexStep) -> Decoded
+{
+    if isKey(s)
+    {
+        member(textValue(s), nextWith(s, combine), f, combine)
+    }
+    else
+    {
+        if cases(Stream_kind(s), ObjectEnd(), true, _, false)
+        {
+            finish(nextWith(s, combine), f)
+        }
+        else
+        {
+            problem(s, "expected a field name or end of object")
+        }
+    }
+}
+
+fn finish(s: Stream, f: Fields) -> Decoded
+{
+    if !done(s)
+    {
+        problem(s, "trailing input")
+    }
+    else
+    {
+        if Fields_name(f) && Fields_steps(f) && Fields_pen(f)
+        {
+            Decoded(Fields_data(f), "")
+        }
+        else
+        {
+            problem(s, "expected name, steps and penDown")
+        }
+    }
+}
+
+fn member(key: Text, s: Stream, f: Fields, combine: HexStep) -> Decoded
+{
+    let t = Fields_data(f);
+    if key == "name"
+    {
+        if Fields_name(f) || !isString(s)
+        {
+            problem(s, "expected one string for name")
+        }
+        else
+        {
+            fields(
+                nextWith(s, combine),
+                Fields(with_Turtle_name(t, textValue(s)), true, Fields_steps(f), Fields_pen(f)),
+                combine
+            )
+        }
+    }
+    else
+    {
+        if key == "steps"
+        {
+            steps(s, f, combine, integer(s))
+        }
+        else
+        {
+            if key == "penDown"
+            {
+                pen(s, f, combine)
+            }
+            else
+            {
+                problem(s, text_concat("unknown field ", key))
+            }
+        }
+    }
+}
+
+fn steps(s: Stream, f: Fields, combine: HexStep, n: Integer) -> Decoded
+{
+    let t = with_Turtle_steps(Fields_data(f), Integer_value(n));
+    if Fields_steps(f) || Integer_error(n) != ""
+    {
+        problem(s, "expected one exact integer for steps")
+    }
+    else
+    {
+        fields(nextWith(s, combine), Fields(t, Fields_name(f), true, Fields_pen(f)), combine)
+    }
+}
+
+fn pen(s: Stream, f: Fields, combine: HexStep) -> Decoded
+{
+    let yes = cases(Stream_kind(s), TrueValue(), true, _, false);
+    let no = cases(Stream_kind(s), FalseValue(), true, _, false);
+    let t = with_Turtle_penDown(Fields_data(f), yes);
+    if Fields_pen(f) || (!yes && !no)
+    {
+        problem(s, "expected one boolean for penDown")
+    }
+    else
+    {
+        fields(nextWith(s, combine), Fields(t, Fields_name(f), Fields_steps(f), true), combine)
+    }
+}
+
+fn decode(bytes: Bytes, combine: HexStep) -> Decoded
+{
+    let s = startWith(bytes, combine);
+    let initial = Fields(Turtle("", 0, false), false, false, false);
+    if isObject(s)
+    {
+        fields(nextWith(s, combine), initial, combine)
+    }
+    else
+    {
+        problem(s, "expected a turtle object")
+    }
+}

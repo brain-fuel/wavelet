@@ -1,0 +1,151 @@
+module JsonPanel
+
+import DOM (
+    find,
+    setValue,
+    value
+)
+import UI (
+    Html,
+    Props,
+    props,
+    attr,
+    children,
+    child,
+    pair,
+    three,
+    h,
+    leaf,
+    mount
+)
+
+export
+    install,
+    useOutput,
+    sample,
+    prompt
+
+fn id(key: Text) -> Props
+{
+    attr(props(), "id", key)
+}
+
+fn control(key: Text, label: Text) -> Html
+{
+    leaf("button", attr(id(key), "type", "button"), label)
+}
+
+fn area(key: Text, label: Text, sample: Text, rows: Text) -> Html
+{
+    let p = attr(attr(id(key), "rows", rows), "spellcheck", "false");
+    let field = leaf("textarea", p, sample);
+    h("div", props(), pair(leaf("label", attr(props(), "for", key), label), field))
+}
+
+fn prompt(label: Text) -> Text
+{
+    if label == "escape"
+    {
+        "Return true exactly for controls 0–31, a quote (34) or a backslash (92). All other characters should stay readable."
+    }
+    else
+    {
+        "Each new hex digit shifts the previous total by one base-16 place. After 4 then 1, the result should be 65."
+    }
+}
+
+fn turtle() -> Html
+{
+    let title = leaf("label", attr(props(), "for", "json-steps"), "Steps");
+    let steps = h("input", attr(id("json-steps"), "value", "42"), children());
+    let pen = h(
+        "input",
+        attr(attr(id("json-pen"), "type", "checkbox"), "checked", "checked"),
+        children()
+    );
+    let flag = h("label", props(), pair(pen, leaf("span", props(), "Pen down")));
+    h("div", attr(props(), "class", "json-line"), three(title, steps, flag))
+}
+
+fn writer() -> Html
+{
+    let heading = leaf("h3", props(), "1 · Serialize a turtle");
+    let explain = leaf(
+        "p",
+        props(),
+        "Which characters in the name need an escape? Use Custom… to write a rule for code."
+    );
+    let a = three(heading, explain, control("json-write-hole", "Find a hole · ?escape"));
+    let b = child(a, area("json-name", "Name", "Pip \"the brave\"\n🐢", "2"));
+    let c = child(child(b, turtle()), control("json-write-check", "Serialize and check"));
+    h("section", props(), c)
+}
+
+fn reader() -> Html
+{
+    let heading = leaf("h3", props(), "2 · Deserialize JSON");
+    let explain = leaf(
+        "p",
+        props(),
+        "Read each \\u escape one digit at a time. How should total change when you see digit?"
+    );
+    let a = three(heading, explain, control("json-read-hole", "Find a hole · ?combine"));
+    let wire = "{\n  \"name\": \"Pip \\uD83D\\uDC22\",\n  \"steps\": -7,\n  \"penDown\": false\n}";
+    let b = child(a, area("json-wire", "JSON input", wire, "5"));
+    let c = child(b, control("json-read-check", "Deserialize and check"));
+    h("section", props(), child(c, control("json-round", "Check round trip")))
+}
+
+fn install() -> Bool
+{
+    let title = leaf("summary", props(), "JSON lab · Find a hole");
+    let result = leaf("pre", attr(id("json-output"), "role", "status"), "");
+    let send = leaf(
+        "button",
+        attr(attr(id("json-send"), "hidden", ""), "type", "button"),
+        "Use this JSON as input"
+    );
+    let body = child(child(three(title, writer(), reader()), result), send);
+    let task = h("details", id("json-lab"), body);
+    mount(find("json-slot"), task)
+}
+
+fn sample(mode: Text, down: Bool) -> Text
+{
+    let flag = if down
+    {
+        "\n1\n"
+    }
+    else
+    {
+        "\n0\n"
+    };
+    if mode == "write"
+    {
+        text_concat(value(find("json-steps")), text_concat(flag, value(find("json-name"))))
+    }
+    else
+    {
+        value(find("json-wire"))
+    }
+}
+
+// The first line is the check report. Keep the remaining output intact,
+// even for a faulty writer that leaves a raw control character in a name.
+fn useOutput(report: Text) -> Bool
+{
+    let i = newline(report, 0);
+    i < text_len(report) && setValue(find("json-wire"), text_slice(report, i + 1, text_len(report)))
+}
+
+fn newline(s: Text, i: Int) -> Int
+{
+    if i == text_len(s) || char_code(text_at(s, i)) == 10
+    {
+        i
+    }
+    else
+    {
+        newline(s, i + 1)
+    }
+}
