@@ -1,13 +1,13 @@
 # Wavelet
 
-Wavelet is a programming language with six syntax views. The **0.25.0-beta.1** compiler runs structured Wavelet programs, builds browser pages and checks specifications with LawSpec. Files ending in `.rs.wvl` use Wavelet’s Rust-like syntax.
+Wavelet is a programming language with six syntax views. The **0.25.0-beta.2** compiler runs structured Wavelet programs, builds browser pages and checks specifications with LawSpec. Files ending in `.rs.wvl` use Wavelet’s Rust-like syntax.
 
 ## Run your first program
 
-Use Node 26 and npm. The [public beta](https://github.com/brain-fuel/wavelet/releases/tag/v0.25.0-beta.1) was tested on Apple Silicon with macOS. Install directly from GitHub in a POSIX shell.
+Use Node 26 and npm. The [public beta](https://github.com/brain-fuel/wavelet/releases/tag/v0.25.0-beta.2) was tested on Apple Silicon with macOS. Install directly from GitHub in a POSIX shell.
 
 ```sh
-npm install --global --ignore-scripts https://github.com/brain-fuel/wavelet/releases/download/v0.25.0-beta.1/wavelet-0.25.0-beta.1.tgz
+npm install --global --ignore-scripts https://github.com/brain-fuel/wavelet/releases/download/v0.25.0-beta.2/wavelet-0.25.0-beta.2.tgz
 wvl --version
 mkdir wavelet-hello && cd wavelet-hello
 printf 'module Hello\nexport main\nfn main() -> Int { 6 * 7 }\n' > hello.rs.wvl
@@ -18,7 +18,7 @@ The program prints `42`. Change the expression and run it again.
 
 ## Explore the examples
 
-Download [Wavelet-0.25.0-beta.1.zip](https://github.com/brain-fuel/wavelet/releases/download/v0.25.0-beta.1/Wavelet-0.25.0-beta.1.zip) for the compiler, sources and two ready-to-open browser demos in `previews/`. Extract the ZIP and enter the extracted directory. Node 26 is required for the compiler. Z3 is optional until the proof step.
+Download [Wavelet-0.25.0-beta.2.zip](https://github.com/brain-fuel/wavelet/releases/download/v0.25.0-beta.2/Wavelet-0.25.0-beta.2.zip) for the compiler, sources and two ready-to-open browser demos in `previews/`. Extract the ZIP and enter the extracted directory. Node 26 is required for the compiler. Z3 is optional until the proof step.
 
 ```sh
 shasum -a 256 -c SHA256SUMS
