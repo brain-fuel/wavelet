@@ -47,14 +47,34 @@ gh release create "v$VERSION" --verify-tag --prerelease --title "Wavelet $VERSIO
 
 If the upload fails after the push, check `gh release view "v$VERSION"` before retrying. Keep the existing tag.
 
+## Publish the same archive to npm
+
+Sign in with an account that can publish under `@goforgedev`. Run `npm login` if `npm whoami` fails. Check that the package name and version in the dry run match the intended release. Approve the publication in the browser when npm asks.
+
+```sh
+npm whoami
+npm publish "$BUNDLE/wavelet-$VERSION.tgz" --access public --tag latest --dry-run
+npm publish "$BUNDLE/wavelet-$VERSION.tgz" --access public --tag latest
+```
+
+During the public beta, `latest` makes the current beta available through a plain `npm install -g @goforgedev/wavelet`. Once a stable version ships, reserve `latest` for stable releases and publish prereleases with `--tag beta`.
+
+The registry can take several minutes to serve the package after a successful publish. The first release may temporarily show `0.0.0-stage` or return HTTP 404. The package metadata may appear before the archive becomes downloadable. Wait for `npm view @goforgedev/wavelet version --prefer-online` to print the intended version. If it takes unusually long, inspect `npm dist-tag ls @goforgedev/wavelet` and `npm stage list @goforgedev/wavelet`. Repeating the publish while npm is processing the same version can produce HTTP 409.
+
 ## Check the public install
+
+Test the default registry install with an empty cache and a separate installation prefix. Verify the printed version matches the release and the grammar prints `42`.
 
 ```sh
 PREFIX=$(mktemp -d)
-npm install --global --prefix "$PREFIX" --ignore-scripts --no-fund --no-audit \
-  "https://github.com/brain-fuel/wavelet/releases/download/v$VERSION/wavelet-$VERSION.tgz"
+ARCHIVE=$(npm pack "@goforgedev/wavelet@$VERSION" --silent --pack-destination "$PREFIX" \
+  --userconfig /dev/null --cache "$PREFIX/cache" --registry=https://registry.npmjs.org/)
+cmp "$PREFIX/$ARCHIVE" "$BUNDLE/wavelet-$VERSION.tgz"
+npm install --global --prefix "$PREFIX" --cache "$PREFIX/cache" \
+  --userconfig /dev/null --registry=https://registry.npmjs.org/ @goforgedev/wavelet
 "$PREFIX/bin/wvl" --version
+test "$("$PREFIX/bin/wvl" --version)" = "Wavelet $VERSION"
 "$PREFIX/bin/wvl" run tests/grammar/arithmetic.rs.wvl
 ```
 
-Expect the new version followed by `42`. GitHub hosts the npm tarball. Publishing to the npm registry is optional and requires publish access to the `@goforgedev` scope. To publish the tested archive under the beta channel, run `npm publish "$BUNDLE/wavelet-$VERSION.tgz" --access public --tag beta`.
+The GitHub release also hosts the same tarball at `https://github.com/brain-fuel/wavelet/releases/download/v$VERSION/wavelet-$VERSION.tgz`.

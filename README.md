@@ -4,10 +4,10 @@ Wavelet is a programming language with six syntax views. The **0.25.0-beta.2** c
 
 ## Run your first program
 
-Use Node 26 and npm. The [public beta](https://github.com/brain-fuel/wavelet/releases/tag/v0.25.0-beta.2) was tested on Apple Silicon with macOS. Install directly from GitHub in a POSIX shell.
+Use Node 26 and npm. The [public beta](https://github.com/brain-fuel/wavelet/releases/tag/v0.25.0-beta.2) was tested on Apple Silicon with macOS. Install [Wavelet from npm](https://www.npmjs.com/package/@goforgedev/wavelet) in a POSIX shell.
 
 ```sh
-npm install --global --ignore-scripts https://github.com/brain-fuel/wavelet/releases/download/v0.25.0-beta.2/wavelet-0.25.0-beta.2.tgz
+npm install --global @goforgedev/wavelet
 wvl --version
 mkdir wavelet-hello && cd wavelet-hello
 printf 'module Hello\nexport main\nfn main() -> Int { 6 * 7 }\n' > hello.rs.wvl
@@ -15,6 +15,8 @@ wvl run hello.rs.wvl
 ```
 
 The program prints `42`. Change the expression and run it again.
+
+To keep Wavelet local to an npm project, run `npm install --save-dev @goforgedev/wavelet` inside the project. Use `npx wvl run hello.rs.wvl` with the file you created above.
 
 ## Explore the examples
 
