@@ -16,7 +16,8 @@ import LawReader (
 )
 
 export
-    program
+    program,
+    librarySource
 
 // Lower the unary reader profile to scalar Wavelet. Bool occupies 0 or 1.
 // A single out-of-domain value carries checked arithmetic failure through
@@ -622,4 +623,74 @@ fn program(s: Spec, seed: Int, count: Int) -> Text
             "0"
         )
     }
+}
+
+fn librarySource(s: Spec, moduleName: Text) -> Text
+{
+    let fs = Spec_functions(s);
+    let code = definitions(fs, 0, prelude());
+    let types =
+        "enum LawInt32 { LawInteger(value:Int), LawIntError }\nenum LawBool { LawBoolean(value:Bool), LawBoolError }\n";
+    if !validSpec(s) || Functions_len(fs) == 0 || code == ""
+    {
+        ""
+    }
+    else
+    {
+        api(fs, 0, join("module ", moduleName, "\nexport LawInt32,LawBool"), cat(types, code))
+    }
+}
+
+fn api(fs: Functions, i: Int, header: Text, code: Text) -> Text
+{
+    if i == Functions_len(fs)
+    {
+        join(header, "\n", code)
+    }
+    else
+    {
+        expose(fs, i, header, code, Functions_get(fs, i))
+    }
+}
+
+fn expose(fs: Functions, i: Int, header: Text, code: Text, f: Function) -> Text
+{
+    let n = cat("spec_", Function_name(f));
+    let boolIn = Function_input(f) == "Bool";
+    let boolOut = Function_output(f) == "Bool";
+    let args = if boolIn
+    {
+        "(x:Bool)"
+    }
+    else
+    {
+        "(x:Int)"
+    };
+    let input = if boolIn
+    {
+        "if x { 1 } else { 0 }"
+    }
+    else
+    {
+        "lawChecked(x)"
+    };
+    let result = if boolOut
+    {
+        "LawBool"
+    }
+    else
+    {
+        "LawInt32"
+    };
+    let body = if boolOut
+    {
+        "LawBoolError() } else { LawBoolean(y==1)"
+    }
+    else
+    {
+        "LawIntError() } else { LawInteger(y)"
+    };
+    let head = join(join("fn ", n, args), " -> ", cat(result, " { let y="));
+    let before = join(head, call(key(i), input), "; if y==2147483648 { ");
+    api(fs, i + 1, join(header, ",", n), cat(code, join(before, body, " } }\n")))
 }

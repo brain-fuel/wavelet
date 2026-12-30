@@ -57,6 +57,7 @@ Run `wvl format` on a directory tree or pass one file. Run `wvl format --install
 [LawSpec](docs/lawspec.md) belongs to the standard library. The ZIP kit’s `lawspec` command points to the Wavelet compiler. Both commands use the same reader, example checks, property generator and verification obligations.
 
 ```sh
+lawspec generate compiler/lawspec/rules.lawspec --target wavelet --module LawRules
 wvl spec check examples/lawspec/model.rs.wvl
 wvl spec test examples/lawspec/model.rs.wvl --seed 42 --count 100
 wvl spec prove examples/lawspec/model.rs.wvl

@@ -2,6 +2,39 @@
 
 The design decision `DEC-wavelet-lawspec` puts specification, verification and property testing in the standard library. [LawCommand](../compiler/driver/lawspec.rs.wvl) calls the same operations available to Wavelet programs. The kit's `lawspec` executable is an alias for `wvl spec`. It needs no standalone LawSpec installation, npm project or adapter generator.
 
+## Generate a Wavelet library
+
+With the rewritten kit on your path, run the following from the source root.
+
+```sh
+out=$(mktemp -d)
+lawspec generate compiler/lawspec/rules.lawspec --target wavelet --module LawRules -o "$out/rules.rs.wvl"
+cmp compiler/lawspec/rules.rs.wvl "$out/rules.rs.wvl"
+wvl spec test compiler/lawspec/rules.lawspec
+wvl project . lawspec
+```
+
+[The compiler rules](../compiler/lawspec/rules.lawspec) define operator precedence, floating point operator selection, numeric compatibility and container naming. The LawSpec parser and code generator import the [generated module](../compiler/lawspec/rules.rs.wvl) directly. Edit the specification, regenerate into a new file and review the difference before replacing the checked-in output. Rebuild the compiler, repeat generation, and require the same bytes. The checked-in output lets a prior compiler build the new reader before it can regenerate those rules itself.
+
+The kit's `lawspec generate`, `wvl spec generate` and `wvl spec emit FILE --target wavelet` share one generator. Wavelet is the default and only library target. The default module name is `LawModel`. With no output path, the CLI writes source to stdout. A plain `spec emit FILE` still produces a runnable test program. Library generation does not execute the laws.
+
+A structured library exposes the last unit's visible functions as `spec_NAME` to avoid collisions with Wavelet primitives such as `read`. Each law becomes a numbered `lawCaseN` in source order starting at 1. Pass its quantified inputs in declaration order. The `LawVerdict` variants are `LawHolds()`, `LawFails()` and `LawDiscarded()`. A discarded input failed the guard. Callers choose their inputs directly, so a library has no sampler or DOM entry point. Floating point modules need the browser target. External implementations and opaque handles still require the corresponding `Bindings` module. Without bindings the library declares its own data types.
+
+The original scalar models export functions under the same prefix. Their checked results are `LawInt32` or `LawBool`. The constructors `LawInteger` and `LawBoolean` carry valid values. `LawIntError()` and `LawBoolError()` preserve arithmetic failure, including an out-of-range Int32 input. Use `spec test` for the scalar property runner.
+
+These independent consumers each return 42.
+
+```sh
+u=tests/lawspec/units
+c=tests/lawspec/consumers
+lawspec generate "$u/data.lawspec" --module DataExample -o "$out/data.rs.wvl"
+wvl exec UseData.main "$c/data.rs.wvl" "$out/data.rs.wvl"
+lawspec generate "$u/counter.lawspec" -o "$out/counter.rs.wvl"
+wvl exec UseCounter.main "$c/counter.rs.wvl" "$out/counter.rs.wvl" "$u/counter.rs.wvl"
+lawspec generate examples/lawspec/model.rs.wvl --module Volume -o "$out/volume.rs.wvl"
+wvl exec UseVolume.main "$c/volume.rs.wvl" "$out/volume.rs.wvl"
+```
+
 ## Run structured LawSpec units
 
 The Wavelet driver also accepts a subset of standalone LawSpec syntax. It reads typed units with handles, records, nullary variants, model functions, external declarations and named laws. It emits ordinary Wavelet. No standalone LawSpec executable is needed for these units.
@@ -11,7 +44,7 @@ From the source root, build the first compiler with the released 0.25.0-beta.2 s
 ```sh
 out=$(mktemp -d)
 export WVL_STDLIB="$PWD/stdlib"
-wvl rebuild compiler/driver/law_*.rs.wvl -o "$out/wvl"
+wvl rebuild compiler/driver/law_*.rs.wvl compiler/lawspec/rules.rs.wvl -o "$out/wvl"
 "$out/wvl" rebuild -o "$out/again"
 cmp "$out/wvl" "$out/again"
 "$out/wvl" project . lawspec

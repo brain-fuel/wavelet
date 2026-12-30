@@ -2,7 +2,17 @@ module StructuredChecks
 
 import LawProgram (
     Program,
+    generateUnit,
     compileUnit
+)
+import LawRules (
+    LawVerdict,
+    lawCase1,
+    lawCase2,
+    lawCase3,
+    lawCase4,
+    lawCase5,
+    spec_precedence
 )
 import TypeData (
     Names
@@ -40,6 +50,29 @@ fn exact() -> Bool
         && Program_adapter(p) != ""
 }
 
+fn holds(v: LawVerdict) -> Bool
+{
+    cases(v, LawHolds(), true, _, false)
+}
+
+fn rules() -> Bool
+{
+    holds(lawCase1()) && holds(lawCase2()) && holds(lawCase3("UInt8"))
+        && holds(lawCase4("integer", "Int16")) && holds(lawCase5()) && spec_precedence("||") == 2
+}
+
+fn libraries() -> Bool
+{
+    let good = generateUnit(
+        "unit a function read (x of type Int32) -> Int32 is x end function end unit",
+        "Identity"
+    );
+    let bad = generateUnit(unit("1 = false"), "Bad");
+    let missing = generateUnit("unit test handle H end unit", "Empty");
+    Program_problem(good) == "" && Program_code(good) != "" && Program_problem(bad) != ""
+        && Program_code(bad) == "" && Program_problem(missing) != ""
+}
+
 fn main() -> Int
 {
     let malformed = rejects(unit("1 = true")) && rejects(unit("42")) && rejects(unit("bad () = 42"))
@@ -52,7 +85,7 @@ fn main() -> Int
     let closed = accepts(p) && rejects("unit a handle T end unit unit b import a (Y) end unit")
         && rejects(text_concat(unit("true"), " junk"));
     let samples = accepts(unit("for all (x of type UInt8) => x > 2 implies x >= 1 end for all"));
-    if exact() && malformed && invalid && closed && samples
+    if rules() && libraries() && exact() && malformed && invalid && closed && samples
     {
         42
     }

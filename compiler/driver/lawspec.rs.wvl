@@ -3,8 +3,14 @@ module LawCommand
 import LawProgram (
     Program,
     compileUnit,
+    generateUnit,
     extended,
     namesText
+)
+import LawUnit (
+    start,
+    name,
+    next
 )
 import TypeData (
     Names,
@@ -47,6 +53,7 @@ import LawSolver (
     verdictName
 )
 import LawPortable (
+    librarySource,
     program
 )
 import LawViews (
@@ -84,7 +91,8 @@ struct Options
     count: Int,
     error: Text,
     view: Text,
-    bindings: Names
+    bindings: Names,
+    moduleName: Text
 }
 
 type Tasks = Vec<Query>
@@ -100,7 +108,7 @@ struct Job
 
 fn usage() -> Text
 {
-    "wvl spec check|test|prove|emit|build FILE [--entry Module.main] [--target TARGET] [--bindings FILE.rs.wvl]... [--view bindings|rs|py|ml|logo|ex|lisp] [--seed 42] [--count 100] [-o FILE]\nwvl spec suite FILE... [--prove] [--seed N] [--count N] [-o REPORT]\nwvl spec fmt [--check] FILE...\nA .rs.wvl model exports main() -> Text. Use --entry to override it or supply a LawSpec unit.\n"
+    "wvl spec generate FILE [--target wavelet] [--module LawModel] [-o FILE.rs.wvl]\nwvl spec check|test|prove|emit|build FILE [--entry Module.main] [--target TARGET] [--bindings FILE.rs.wvl]... [--view bindings|rs|py|ml|logo|ex|lisp] [--seed 42] [--count 100] [-o FILE]\nwvl spec suite FILE... [--prove] [--seed N] [--count N] [-o REPORT]\nwvl spec fmt [--check] FILE...\nA .rs.wvl model exports main() -> Text. Use --entry to override it or supply a LawSpec unit.\n"
 }
 
 fn natural(s: Text, i: Int, n: Int) -> Int
@@ -128,6 +136,25 @@ fn digit(s: Text, i: Int, n: Int, d: Int) -> Int
 }
 
 fn flag(o: Options, key: Text, v: Text) -> Options
+{
+    if key == "--module"
+    {
+        if !name(v) || next(start(v)) != v || Options_moduleName(o) != ""
+        {
+            with_Options_error(o, "expected a single Wavelet module identifier")
+        }
+        else
+        {
+            with_Options_moduleName(o, v)
+        }
+    }
+    else
+    {
+        routeFlag(o, key, v)
+    }
+}
+
+fn routeFlag(o: Options, key: Text, v: Text) -> Options
 {
     if key == "--bindings"
     {
@@ -319,7 +346,59 @@ fn plan(args: Names) -> Options
     {
         ""
     };
-    validate(options(Options(verb, path, "", "", "", 42, 100, "", "", Names_empty()), args, 2))
+    planOutput(
+        options(Options(verb, path, "", "", "", 42, 100, "", "", Names_empty(), ""), args, 2)
+    )
+}
+
+fn planOutput(o: Options) -> Options
+{
+    let k = Options_verb(o);
+    let target = Options_target(o);
+    if Options_error(o) != ""
+    {
+        o
+    }
+    else
+    {
+        if k == "generate" || (k == "emit" && target == "wavelet")
+        {
+            if (target != "" && target != "wavelet")
+                || (Options_view(o) != "" && Options_view(o) != "rs")
+            {
+                with_Options_error(o, "generate supports --target wavelet and the rs view")
+            }
+            else
+            {
+                libraryOptions(o)
+            }
+        }
+        else
+        {
+            if Options_moduleName(o) != ""
+            {
+                with_Options_error(o, "--module requires generate or emit --target wavelet")
+            }
+            else
+            {
+                validate(o)
+            }
+        }
+    }
+}
+
+fn libraryOptions(o: Options) -> Options
+{
+    let moduleName = if Options_moduleName(o) == ""
+    {
+        "LawModel"
+    }
+    else
+    {
+        Options_moduleName(o)
+    };
+    let emit = with_Options_target(with_Options_verb(o, "emit"), "");
+    with_Options_target(validate(with_Options_moduleName(emit, moduleName)), "wavelet")
 }
 
 fn failure(j: Job, why: Text) -> Job
@@ -397,7 +476,14 @@ fn compile(o: Options, s: Spec, j: Job) -> Job
     }
     else
     {
-        compileAs(o, j, program(s, Options_seed(o), Options_count(o)))
+        if Options_moduleName(o) != ""
+        {
+            projected(j, "rs", librarySource(s, Options_moduleName(o)))
+        }
+        else
+        {
+            compileAs(o, j, program(s, Options_seed(o), Options_count(o)))
+        }
     }
 }
 
@@ -405,7 +491,14 @@ fn prepare(o: Options, source: Text) -> Job
 {
     if extended(source)
     {
-        structured(o, compileUnit(source, Options_seed(o), Options_count(o)))
+        if Options_moduleName(o) != ""
+        {
+            outputLibrary(generateUnit(source, Options_moduleName(o)))
+        }
+        else
+        {
+            structured(o, compileUnit(source, Options_seed(o), Options_count(o)))
+        }
     }
     else
     {
@@ -417,6 +510,19 @@ fn prepare(o: Options, source: Text) -> Job
         {
             scalar(o, source)
         }
+    }
+}
+
+fn outputLibrary(p: Program) -> Job
+{
+    let j = Job(Program_report(p), Program_problem(p), Tasks_empty(), "", Program_names(p));
+    if Job_error(j) != ""
+    {
+        j
+    }
+    else
+    {
+        projected(j, "rs", Program_code(p))
     }
 }
 
@@ -443,7 +549,7 @@ fn structured(o: Options, p: Program) -> Job
                 {
                     if Program_adapter(p) == ""
                     {
-                        failure(j, "no external functions")
+                        failure(j, "no external functions or opaque handles")
                     }
                     else
                     {
@@ -464,11 +570,21 @@ fn structured(o: Options, p: Program) -> Job
             }
             else
             {
-                if Names_len(Program_external(p)) > 0 && Names_len(Options_bindings(o)) == 0
+                if Program_adapter(p) != "" && Names_len(Options_bindings(o)) == 0
                 {
                     failure(
                         j,
-                        cat("missing Wavelet bindings for ", namesText(Program_external(p), 0, ""))
+                        cat(
+                            "missing Wavelet bindings for ",
+                            if Names_len(Program_external(p)) == 0
+                            {
+                                "opaque handles"
+                            }
+                            else
+                            {
+                                namesText(Program_external(p), 0, "")
+                            }
+                        )
                     )
                 }
                 else

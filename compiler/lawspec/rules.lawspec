@@ -1,0 +1,86 @@
+unit compiler.rules
+
+function integral (kind of type Text) -> Bool is
+  kind = "Int32" or kind = "Int16" or kind = "UInt16" or kind = "UInt8"
+    or kind = "Int8" or kind = "UInt32" or kind = "Int64"
+end function
+
+function builtin (kind of type Text) -> Bool is
+  integral kind or kind = "Bool" or kind = "Float64" or kind = "Text" or kind = "Unit"
+end function
+
+function literalType (kind of type Text) -> Text is
+  if kind = "integer" then "Int32" else kind end if
+end function
+
+function numeric (kind of type Text) -> Bool is
+  integral kind or kind = "integer" or kind = "Float64"
+end function
+
+function matches (actual of type Text) (expected of type Text) -> Bool is
+  actual = expected or (actual = "integer" and integral expected)
+    or (expected = "integer" and integral actual)
+end function
+
+function maybeOf (kind of type Text) -> Text is "Maybe_" ++ kind end function
+function listOf (kind of type Text) -> Text is "List_" ++ kind end function
+
+function precedence (op of type Text) -> Int32 is
+  if op = "implies" then 1 else
+  if op = "or" or op = """||""" then 2 else
+  if op = "and" or op = "&&" then 3 else
+  if op = "=" or op = "must" or op = "!=" or op = "<" or op = ">"
+    or op = "<=" or op = ">=" then 4 else
+  if op = "++" or op = "+" or op = "-" then 5 else
+  if op = "*" or op = "/" or op = "%" then 6 else 0
+  end if end if end if end if end if end if
+end function
+
+function realOp (op of type Text) -> Text is
+  if op = "+" then "add" else
+  if op = "-" then "sub" else
+  if op = "*" then "mul" else
+  if op = "/" then "div" else
+  if op = "<" or op = ">" then "lt" else "le"
+  end if end if end if end if end if
+end function
+
+law "|Arithmetic binds before comparison and logic| is
+  definition:
+    precedence "*" > precedence "+" and precedence "+" > precedence "="
+      and precedence "=" > precedence "and" and precedence "and" > precedence "or"
+      and precedence "or" > precedence "implies" and precedence "implies" > 0
+      and precedence "end" = 0
+  end definition
+end law
+law "|Alternative spellings bind at the same strength| is
+  definition:
+    precedence "&&" = precedence "and" and precedence """||""" = precedence "or"
+      and precedence "must" = precedence "=" and precedence "++" = precedence "+"
+      and precedence "%" = precedence "/"
+  end definition
+end law
+law "|Only integer types accept an untyped integer| is
+  definition:
+    for all (kind of type Text) =>
+      matches "integer" kind = (kind = "integer" or integral kind)
+    end for all
+  end definition
+end law
+law "|Type compatibility is symmetric| is
+  definition:
+    for all (left of type Text) (right of type Text) =>
+      matches left right = matches right left
+    end for all
+  end definition
+end law
+law "|The named scalar and container cases stay distinct| is
+  definition:
+    integral "UInt8" and integral "Int64" and builtin "Unit" and numeric "Float64"
+      and not (integral "Float64") and not (matches "Int16" "Int32")
+      and literalType "integer" = "Int32" and literalType "Text" = "Text"
+      and listOf (maybeOf "Bool") = "List_Maybe_Bool"
+      and realOp ">" = "lt" and realOp "<=" = "le"
+  end definition
+end law
+end unit

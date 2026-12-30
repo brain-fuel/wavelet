@@ -1,0 +1,326 @@
+module LawRules
+
+export
+    LawVerdict,
+    lawCase1,
+    lawCase2,
+    lawCase3,
+    lawCase4,
+    lawCase5,
+    spec_integral,
+    spec_builtin,
+    spec_literalType,
+    spec_numeric,
+    spec_matches,
+    spec_maybeOf,
+    spec_listOf,
+    spec_precedence,
+    spec_realOp
+
+enum LawVerdict
+{
+    LawHolds,
+    LawFails,
+    LawDiscarded
+}
+
+fn model_0_integral(v_kind: Text) -> Bool
+{
+    (
+        (
+            (
+                (
+                    (((v_kind == "Int32") || (v_kind == "Int16")) || (v_kind == "UInt16"))
+                        || (v_kind == "UInt8")
+                ) || (v_kind == "Int8")
+            ) || (v_kind == "UInt32")
+        ) || (v_kind == "Int64")
+    )
+}
+
+fn model_0_builtin(v_kind: Text) -> Bool
+{
+    (
+        (
+            ((model_0_integral(v_kind) || (v_kind == "Bool")) || (v_kind == "Float64"))
+                || (v_kind == "Text")
+        ) || (v_kind == "Unit")
+    )
+}
+
+fn model_0_literalType(v_kind: Text) -> Text
+{
+    if (v_kind == "integer")
+    {
+        "Int32"
+    }
+    else
+    {
+        v_kind
+    }
+}
+
+fn model_0_numeric(v_kind: Text) -> Bool
+{
+    ((model_0_integral(v_kind) || (v_kind == "integer")) || (v_kind == "Float64"))
+}
+
+fn model_0_matches(v_actual: Text, v_expected: Text) -> Bool
+{
+    (
+        ((v_actual == v_expected) || ((v_actual == "integer") && model_0_integral(v_expected)))
+            || ((v_expected == "integer") && model_0_integral(v_actual))
+    )
+}
+
+fn model_0_maybeOf(v_kind: Text) -> Text
+{
+    text_concat("Maybe_", v_kind)
+}
+
+fn model_0_listOf(v_kind: Text) -> Text
+{
+    text_concat("List_", v_kind)
+}
+
+fn model_0_precedence(v_op: Text) -> Int
+{
+    if (v_op == "implies")
+    {
+        1
+    }
+    else
+    {
+        if ((v_op == "or") || (v_op == "||"))
+        {
+            2
+        }
+        else
+        {
+            if ((v_op == "and") || (v_op == "&&"))
+            {
+                3
+            }
+            else
+            {
+                if (
+                    (
+                        (
+                            (
+                                (((v_op == "=") || (v_op == "must")) || (v_op == "!="))
+                                    || (v_op == "<")
+                            ) || (v_op == ">")
+                        ) || (v_op == "<=")
+                    ) || (v_op == ">=")
+                )
+                {
+                    4
+                }
+                else
+                {
+                    if (((v_op == "++") || (v_op == "+")) || (v_op == "-"))
+                    {
+                        5
+                    }
+                    else
+                    {
+                        if (((v_op == "*") || (v_op == "/")) || (v_op == "%"))
+                        {
+                            6
+                        }
+                        else
+                        {
+                            0
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn model_0_realOp(v_op: Text) -> Text
+{
+    if (v_op == "+")
+    {
+        "add"
+    }
+    else
+    {
+        if (v_op == "-")
+        {
+            "sub"
+        }
+        else
+        {
+            if (v_op == "*")
+            {
+                "mul"
+            }
+            else
+            {
+                if (v_op == "/")
+                {
+                    "div"
+                }
+                else
+                {
+                    if ((v_op == "<") || (v_op == ">"))
+                    {
+                        "lt"
+                    }
+                    else
+                    {
+                        "le"
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn lawCase1() -> LawVerdict
+{
+    if (
+        (
+            (
+                (
+                    (
+                        (
+                            (model_0_precedence("*") > model_0_precedence("+"))
+                                && (model_0_precedence("+") > model_0_precedence("="))
+                        ) && (model_0_precedence("=") > model_0_precedence("and"))
+                    ) && (model_0_precedence("and") > model_0_precedence("or"))
+                ) && (model_0_precedence("or") > model_0_precedence("implies"))
+            ) && (model_0_precedence("implies") > 0)
+        ) && (model_0_precedence("end") == 0)
+    )
+    {
+        LawHolds()
+    }
+    else
+    {
+        LawFails()
+    }
+}
+
+fn lawCase2() -> LawVerdict
+{
+    if (
+        (
+            (
+                (
+                    (model_0_precedence("&&") == model_0_precedence("and"))
+                        && (model_0_precedence("||") == model_0_precedence("or"))
+                ) && (model_0_precedence("must") == model_0_precedence("="))
+            ) && (model_0_precedence("++") == model_0_precedence("+"))
+        ) && (model_0_precedence("%") == model_0_precedence("/"))
+    )
+    {
+        LawHolds()
+    }
+    else
+    {
+        LawFails()
+    }
+}
+
+fn lawCase3(v_kind: Text) -> LawVerdict
+{
+    if (model_0_matches("integer", v_kind) == ((v_kind == "integer") || model_0_integral(v_kind)))
+    {
+        LawHolds()
+    }
+    else
+    {
+        LawFails()
+    }
+}
+
+fn lawCase4(v_left: Text, v_right: Text) -> LawVerdict
+{
+    if (model_0_matches(v_left, v_right) == model_0_matches(v_right, v_left))
+    {
+        LawHolds()
+    }
+    else
+    {
+        LawFails()
+    }
+}
+
+fn lawCase5() -> LawVerdict
+{
+    if (
+        (
+            (
+                (
+                    (
+                        (
+                            (
+                                (
+                                    (
+                                        (model_0_integral("UInt8") && model_0_integral("Int64"))
+                                            && model_0_builtin("Unit")
+                                    ) && model_0_numeric("Float64")
+                                ) && !(model_0_integral("Float64"))
+                            ) && !(model_0_matches("Int16", "Int32"))
+                        ) && (model_0_literalType("integer") == "Int32")
+                    ) && (model_0_literalType("Text") == "Text")
+                ) && (model_0_listOf(model_0_maybeOf("Bool")) == "List_Maybe_Bool")
+            ) && (model_0_realOp(">") == "lt")
+        ) && (model_0_realOp("<=") == "le")
+    )
+    {
+        LawHolds()
+    }
+    else
+    {
+        LawFails()
+    }
+}
+
+fn spec_integral(v_0: Text) -> Bool
+{
+    model_0_integral(v_0)
+}
+
+fn spec_builtin(v_0: Text) -> Bool
+{
+    model_0_builtin(v_0)
+}
+
+fn spec_literalType(v_0: Text) -> Text
+{
+    model_0_literalType(v_0)
+}
+
+fn spec_numeric(v_0: Text) -> Bool
+{
+    model_0_numeric(v_0)
+}
+
+fn spec_matches(v_0: Text, v_1: Text) -> Bool
+{
+    model_0_matches(v_0, v_1)
+}
+
+fn spec_maybeOf(v_0: Text) -> Text
+{
+    model_0_maybeOf(v_0)
+}
+
+fn spec_listOf(v_0: Text) -> Text
+{
+    model_0_listOf(v_0)
+}
+
+fn spec_precedence(v_0: Text) -> Int
+{
+    model_0_precedence(v_0)
+}
+
+fn spec_realOp(v_0: Text) -> Text
+{
+    model_0_realOp(v_0)
+}

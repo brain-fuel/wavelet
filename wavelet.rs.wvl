@@ -96,7 +96,8 @@ fn structured(t: Targets) -> Targets
     let base = source("compiler/scanner/bytes.rs.wvl");
     let types = Sources_push(base, "compiler/types/data.rs.wvl");
     let tokens = Sources_push(types, "compiler/format/tokens.rs.wvl");
-    let implementation = Sources_push(tokens, "compiler/driver/law_*.rs.wvl");
+    let rules = Sources_push(tokens, "compiler/lawspec/rules.rs.wvl");
+    let implementation = Sources_push(rules, "compiler/driver/law_*.rs.wvl");
     let checks = Sources_push(implementation, "tests/lawspec/structured.rs.wvl");
     Targets_push(t, test("lawspec", "StructuredChecks.main", checks, "42"))
 }

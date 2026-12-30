@@ -1,5 +1,8 @@
 module LawProgram
 
+import LawRules (
+    spec_integral
+)
 import FormatTokens (
     cat,
     join,
@@ -42,7 +45,6 @@ import LawUnit (
     native,
     addFunction,
     emptyUnit,
-    integral,
     inner,
     binary,
     firstType,
@@ -65,13 +67,13 @@ import LawEmit (
     call,
     local,
     support,
-    useFloat,
-    literalType
+    useFloat
 )
 
 export
     Program,
     compileUnit,
+    generateUnit,
     extended,
     namesText
 
@@ -86,6 +88,12 @@ struct Program
     adapter: Text
 }
 
+struct Exports
+{
+    names: Text,
+    wrappers: Text
+}
+
 struct PriorUnit
 {
     name: Text,
@@ -97,6 +105,7 @@ type Units = Vec<PriorUnit>
 struct State
 {
     unit: Text,
+    moduleName: Text,
     previous: Units,
     data: Text,
     scope: Scope,
@@ -130,9 +139,20 @@ fn extended(source: Text) -> Bool
 
 fn compileUnit(source: Text, seed: Int, count: Int) -> Program
 {
+    process(source, seed, count, "")
+}
+
+fn generateUnit(source: Text, moduleName: Text) -> Program
+{
+    process(source, 0, 0, moduleName)
+}
+
+fn process(source: Text, seed: Int, count: Int, moduleName: Text) -> Program
+{
     let c = want(start(source), "unit");
     let state = State(
         unitName(c),
+        moduleName,
         Units_empty(),
         "",
         emptyUnit(),
@@ -168,7 +188,7 @@ fn declarations(c: Cursor, s: State) -> Program
         {
             if n == "law"
             {
-                law(c, s, at(c, 1))
+                parseLaw(c, s, at(c, 1))
             }
             else
             {
@@ -232,7 +252,15 @@ fn declared(s: State, d: Declaration) -> Program
     {
         ""
     };
-    declarations(rest, with_State_scope(with_State_data(s, cat(State_data(s), shape)), u))
+    let ready = if ok(rest) && TypeDef_shape(Types_get(all, Types_len(all) - 1)) == "handle"
+    {
+        support(rest, "handles", "")
+    }
+    else
+    {
+        rest
+    };
+    declarations(ready, with_State_scope(with_State_data(s, cat(State_data(s), shape)), u))
 }
 
 fn external(c: Cursor, s: State, n: Text) -> Program
@@ -431,9 +459,7 @@ fn definition(s: State, n: Text, fs: Fields, t: ReadType) -> Program
     )
 }
 
-fn
-
-law(c: Cursor, s: State, title: Text) -> Program
+fn parseLaw(c: Cursor, s: State, title: Text) -> Program
 {
     if !quoted(take(c, 1)) || !prefix(title, "\"|") || text_len(title) < 4
         || text_slice(title, text_len(title) - 1, text_len(title)) != "|"
@@ -485,7 +511,14 @@ fn quantify(s: State, n: Text, p: Parameters) -> Program
 {
     let fs = Parameters_args(p);
     let rest = want(Parameters_rest(p), "=>");
-    let prepared = generators(rest, fs, 0);
+    let prepared = if State_moduleName(s) == ""
+    {
+        generators(rest, fs, 0)
+    }
+    else
+    {
+        touchFields(rest, fs, 0)
+    };
     if Fields_len(fs) == 0
     {
         error(rest, "expected quantified parameters")
@@ -510,7 +543,7 @@ fn generators(c: Cursor, fs: Fields, i: Int) -> Cursor
 
 fn generator(c: Cursor, fs: Fields, i: Int, t: Text) -> Cursor
 {
-    if t == "Bool" || t == "Float64" || t == "Text" || integral(t)
+    if t == "Bool" || t == "Float64" || t == "Text" || spec_integral(t)
     {
         generators(
             if t == "Text"
@@ -582,6 +615,50 @@ fn assertion(s: State, n: Text, fs: Fields, q: Claim) -> Program
     let c = want(want(want(want(rest, "end"), "definition"), "end"), "law");
     let id = decimal(Names_len(State_laws(s)) + 1);
     let key = cat("lawCase", id);
+    if !many && Claim_guard(q) != "true"
+    {
+        error(c, "a guard requires a quantified law")
+    }
+    else
+    {
+        if State_moduleName(s) == ""
+        {
+            sampledLaw(c, s, n, fs, q, key, id)
+        }
+        else
+        {
+            libraryLaw(c, s, n, fs, q, key)
+        }
+    }
+}
+
+fn libraryLaw(c: Cursor, s: State, n: Text, fs: Fields, q: Claim, key: Text) -> Program
+{
+    let body = join("if ", Claim_test(q), " { LawHolds() } else { LawFails() }");
+    let test = if Claim_guard(q) == "true"
+    {
+        body
+    }
+    else
+    {
+        join(join("if ", Claim_guard(q), " { "), body, " } else { LawDiscarded() }")
+    };
+    let code = generated(key, argsText(fs, 0, ""), "LawVerdict", test);
+    let count = if Fields_len(fs) > 0
+    {
+        State_quantified(s) + 1
+    }
+    else
+    {
+        State_quantified(s)
+    };
+    let more = with_State_laws(with_State_quantified(s, count), Names_push(State_laws(s), n));
+    declarations(c, with_State_generated(more, cat(State_generated(s), code)))
+}
+
+fn sampledLaw(c: Cursor, s: State, n: Text, fs: Fields, q: Claim, key: Text, id: Text) -> Program
+{
+    let many = Fields_len(fs) > 0;
     let code = generated(key, argsText(fs, 0, ""), "Bool", Claim_test(q));
     let run = if many
     {
@@ -614,14 +691,7 @@ fn assertion(s: State, n: Text, fs: Fields, q: Claim) -> Program
     {
         State_quantified(s)
     };
-    if !many && Claim_guard(q) != "true"
-    {
-        error(c, "a guard requires a quantified law")
-    }
-    else
-    {
-        declarations(c, with_State_quantified(more, count))
-    }
+    declarations(c, with_State_quantified(more, count))
 }
 
 fn trials(s: State, key: Text, fs: Fields, guard: Text) -> Text
@@ -828,7 +898,7 @@ fn finish(c: Cursor, s: State) -> Program
         }
         else
         {
-            if Names_len(State_laws(s)) == 0
+            if Names_len(State_laws(s)) == 0 && State_moduleName(s) == ""
             {
                 error(c, "expected at least one law")
             }
@@ -867,7 +937,7 @@ fn complete(c: Cursor, s: State, browser: Bool) -> Program
 {
     let imports = collections(Cursor_helpers(c), 0, namesText(Scope_imports(State_scope(s)), 0, ""));
     let data = cat(State_data(s), shapes(Cursor_helpers(c), 0));
-    let external = Names_len(State_bindings(s)) > 0;
+    let external = Names_len(State_bindings(s)) > 0 || contains(Cursor_helpers(c), "handles", 0);
     let bindings = if external
     {
         join("import Bindings (", imports, ")\n")
@@ -895,6 +965,26 @@ fn complete(c: Cursor, s: State, browser: Bool) -> Program
     {
         ""
     };
+    let localData = if external
+    {
+        ""
+    }
+    else
+    {
+        data
+    };
+    if State_moduleName(s) == ""
+    {
+        runner(c, s, browser, bindings, localData, adapter)
+    }
+    else
+    {
+        library(c, s, browser, bindings, localData, imports)
+    }
+}
+
+fn runner(c: Cursor, s: State, browser: Bool, bindings: Text, localData: Text, adapter: Text) -> Program
+{
     let property = if State_quantified(s) > 0
     {
         "import LawProperty (Plan,draw,advance)\n"
@@ -917,14 +1007,7 @@ fn complete(c: Cursor, s: State, browser: Bool) -> Program
     );
     let head = join(
         preface,
-        if external
-        {
-            ""
-        }
-        else
-        {
-            data
-        },
+        localData,
         if browser
         {
             browserFunctions()
@@ -967,16 +1050,26 @@ fn complete(c: Cursor, s: State, browser: Bool) -> Program
 
 fn browserHeader() -> Text
 {
-    "import Browser (Float64,f,div,add,sub,mul,lt,le)\nimport DOM (find,setText)\n"
+    cat(browserMath(), "import DOM (find,setText)\n")
+}
+
+fn browserMath() -> Text
+{
+    "import Browser (Float64,f,div,add,sub,mul,lt,le)\n"
+}
+
+fn realSupport() -> Text
+{
+    let same = "fn lawSameReal(a:Float64,b:Float64)->Bool { le(a,b) && le(b,a) }\n";
+    let finite = "fn lawFinite(a:Float64)->Bool { lawSameReal(sub(a,a),f(0)) }\n";
+    cat(same, finite)
 }
 
 fn browserFunctions() -> Text
 {
-    let same = "fn lawSameReal(a:Float64,b:Float64)->Bool { le(a,b) && le(b,a) }\n";
-    let finite = "fn lawFinite(a:Float64)->Bool { lawSameReal(sub(a,a),f(0)) }\n";
     let real =
         "fn lawReal(i:Int,x:Int)->Float64 { if i==1 { f(0) } else { if i==2 { f(1) } else { if i==3 { div(f(1),f(2)) } else { if i==4 { f(2) } else { if i==5 { f(-1) } else { div(f(x),f(1073741824)) } } } } } }\n";
-    join(same, finite, real)
+    cat(realSupport(), real)
 }
 
 fn browserMain(names: Names) -> Text
@@ -1164,5 +1257,141 @@ fn selected(c: Cursor, s: State, from: Scope) -> Program
     else
     {
         declarations(want(c, ")"), s)
+    }
+}
+
+fn library(c: Cursor, s: State, browser: Bool, bindings: Text, data: Text, imports: Text) -> Program
+{
+    let exports = if bindings == ""
+    {
+        imports
+    }
+    else
+    {
+        ""
+    };
+    let laws = Names_len(State_laws(s));
+    let names = if laws == 0
+    {
+        exports
+    }
+    else
+    {
+        caseNames(laws, 1, comma(exports, "LawVerdict"))
+    };
+    let api = publicAPI(Scope_functions(State_scope(s)), 0, Exports(names, ""));
+    let moduleName = State_moduleName(s);
+    if Exports_names(api) == ""
+    {
+        error(c, "expected a model, type or law to export")
+    }
+    else
+    {
+        emitLibrary(c, s, browser, bindings, data, api, moduleName, laws)
+    }
+}
+
+fn emitLibrary(
+    c: Cursor,
+    s: State,
+    browser: Bool,
+    bindings: Text,
+    data: Text,
+    api: Exports,
+    moduleName: Text,
+    laws: Int
+) -> Program
+{
+    let imports = cat(
+        bindings,
+        if browser
+        {
+            browserMath()
+        }
+        else
+        {
+            ""
+        }
+    );
+    let prefix = join("module ", moduleName, cat("\n", imports));
+    let header = join(prefix, join("export ", Exports_names(api), "\n"), data);
+    let verdict = if laws > 0
+    {
+        "enum LawVerdict { LawHolds, LawFails, LawDiscarded }\n"
+    }
+    else
+    {
+        ""
+    };
+    let support = join(
+        verdict,
+        if browser
+        {
+            realSupport()
+        }
+        else
+        {
+            ""
+        },
+        Cursor_code(c)
+    );
+    let code = join(header, support, cat(State_generated(s), Exports_wrappers(api)));
+    Program("", State_laws(s), State_bindings(s), details(s), code, browser, "")
+}
+
+fn caseNames(count: Int, i: Int, prior: Text) -> Text
+{
+    if i > count
+    {
+        prior
+    }
+    else
+    {
+        caseNames(count, i + 1, comma(prior, cat("lawCase", decimal(i))))
+    }
+}
+
+fn publicAPI(fs: Functions, i: Int, out: Exports) -> Exports
+{
+    if i == Functions_len(fs)
+    {
+        out
+    }
+    else
+    {
+        publicAPI(fs, i + 1, expose(Functions_get(fs, i), out))
+    }
+}
+
+fn expose(f: Signature, out: Exports) -> Exports
+{
+    let target = Signature_target(f);
+    if !prefix(target, "model_") && !prefix(target, "bind_")
+    {
+        out
+    }
+    else
+    {
+        wrapper(f, out, cat("spec_", Signature_name(f)))
+    }
+}
+
+fn wrapper(f: Signature, out: Exports, n: Text) -> Exports
+{
+    let fs = numbered(Signature_args(f), 0, Fields_empty());
+    let body = call(Signature_target(f), values(fs, 0, ""));
+    let code = generated(n, argsText(fs, 0, ""), native(Signature_result(f)), body);
+    Exports(comma(Exports_names(out), n), cat(Exports_wrappers(out), code))
+}
+
+fn numbered(fs: Fields, i: Int, out: Fields) -> Fields
+{
+    if i == Fields_len(fs)
+    {
+        out
+    }
+    else
+    {
+        numbered(fs, i + 1, Fields_push(out, Field(decimal(i), Field_ty(Fields_get(fs, i)))))
     }
 }
