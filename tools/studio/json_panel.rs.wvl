@@ -1,5 +1,18 @@
 module JsonPanel
 
+import JsonJourney (
+    Page,
+    page,
+    lesson,
+    rule,
+    hint,
+    feedback,
+    starter,
+    probe,
+    prediction,
+    wire,
+    passed
+)
 import DOM (
     find,
     setValue,
@@ -7,6 +20,8 @@ import DOM (
 )
 import UI (
     Html,
+    Children,
+    replace,
     Props,
     props,
     attr,
@@ -23,7 +38,17 @@ export
     install,
     useOutput,
     sample,
-    prompt
+    prompt,
+    draw,
+    payload,
+    answerCode,
+    problem,
+    initialWire,
+    accepted,
+    content,
+    probeText,
+    judge,
+    preview
 
 fn id(key: Text) -> Props
 {
@@ -98,7 +123,7 @@ fn reader() -> Html
 
 fn install() -> Bool
 {
-    let title = leaf("summary", props(), "JSON lab · Find a hole");
+    let title = leaf("summary", props(), "Open workbench");
     let result = leaf("pre", attr(id("json-output"), "role", "status"), "");
     let send = leaf(
         "button",
@@ -106,7 +131,10 @@ fn install() -> Bool
         "Use this JSON as input"
     );
     let body = child(child(three(title, writer(), reader()), result), send);
-    let task = h("details", id("json-lab"), body);
+    let free = h("details", id("json-free"), body);
+    let heading = leaf("summary", props(), "JSON lab · Find a hole");
+    let guide = h("div", id("journey"), children());
+    let task = h("details", id("json-lab"), three(heading, guide, free));
     mount(find("json-slot"), task)
 }
 
@@ -134,18 +162,189 @@ fn sample(mode: Text, down: Bool) -> Text
 // even for a faulty writer that leaves a raw control character in a name.
 fn useOutput(report: Text) -> Bool
 {
-    let i = newline(report, 0);
-    i < text_len(report) && setValue(find("json-wire"), text_slice(report, i + 1, text_len(report)))
+    let data = wire(report);
+    data != "" && setValue(find("json-wire"), data)
 }
 
-fn newline(s: Text, i: Int) -> Int
+fn payload(practice: Bool) -> Text
 {
-    if i == text_len(s) || char_code(text_at(s, i)) == 10
+    lesson(practice)
+}
+
+fn answerCode(step: Text, style: Text) -> Text
+{
+    rule(step, style)
+}
+
+fn problem(input: Text) -> Text
+{
+    feedback(input)
+}
+
+fn initialWire() -> Text
+{
+    starter()
+}
+
+fn accepted(mode: Text, report: Text) -> Bool
+{
+    passed(mode, report)
+}
+
+fn content(report: Text) -> Text
+{
+    wire(report)
+}
+
+fn exercise(step: Text) -> Bool
+{
+    step == "practice-write" || step == "practice-read" || step == "challenge"
+}
+
+fn moreHints(nodes: Children, step: Text, level: Int) -> Children
+{
+    if level <= 0
     {
-        i
+        nodes
     }
     else
     {
-        newline(s, i + 1)
+        child(
+            moreHints(nodes, step, level - 1),
+            leaf("p", attr(props(), "class", "tip"), hint(step, level))
+        )
     }
+}
+
+fn edit(nodes: Children, step: Text, answer: Text, level: Int) -> Children
+{
+    let field = if step == "challenge"
+    {
+        area("journey-answer", "Your JSON", answer, "6")
+    }
+    else
+    {
+        area("journey-answer", "Your expression", answer, "3")
+    };
+    let items = moreHints(child(nodes, field), step, level);
+    if level < 3
+    {
+        child(
+            items,
+            control(
+                "journey-hint",
+                if level == 0
+                {
+                    "Give me a hint"
+                }
+                else
+                {
+                    "Another hint"
+                }
+            )
+        )
+    }
+    else
+    {
+        items
+    }
+}
+
+fn choices(nodes: Children, step: Text, label: Text) -> Children
+{
+    let next = control("journey-next", label);
+    if step == "news"
+    {
+        child(child(nodes, control("journey-literal", "Send \\u000a")), next)
+    }
+    else
+    {
+        if step == "done" || step == "practice-done" || step == "challenge-done"
+        {
+            child(child(nodes, next), control("journey-repair", "Repair a different postcard"))
+        }
+        else
+        {
+            child(nodes, next)
+        }
+    }
+}
+
+fn draw(step: Text, style: Text, level: Int, observed: Text, answer: Text, notice: Text) -> Bool
+{
+    let card = page(step, style);
+    let phase = leaf("p", id("journey-phase"), Page_phase(card));
+    let title = leaf("h3", attr(id("journey-title"), "tabindex", "-1"), Page_title(card));
+    let top = pair(phase, title);
+    let seen = if observed == ""
+    {
+        top
+    }
+    else
+    {
+        child(top, leaf("pre", id("journey-observed"), observed))
+    };
+    let body = child(seen, leaf("p", props(), Page_story(card)));
+    let example = leaf("pre", id("journey-example"), Page_example(card));
+    let task = child(child(body, example), leaf("p", props(), Page_question(card)));
+    let inputs = if exercise(step)
+    {
+        edit(task, step, answer, level)
+    }
+    else
+    {
+        task
+    };
+    let status = leaf("p", attr(id("journey-status"), "role", "status"), notice);
+    let actions = choices(child(inputs, status), step, Page_button(card));
+    let complete = if step == "vision"
+    {
+        actions
+    }
+    else
+    {
+        child(actions, control("journey-restart", "Replay guide"))
+    };
+    replace(find("journey"), h("section", props(), complete))
+}
+
+fn probeText(protected: Bool) -> Text
+{
+    probe(protected)
+}
+
+fn judge(result: Text) -> Text
+{
+    prediction(result)
+}
+
+// The session can fold the worked solutions during practice. Show the
+// actual unfinished function in the chosen view above the learner's cells.
+fn preview(style: Text, source: Text, writing: Bool) -> Bool
+{
+    let caption = leaf("p", props(), text_concat("Your next definition · ", style));
+    let task = if writing
+    {
+        "Which characters need protection?"
+    }
+    else
+    {
+        "What happens when a new digit arrives?"
+    };
+    let heading = leaf("h3", props(), task);
+    let draft = leaf("pre", props(), source);
+    let label = if writing
+    {
+        "?escape"
+    }
+    else
+    {
+        "?combine"
+    };
+    let help = text_concat(
+        "In the postcard, enter just the expression that belongs in ",
+        text_concat(label, ". Each attempt appears here.")
+    );
+    let body = child(three(caption, heading, draft), leaf("p", props(), help));
+    replace(find("journey-preview"), h("div", props(), body))
 }

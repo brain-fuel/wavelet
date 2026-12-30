@@ -48,7 +48,8 @@ fn jsonLab(t: Targets) -> Targets
     let writer = Sources_push(reader, "stdlib/encoding/json_write.rs.wvl");
     let codec = Sources_push(writer, "tools/studio/json.rs.wvl");
     let lab = Sources_push(codec, "tools/studio/json_lab.rs.wvl");
-    let files = Sources_push(lab, "tests/encoding/json.rs.wvl");
+    let journey = Sources_push(lab, "tools/studio/json_journey.rs.wvl");
+    let files = Sources_push(journey, "tests/encoding/json.rs.wvl");
     Targets_push(t, test("json", "JsonChecks.main", files, "42"))
 }
 

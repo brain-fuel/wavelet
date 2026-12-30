@@ -1,5 +1,16 @@
 module JsonChecks
 
+import JsonJourney (
+    rule,
+    hint,
+    feedback,
+    starter,
+    probe,
+    prediction,
+    passed,
+    lesson,
+    wire
+)
 import TurtleJson (
     Turtle,
     Decoded,
@@ -103,11 +114,39 @@ fn independent() -> Bool
         && writeSample(utf8("42\n1\na\"b"), mustEscape) != writeSample(utf8("42\n1\na\"b"), plain)
 }
 
+fn verifyJourney() -> Bool
+{
+    let ok = feedback("{\"steps\":-3,\"penDown\":false,\"name\":\"Sol \\\"Sun\\\" \\u2600\"}") == "";
+    let visible = wire(readSample(utf8(probe(true)), combine));
+    let newline = wire(readSample(utf8(probe(false)), combine));
+    ok && prediction(visible) == "" && prediction(newline) != "" && hint("practice-read", 0) == ""
+        && hint("challenge", 0) == "" && hint("practice-read", 2) != hint("practice-read", 1)
+        && hint("challenge", 3) != hint("challenge", 2) && rule("practice-write", "rs") == ""
+        && feedback(starter()) != "" && hint("practice-write", 0) == ""
+        && feedback("{\"name\":\"Sol \\\"Sun\\\" ☀\",\"penDown\":true,\"steps\":-3}") != ""
+        && feedback("{\"name\":\"Sol \\\"Sun\\\" ☀\",\"steps\":\"-3\",\"penDown\":false}") != ""
+        && feedback("{\"name\":\"Sol \\\"Sun\\\" ☂\",\"penDown\":false,\"steps\":-3}") != ""
+        && rule("practice-read", "rs") == "" && rule("write", "lisp") != ""
+        && wire("report\nrow 1\nrow 2") == "row 1\nrow 2" && !passed("round", "Counterexample")
+}
+
+fn postcard(practice: Bool) -> Bool
+{
+    let input = utf8(lesson(practice));
+    let sent = writeSample(input, mustEscape);
+    let message = utf8(wire(sent));
+    passed("write", sent) && !passed("write", writeSample(input, plain))
+        && passed("read", readSample(message, combine))
+        && passed("round", roundTrip(message, mustEscape, combine))
+        && !passed("round", roundTrip(message, mustEscape, decimalFold))
+}
+
 fn main() -> Int
 {
     let min = -9223372036854775807 - 1;
-    if malformed() && independent() && signed(0) && signed(-9) && signed(min)
-        && signed(9223372036854775807) && decimal(min) == "-9223372036854775808"
+    if verifyJourney() && postcard(false) && postcard(true) && malformed() && independent()
+        && signed(0) && signed(-9) && signed(min) && signed(9223372036854775807)
+        && decimal(min) == "-9223372036854775808"
     {
         42
     }

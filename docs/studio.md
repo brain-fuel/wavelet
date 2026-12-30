@@ -29,15 +29,36 @@ The second fill goes back to the same unfinished expression and produces a new d
 
 ## JSON lab
 
-Start a fresh `wvl studio` with the updated local reference server. Choose **JSON lab** on the welcome card or expand **JSON lab · Find a hole** under **Source**. Choose a syntax before opening a hole. **Custom…** puts the fill command in the editor. Write your own expression after it and run the cell.
+Start a fresh `wvl studio` with the local reference server. Choose **JSON lab** on the welcome card or expand **JSON lab · Find a hole** under **Source**. The [postcard lesson](../tools/studio/json_journey.rs.wvl) follows the selected source view.
 
-### 1. Serialize a turtle
+### Send a turtle by postcard
+
+1. **Vision** — A friend’s drawing app can only receive text. Can Pip’s name arrive with both quotes, a line break and a turtle intact?
+2. **Steps** — Predict where the reader stops. Run a writer that copies every character. Inspect the broken message, fill the writer’s hole with the guided rule, then run the reader on the actual output.
+3. **News** — Compare what travelled with what arrived. Choose how you’d send the six visible characters `\u000a` to a friend. The reader runs your choice. Try again if the result surprises you.
+4. **Contributions** — Inspect the two definitions you built, **jsonEscape** and **jsonHex**. Choose **Export → Notebook** to keep the cells.
+
+The guide submits real drafts and fills to the current branch. If you already have functions with those names, start a new branch before the guide.
+
+### Choose what to try next
+
+**Practice both holes** gives you Sky’s name. Write one expression at a time in the postcard panel. The unfinished function appears in Session. Earlier cells fold away until you ask to review them. A counterexample shows where a rule broke. You can retry and reveal up to three hints per exercise.
+
+**Repair a different postcard** gives you a damaged message from Sol. Edit the JSON itself. Your reader must recover the right name, number and pen setting. Equivalent escapes and different field orders work. Try explaining what changed when you removed the quotes around the number.
+
+The current step, hints and draft survive a reload in the same tab. **Replay guide** starts the walkthrough again and leaves submitted cells in your history.
+
+### Open workbench
+
+Expand **Open workbench** for your own experiments. Choose a syntax before opening a hole. **Custom…** puts the fill command in the editor. Write your own expression after it and run the cell.
+
+#### Serialize a turtle
 
 Select **Find a hole · ?escape**. The writer asks `jsonEscape(code)` about each Unicode scalar in the name. Write a Boolean rule that escapes controls, the double quote and the backslash. Leave ordinary text readable. Try a name with a line break, quotes and an emoji. Change the step count and pen setting, then choose **Serialize and check**.
 
 A value can fit the type and still break JSON. Try a constant first and use the counterexample to improve your rule. Select **Use this JSON as input** to copy the actual output to the reader.
 
-### 2. Deserialize JSON
+#### Deserialize JSON
 
 Select **Find a hole · ?combine**. Each `\u` escape contains four hexadecimal digits. The reader starts at zero and calls `jsonHex(total, digit)` as it consumes each digit. How do you make room for a new digit in base 16? Try this input with **Deserialize and check**.
 
@@ -53,7 +74,14 @@ The lab compiles the current session definitions and their dependencies with the
 
 The [turtle codec](../tools/studio/json.rs.wvl) accepts one JSON object containing exactly one string `name`, one exact signed 64-bit integer `steps` and one Boolean `penDown`, in any order. The Studio input limit is 8,192 UTF-8 bytes. Definitions and fills belong to notebook history. Sample text stays in the browser tab. Lab checks do not create notebook cells.
 
-Run `wvl project . json` from the repository root to exercise the codec without Studio. It should print `42`. The [browser panel](../tools/studio/json_panel.rs.wvl) is compiled separately from the session server.
+Run `wvl project . json` from the repository root to exercise the codec without Studio. It should print `42`. The [browser panel](../tools/studio/json_panel.rs.wvl) is compiled separately from the session server. To build it under an unused path, run the following from the repository root.
+
+```sh
+out=$(mktemp -d)
+wvl web JsonPanel tools/studio/{json_panel,json_journey,json}.rs.wvl \
+    stdlib/encoding/{byte_view,json_stream,json_write}.rs.wvl \
+    stdlib/browser/{ui,dom,dom_host,browser}.rs.wvl -o "$out/panel.mjs"
+```
 
 ## Check the lesson
 
