@@ -30,6 +30,7 @@ import TypeState (
     contract,
     unchanged,
     origins,
+    recordResult,
     remember,
     functionBinding,
     operand
@@ -227,7 +228,7 @@ fn check_function(world: World, n: Node, calls: Calls) -> Context
         }
         else
         {
-            clauses(after, n, t, "ensures", 0)
+            recordResult(clauses(after, n, t, "ensures", 0), root, t)
         }
     }
 }

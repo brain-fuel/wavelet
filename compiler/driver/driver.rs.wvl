@@ -46,7 +46,8 @@ import TypeData (
     result_type
 )
 import TypeState (
-    summary
+    summary,
+    grantType
 )
 import TypeFunction (
     check_function
@@ -547,7 +548,7 @@ fn addSymbol(src: Source, i: Int, links: NamesByOp) -> NamesByOp
     symbols(src, i + 1, next)
 }
 
-// Infer the finite set of positions and named authorities ended by
+// Infer the finite set of positions and named rights ended or returned by
 // each grant-using function. Iterate monotonically, including across
 // imports, so a caller may precede a helper or be mutually recursive.
 fn buildModules(files: Files, units: Units, out: Output) -> Output
@@ -591,7 +592,7 @@ fn sweep(files: Files, units: Units, i: Int, pass: Pass) -> Pass
                 moduleInput(
                     Files_get(files, i),
                     Units_get(units, i),
-                    false,
+                    true,
                     Pass_ends(pass)
                 ),
                 0,
@@ -635,7 +636,7 @@ fn inspectGrant(m: ModuleInput, n: Node, pass: Pass) -> Pass
     let ty = Globals_get(World_globals(world), Node_value(n));
     let needsList = Ty_needs(ty);
     if contains(needsList, "Streams", 0) || contains(needsList, "Files", 0)
-        || contains(needsList, "Process", 0)
+        || contains(needsList, "Process", 0) || grantType(result_type(ty))
     {
         recordGrant(m, n, pass, world)
     }

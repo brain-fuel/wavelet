@@ -32,6 +32,8 @@ export
     start,
     formal,
     summary,
+    grantType,
+    recordResult,
     bad,
     fail_at,
     problem,
@@ -365,11 +367,6 @@ fn may_return(c: Context, k: Text, t: Ty) -> Bool
 // Only a builtin with the corresponding grant result can name a right.
 // The marker cannot be spelled as a local identifier. Different literal
 // spellings and computed names are compared by the target at entry.
-fn authority(c: Context, n: Node, t: Ty) -> Text
-{
-    literalRight(c, n, Node_value(n), t, 0)
-}
-
 fn literalRight(c: Context, n: Node, k: Text, t: Ty, offset: Int) -> Text
 {
     let kind = Ty_name(t);
@@ -379,13 +376,189 @@ fn literalRight(c: Context, n: Node, k: Text, t: Ty, offset: Int) -> Text
         || (k == "tool" && kind == "@grant.Tool");
     if builtin && !Globals_has(Context_locals(c), k)
         && Children_len(Node_children(n)) == 1 + offset
-        && Node_tag(operand(n, offset)) == "literal"
     {
-        text_concat(kind, text_concat(":", Node_value(operand(n, offset))))
+        rightAt(c, operand(n, offset), kind)
     }
     else
     {
         ""
+    }
+}
+
+// A helper can forward a name rather than a handle. Preserve the formal
+// index as @?i:<grant kind> until a call supplies the literal. Computed
+// names without a static identity remain subject to the runtime guard.
+fn rightAt(c: Context, n: Node, kind: Text) -> Text
+{
+    let refs = Context_authorities(c);
+    let k = Node_value(n);
+    if Node_tag(n) == "literal"
+    {
+        text_concat(kind, text_concat(":", k))
+    }
+    else
+    {
+        if Node_tag(n) == "var" && Layouts_has(refs, k)
+            && Globals_has(Context_locals(c), k)
+            && Ty_name(Globals_get(Context_locals(c), k)) == "Text"
+        {
+            text_concat(
+                "@",
+                text_concat(
+                    Names_get(Layouts_get(refs, k), 0),
+                    text_concat(":", kind)
+                )
+            )
+        }
+        else
+        {
+            ""
+        }
+    }
+}
+
+fn appliedFact(c: Context, n: Node, fact: Text, offset: Int) -> Text
+{
+    if starts(fact, "@?")
+    {
+        rightIndex(c, n, fact, offset, 0, 2, 0)
+    }
+    else
+    {
+        if starts(fact, "+@?") || starts(fact, ">@?")
+        {
+            rightIndex(c, n, fact, offset, 1, 3, 0)
+        }
+        else
+        {
+            if starts(fact, ">^@?")
+            {
+                rightIndex(c, n, fact, offset, 2, 4, 0)
+            }
+            else
+            {
+                fact
+            }
+        }
+    }
+}
+
+fn rightIndex(
+    c: Context,
+    n: Node,
+    s: Text,
+    offset: Int,
+    begin: Int,
+    i: Int,
+    index: Int
+) -> Text
+{
+    let x = text_at(s, i);
+    if char_code(x) == 58
+    {
+        if index + offset < Children_len(Node_children(n))
+        {
+            withPrefix(
+                text_slice(s, 0, begin),
+                rightAt(
+                    c,
+                    operand(n, index + offset),
+                    text_slice(s, i + 1, text_len(s))
+                )
+            )
+        }
+        else
+        {
+            ""
+        }
+    }
+    else
+    {
+        rightIndex(
+            c,
+            n,
+            s,
+            offset,
+            begin,
+            i + 1,
+            index * 10 + (char_code(x) - 48)
+        )
+    }
+}
+
+fn withPrefix(prefix: Text, k: Text) -> Text
+{
+    if k == ""
+    {
+        ""
+    }
+    else
+    {
+        text_concat(prefix, k)
+    }
+}
+
+fn appliedFacts(c: Context, n: Node, offset: Int, xs: NameIter, out: NameSet) ->
+    NameSet
+{
+    if NameIter_done(xs)
+    {
+        out
+    }
+    else
+    {
+        addFact(
+            c,
+            n,
+            offset,
+            NameIter_next(xs),
+            out,
+            appliedFact(c, n, NameIter_item(xs), offset)
+        )
+    }
+}
+
+fn addFact(
+    c: Context,
+    n: Node,
+    offset: Int,
+    xs: NameIter,
+    out: NameSet,
+    fact: Text
+) -> NameSet
+{
+    appliedFacts(
+        c,
+        n,
+        offset,
+        xs,
+        if fact == ""
+        {
+            out
+        }
+        else
+        {
+            NameSet_insert(out, fact)
+        }
+    )
+}
+
+fn resolved(c: Context, n: Node, offset: Int, key: Text) -> NameSet
+{
+    let ends = Calls_endings(Context_calls(c));
+    if Endings_has(ends, key)
+    {
+        appliedFacts(
+            c,
+            n,
+            offset,
+            NameIter_begin(Endings_get(ends, key)),
+            NameSet_empty()
+        )
+    }
+    else
+    {
+        NameSet_empty()
     }
 }
 
@@ -470,15 +643,292 @@ fn parents(keys: Names, i: Int, out: Names) -> Names
     }
 }
 
-fn callSources(c: Context, n: Node, t: Ty, names: Names) -> Names
+// Result origins share the finite call summary with preconditions and
+// endings, but are applied only when the caller uses the return value.
+// >?i transfers a formal, >@ names a grant, and >^ marks a directory on
+// which a source reader depends. A bare > means a surveyed result, even
+// when a fresh cursor has no statically known right.
+fn grantType(t: Ty) -> Bool
 {
-    let right = authority(c, n, t);
-    if Node_value(n) == "open_source" && Ty_name(t) == "@grant.Reader"
-        && !Globals_has(Context_locals(c), "open_source")
-        && Children_len(Node_children(n)) == 2
+    let k = Ty_name(t);
+    text_len(k) >= 7 && text_slice(k, 0, 7) == "@grant."
+}
+
+fn starts(key: Text, prefix: Text) -> Bool
+{
+    text_len(key) >= text_len(prefix)
+        && text_slice(key, 0, text_len(prefix)) == prefix
+}
+
+fn exportResult(keys: Names, i: Int, out: NameSet) -> NameSet
+{
+    if i == Names_len(keys)
+    {
+        out
+    }
+    else
+    {
+        exportOrigin(keys, i, out, Names_get(keys, i))
+    }
+}
+
+fn exportOrigin(keys: Names, i: Int, out: NameSet, k: Text) -> NameSet
+{
+    let keep = starts(k, "?") || starts(k, "@") || starts(k, "^?")
+        || starts(k, "^@");
+    exportResult(
+        keys,
+        i + 1,
+        if keep
+        {
+            NameSet_insert(out, text_concat(">", k))
+        }
+        else
+        {
+            out
+        }
+    )
+}
+
+fn recordResult(c: Context, n: Node, t: Ty) -> Context
+{
+    if !bad(c) && Calls_survey(Context_calls(c)) && grantType(t)
+    {
+        with_Context_requested(
+            c,
+            exportResult(
+                origins(c, n, t, Names_empty()),
+                0,
+                NameSet_insert(Context_requested(c), ">")
+            )
+        )
+    }
+    else
+    {
+        c
+    }
+}
+
+fn resultLiterals(xs: NameIter, out: Names) -> Names
+{
+    if NameIter_done(xs)
+    {
+        out
+    }
+    else
+    {
+        literalOrigin(xs, out, NameIter_item(xs))
+    }
+}
+
+fn literalOrigin(xs: NameIter, out: Names, k: Text) -> Names
+{
+    let keep = starts(k, ">@") || starts(k, ">^@");
+    resultLiterals(
+        NameIter_next(xs),
+        if keep
+        {
+            Names_push(out, text_slice(k, 1, text_len(k)))
+        }
+        else
+        {
+            out
+        }
+    )
+}
+
+fn resultFormals(
+    c: Context,
+    n: Node,
+    t: Ty,
+    out: Names,
+    keys: NameSet,
+    i: Int,
+    offset: Int
+) -> Names
+{
+    if i + offset >= Children_len(Node_children(n))
+    {
+        out
+    }
+    else
+    {
+        resultFormal(c, n, t, out, keys, i, offset, operand(n, i + offset))
+    }
+}
+
+fn resultFormal(
+    c: Context,
+    n: Node,
+    t: Ty,
+    out: Names,
+    keys: NameSet,
+    i: Int,
+    offset: Int,
+    a: Node
+) -> Names
+{
+    let pos = position(i);
+    let next = if NameSet_has(keys, text_concat(">", pos))
+    {
+        origins(c, a, t, out)
+    }
+    else
+    {
+        out
+    };
+    let result = if NameSet_has(keys, text_concat(">^", pos))
     {
         parents(
-            origins(c, operand(n, 0), named("@grant.Directory"), Names_empty()),
+            origins(c, a, named("@grant.Directory"), Names_empty()),
+            0,
+            next
+        )
+    }
+    else
+    {
+        next
+    };
+    resultFormals(c, n, t, result, keys, i + 1, offset)
+}
+
+fn returned(c: Context, n: Node, t: Ty, out: Names, offset: Int, key: Text) ->
+    Names
+{
+    let keys = resolved(c, n, offset, key);
+    if NameSet_has(keys, ">")
+    {
+        resultFormals(
+            c,
+            n,
+            t,
+            resultLiterals(NameIter_begin(keys), out),
+            keys,
+            0,
+            offset
+        )
+    }
+    else
+    {
+        // A forward reference starts at the empty set during the survey.
+        // Permanently merging all its arguments would lose fresh results.
+        if Calls_survey(Context_calls(c))
+        {
+            out
+        }
+        else
+        {
+            sources(c, n, t, out, offset)
+        }
+    }
+}
+
+fn grantCall(c: Context, n: Node, t: Ty, out: Names, k: Text, offset: Int) ->
+    Names
+{
+    let links = Calls_links(Context_calls(c));
+    if NamesByOp_has(links, k)
+    {
+        returned(c, n, t, out, offset, NamesByOp_get(links, k))
+    }
+    else
+    {
+        primitiveSources(c, n, t, out, k, offset)
+    }
+}
+
+fn returnOptions(
+    c: Context,
+    n: Node,
+    t: Ty,
+    out: Names,
+    choices: Names,
+    i: Int,
+    offset: Int
+) -> Names
+{
+    if i == Names_len(choices)
+    {
+        out
+    }
+    else
+    {
+        returnOptions(
+            c,
+            n,
+            t,
+            grantCall(c, n, t, out, Names_get(choices, i), offset),
+            choices,
+            i + 1,
+            offset
+        )
+    }
+}
+
+fn callSources(c: Context, n: Node, t: Ty, names: Names) -> Names
+{
+    let k = Node_value(n);
+    let local = Context_targets(c);
+    if !grantType(t)
+    {
+        sources(c, n, t, names, 0)
+    }
+    else
+    {
+        if k == "invoke" && Children_len(Node_children(n)) == 2
+        {
+            returnOptions(
+                c,
+                n,
+                t,
+                names,
+                targets(c, operand(n, 0), Names_empty()),
+                0,
+                1
+            )
+        }
+        else
+        {
+            if Layouts_has(local, k)
+            {
+                returnOptions(c, n, t, names, Layouts_get(local, k), 0, 0)
+            }
+            else
+            {
+                if Globals_has(Context_locals(c), k)
+                {
+                    sources(c, n, t, names, 0)
+                }
+                else
+                {
+                    grantCall(c, n, t, names, k, 0)
+                }
+            }
+        }
+    }
+}
+
+fn primitiveSources(
+    c: Context,
+    n: Node,
+    t: Ty,
+    names: Names,
+    k: Text,
+    offset: Int
+) -> Names
+{
+    let right = literalRight(c, n, k, t, offset);
+    if k == "open_source" && Ty_name(t) == "@grant.Reader"
+        && !Globals_has(Context_locals(c), "open_source")
+        && Children_len(Node_children(n)) == 2 + offset
+    {
+        parents(
+            origins(
+                c,
+                operand(n, offset),
+                named("@grant.Directory"),
+                Names_empty()
+            ),
             0,
             names
         )
@@ -487,7 +937,7 @@ fn callSources(c: Context, n: Node, t: Ty, names: Names) -> Names
     {
         if right == ""
         {
-            sources(c, n, t, names, 0)
+            sources(c, n, t, names, offset)
         }
         else
         {
@@ -685,7 +1135,14 @@ fn unknownCall(c: Context, n: Node, f: Ty, i: Int, offset: Int) -> Context
 {
     if i == Args_len(Ty_args(f))
     {
-        c
+        if grantType(result_type(f)) && Names_len(Ty_needs(f)) > 0
+        {
+            fail_at(c, n, "unresolved grant-returning callback")
+        }
+        else
+        {
+            c
+        }
     }
     else
     {
@@ -833,9 +1290,17 @@ fn position(i: Int) -> Text
 
 fn formal(c: Context, n: Node, t: Ty, i: Int) -> Context
 {
-    let bound = define(c, n, Node_value(n), t);
     let k = Ty_name(t);
-    if text_len(k) >= 7 && text_slice(k, 0, 7) == "@grant."
+    let allowed = Context_allowed(c);
+    let bound = define(c, n, Node_value(n), t);
+    if grantType(t)
+        || (
+        k == "Text"
+            && (
+            contains(allowed, "Files", 0) || contains(allowed, "Process", 0)
+                || contains(allowed, "Streams", 0)
+        )
+    )
     {
         remember(bound, Node_value(n), Names_push(Names_empty(), position(i)))
     }
@@ -999,14 +1464,7 @@ fn namedCall(c: Context, n: Node, k: Text, f: Ty, offset: Int) -> Context
     {
         if Endings_has(ends, key)
         {
-            applyStops(
-                preconditions(c, n, NameIter_begin(Endings_get(ends, key))),
-                n,
-                Ty_args(f),
-                Endings_get(ends, key),
-                0,
-                offset
-            )
+            applyResolved(c, n, Ty_args(f), offset, resolved(c, n, offset, key))
         }
         else
         {
@@ -1025,4 +1483,17 @@ fn namedCall(c: Context, n: Node, k: Text, f: Ty, offset: Int) -> Context
             c
         }
     }
+}
+
+fn applyResolved(c: Context, n: Node, args: Args, offset: Int, facts: NameSet)
+    -> Context
+{
+    applyStops(
+        preconditions(c, n, NameIter_begin(facts)),
+        n,
+        args,
+        facts,
+        0,
+        offset
+    )
 }

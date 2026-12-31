@@ -1,0 +1,125 @@
+module Factory
+grants
+
+export
+    one,
+    other,
+    pass,
+    second,
+    both,
+    branch,
+    root,
+    openPart,
+    source,
+    siblings,
+    output,
+    command,
+    recursive,
+    byName,
+    forwardName,
+    banName,
+    namedPart
+
+fn one() -> Reader needs { Streams }
+{
+    reader("one")
+}
+
+// The argument is observed. The result is an independent cursor.
+fn other(r: Reader) -> Reader needs { Streams }
+{
+    let n = byte_len(read_all_bytes(r));
+    reader("two")
+}
+
+fn pass(r: Reader) -> Reader
+{
+    r
+}
+
+fn second(a: Reader, b: Reader) -> Reader
+{
+    let moved = pass(b);
+    moved
+}
+
+fn both(a: Reader, b: Reader) -> Int needs { Streams }
+{
+    byte_len(read_all_bytes(a)) + byte_len(read_all_bytes(b))
+}
+
+fn branch(flag: Bool) -> Reader needs { Streams }
+{
+    if flag
+    {
+        one()
+    }
+    else
+    {
+        reader("two")
+    }
+}
+
+fn recursive(n: Int) -> Reader needs { Streams }
+{
+    if n == 0
+    {
+        one()
+    }
+    else
+    {
+        recursive(n - 1)
+    }
+}
+
+fn root() -> Directory needs { Files }
+{
+    directory("tree")
+}
+
+fn openPart(tree: Directory, key: Text) -> Reader needs { Files, Streams }
+{
+    let part = open_source(tree, key);
+    pass(part)
+}
+
+fn source() -> Reader needs { Files, Streams }
+{
+    let tree = root();
+    openPart(tree, "x")
+}
+
+fn siblings(tree: Directory) -> Int needs { Files, Streams }
+{
+    both(openPart(tree, "x"), openPart(tree, "y"))
+}
+
+fn output() -> Writer needs { Streams }
+{
+    writer("out")
+}
+
+fn command() -> Tool needs { Process }
+{
+    tool("copy")
+}
+
+fn byName(name: Text) -> Reader needs { Streams }
+{
+    reader(name)
+}
+
+fn forwardName(ignored: Reader, name: Text) -> Reader needs { Streams }
+{
+    byName(name)
+}
+
+fn banName(name: Text) -> Unit needs { Streams }
+{
+    revoke_reader(byName(name))
+}
+
+fn namedPart(name: Text) -> Reader needs { Files, Streams }
+{
+    openPart(directory(name), "x")
+}
