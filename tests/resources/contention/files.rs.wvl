@@ -1,0 +1,101 @@
+module FilesTest
+grants
+
+export
+    named,
+    source,
+    moved,
+    replaced,
+    afterClose,
+    afterRevoke,
+    cursors
+
+fn publish() -> Writer needs { Streams }
+{
+    let out = writer("out");
+    let sent = write_all(out, utf8("abc"));
+    out
+}
+
+// Creating this file must be impossible when the preceding open conflicts,
+// even if no one tries to read from the conflicting stream.
+fn marker() -> Int needs { Streams }
+{
+    let flag = writer("marker");
+    let count = write_all(flag, utf8("opened"));
+    let done = close_writer(flag);
+    count
+}
+
+fn named() -> Int needs { Streams }
+{
+    let out = publish();
+    let conflict = reader("byName");
+    let reached = marker();
+    let done = close_writer(out);
+    reached
+}
+
+fn source() -> Int needs { Files, Streams }
+{
+    let out = publish();
+    let dir = directory("tree");
+    let conflict = open_source(dir, "live");
+    let reached = marker();
+    let done = close_writer(out);
+    reached
+}
+
+fn swap() -> Int needs { Process }
+{
+    let child = launch(tool("move"), arguments(), utf8(""));
+    child_status(child)
+}
+
+fn moved() -> Int needs { Streams, Process }
+{
+    let out = publish();
+    let status = swap();
+    let conflict = reader("moved");
+    let reached = marker();
+    let done = close_writer(out);
+    status + reached
+}
+
+fn replaced() -> Text needs { Streams, Process }
+{
+    let out = publish();
+    let status = swap();
+    let input = reader("byName");
+    let payload = read_all_bytes(input);
+    let extra = write_all(out, utf8("d"));
+    decode_utf8(payload)
+}
+
+fn afterClose() -> Text needs { Streams }
+{
+    let out = publish();
+    let done = close_writer(out);
+    decode_utf8(read_all_bytes(reader("byName")))
+}
+
+fn afterRevoke() -> Text needs { Streams, Files }
+{
+    let out = publish();
+    let done = revoke_writer(out);
+    let tree = directory("tree");
+    decode_utf8(read_all_bytes(open_source(tree, "live")))
+}
+
+fn cursors() -> Int needs { Streams, Files }
+{
+    let a = reader("byName");
+    let b = reader("other");
+    let tree = directory("tree");
+    let c = open_source(tree, "live");
+    let n = byte_at(read_some(a, 1), 0);
+    let close = close_reader(a);
+    let m = byte_at(read_some(c, 1), 0);
+    let stop = revoke_directory(tree);
+    n + m + byte_at(read_some(b, 1), 0)
+}

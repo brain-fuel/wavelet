@@ -18,6 +18,7 @@ import TypeData (
 
 export
     Links,
+    grantGuards,
     emit
 
 // The adapter supplies trusted references for imported declarations and
@@ -520,6 +521,59 @@ fn parameter(c: Context, b: Block, i: Int, out: Text, name: Text) -> Text
             local(name)
         )
     )
+}
+
+// File identity is fixed on the opened descriptor. Neither the path nor
+// the descriptor number is stable over a stream's lifetime. A negative
+// count is a live writer. Positive counts are independent read cursors.
+fn fileAcquisition() -> Text
+{
+    let begin = "\n;(()=>{\nconst files=new Map(),live=new Map();\n";
+    let stat = "const {dev,ino}=fs.fstatSync(s.fd,{bigint:true});\n";
+    let key = "const key=dev+':'+ino,n=files.get(key)||0;\n";
+    let deny = "if(n<0||(write&&n>0))";
+    let error = "throw Error('conflicting live file access');\n";
+    let put = "files.set(key,write?-1:n+1);live.set(s,key);\n";
+    let done = "G.didOpen?.(s);return s;\n}\n";
+    let head = join(begin, "function enter(s,write){\n", stat);
+    join(head, join(key, deny, error), cat(put, done))
+}
+
+fn fileRelease() -> Text
+{
+    let start = "function leave(s){\nconst key=live.get(s);\n";
+    let count = "if(!live.delete(s))return;\nconst n=files.get(key);\n";
+    let drop = "if(n>1)files.set(key,n-1);else files.delete(key);\n";
+    let end = "G.didClose?.(s);\n}\n";
+    let close = "for(const k of ['close_reader','close_writer']){\n";
+    let call = "const f=G[k];G[k]=s=>{const v=f(s);leave(s);return v;};\n}\n";
+    join(cat(start, count), cat(drop, end), cat(close, call))
+}
+
+fn fileRevocation() -> Text
+{
+    let keys = "['revoke_reader','revoke_writer','revoke_directory']";
+    let loop = join("for(const k of ", keys, "){\nconst f=G[k];\n");
+    let call = "G[k]=x=>{const v=f(x),right=x.right||x;\n";
+    let sweep = "for(const s of live.keys())if(s.right===right)leave(s);\n";
+    let last = "return v;};\n}\n";
+    join(loop, call, cat(sweep, last))
+}
+
+// Keep the grant ABI and arities. The host owns all descriptors from open
+// until close, including a conflicting acquisition that throws before
+// being returned. Its invocation cleanup closes those descriptors as well.
+fn grantGuards() -> Text
+{
+    let save = "const {reader,writer,open_source,cleanup}=G;\n";
+    let readOp = "G.reader=k=>enter(reader(k),false);\n";
+    let writeOp = "G.writer=k=>enter(writer(k),true);\n";
+    let src = "G.open_source=(d,p)=>enter(open_source(d,p),false);\n";
+    let close = "G.cleanup=()=>{try{return cleanup();}finally{\n";
+    let end =
+        "for(const s of [...live.keys()].reverse())leave(s);\n}};\n})();\n";
+    let ops = join(fileAcquisition(), fileRelease(), fileRevocation());
+    join(ops, join(save, readOp, cat(writeOp, src)), cat(close, end))
 }
 
 // Named streams share a revocable right. Directory source readers
