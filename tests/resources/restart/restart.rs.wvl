@@ -1,0 +1,132 @@
+module Restart
+
+import RestartSql (
+    beginWrite,
+    currentEpoch,
+    intent,
+    receipt,
+    addOnce,
+    commitWrite,
+    discardWrite
+)
+import ResourcePool (
+    Owner,
+    Worker,
+    Task,
+    openQueue,
+    submit,
+    claimTask,
+    complete,
+    stopQueue,
+    finishQueue,
+    Dispatch
+)
+
+export
+    start,
+    claim,
+    retireOrReturn,
+    finish,
+    reconcile
+
+// Every supervisor starts with the same label and a fresh live owner.
+// Process-local leases never authorize a write across restarts.
+fn start() -> Owner needs { State }
+{
+    openQueue(42, 3, 0)
+}
+
+fn claim(owner: Owner, id: Int, next: Worker) -> Int needs { State }
+{
+    claimTask(submit(owner, id), next)
+}
+
+fn retireOrReturn(owner: Owner, task: Task, outcome: Text) -> Owner
+{
+    let known = outcome == "recorded" || outcome == "committed";
+    complete(owner, task, known)
+}
+
+fn finish(owner: Owner) -> Bool
+{
+    let event = finishQueue(stopQueue(owner));
+    Dispatch_status(event) == "closed" && Dispatch_held(event) == 0
+}
+
+// Check generation first, even if the work would otherwise be a replay.
+// This fixture permits only positive amounts. Zero means no stored row.
+fn decide(epoch: Int, active: Int, amount: Int, wanted: Int, saved: Int) -> Text
+{
+    if epoch <= 0 || epoch != active
+    {
+        "fenced"
+    }
+    else
+    {
+        if amount <= 0 || amount != wanted || (saved != 0 && saved != amount)
+        {
+            "conflict"
+        }
+        else
+        {
+            if saved == 0
+            {
+                "apply"
+            }
+            else
+            {
+                "recorded"
+            }
+        }
+    }
+}
+
+fn checked(ok: Bool, status: Text) -> Text
+    requires
+    {
+        ok
+    }
+{
+    status
+}
+
+// The test pauses one open transaction exactly between UPDATE and COMMIT.
+fn staged(ok: Bool, pause: Bool) -> Text
+    requires
+    {
+        ok
+    }
+{
+    if pause
+    {
+        "staged"
+    }
+    else
+    {
+        checked(commitWrite(), "committed")
+    }
+}
+
+fn locked(epoch: Int, id: Int, amount: Int, pause: Bool, acquired: Bool) -> Text
+    needs { State }
+    requires
+    {
+        acquired
+    }
+{
+    let result = decide(epoch, currentEpoch(), amount, intent(id), receipt(id));
+    if result == "apply"
+    {
+        staged(addOnce(epoch, id, amount), pause)
+    }
+    else
+    {
+        checked(discardWrite(), result)
+    }
+}
+
+fn reconcile(epoch: Int, id: Int, amount: Int, pause: Bool) -> Text needs {
+    State }
+{
+    locked(epoch, id, amount, pause, beginWrite())
+}

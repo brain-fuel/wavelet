@@ -1,0 +1,10 @@
+foreign RestartSql "restart-fixture/store.mjs"
+{
+    fn beginWrite() -> Bool
+    fn currentEpoch() -> Int
+    fn intent(Int) -> Int
+    fn receipt(Int) -> Int
+    fn addOnce(Int, Int, Int) -> Bool
+    fn commitWrite() -> Bool
+    fn discardWrite() -> Bool
+}
