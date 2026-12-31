@@ -1,0 +1,6 @@
+unit reject.checkedMultiply
+function twice (x of type UInt32) -> UInt32 is 2 * x end function
+law "|An out of range product must not escape through division| is
+  definition: twice 2147483648 / 2 = 2147483648 end definition
+end law
+end unit

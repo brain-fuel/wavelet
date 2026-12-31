@@ -1,0 +1,6 @@
+unit reject.checkedSubtract
+function prior (x of type Int16) -> Int16 is x - 1 end function
+law "|An out of range intermediate must not escape through addition| is
+  definition: prior -32768 + 1 = -32768 end definition
+end law
+end unit

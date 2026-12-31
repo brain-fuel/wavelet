@@ -411,6 +411,18 @@ fn imports() -> Bool
         && Bundle_problem(project) == "" && accepts(Bundle_code(project))
 }
 
+fn comments() -> Bool
+{
+    let source =
+        "-- import ghost.invalid\nunit b\n-- line 3\nlaw \"|bad| is\n \
+| definition:\n    nope true\n  end definition\nend law\nend unit";
+    let p = compileUnit(source, 42, 10);
+    let hidden = "unit b\n-- handle B\nhandle Other end unit";
+    Program_problem(p) == "6:5: unknown name or unsupported expression nope"
+        && issue("unit a\nimport b (B) end unit", hidden) ==
+        "one.lawspec:2:11: unknown import B from b"
+}
+
 fn main() -> Int
 {
     let malformed = rejects(unit("1 = true")) && rejects(unit("42"))
@@ -428,10 +440,11 @@ fn main() -> Int
     let samples = accepts(
         unit("for all (x of type UInt8) => x > 2 implies x >= 1 end for all")
     );
-    if fixedDescent() && optionSafety() && imports() && recursion()
-        && textAndCases() && scaffold() && adapters() && malformedTerms()
-        && scopedTypes() && typedLaws() && diagnostics() && diamond() && rules()
-        && libraries() && exact() && malformed && invalid && closed && samples
+    if comments() && fixedDescent() && optionSafety() && imports()
+        && recursion() && textAndCases() && scaffold() && adapters()
+        && malformedTerms() && scopedTypes() && typedLaws() && diagnostics()
+        && diamond() && rules() && libraries() && exact() && malformed
+        && invalid && closed && samples
     {
         42
     }

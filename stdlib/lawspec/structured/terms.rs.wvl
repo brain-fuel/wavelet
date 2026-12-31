@@ -696,7 +696,20 @@ fn typedInfix(env: Context, x: Term, op: Text, y: Term) -> Term
                         }
                         else
                         {
-                            arithmetic(c, t, op, a, b)
+                            arithmetic(
+                                c,
+                                if t == "integer" && spec_integral(Term_ty(y))
+                                {
+                                    Term_ty(y)
+                                }
+                                else
+                                {
+                                    t
+                                },
+                                op,
+                                a,
+                                b
+                            )
                         }
                     }
                 }
@@ -846,7 +859,26 @@ fn smallArithmetic(c: Cursor, t: Text, op: Text, a: Text, b: Text, result: Text)
     }
     else
     {
-        Term(c, result, group(join(a, join(" ", op, " "), b)))
+        checkedArithmetic(c, result, group(join(a, join(" ", op, " "), b)))
+    }
+}
+
+fn checkedArithmetic(c: Cursor, result: Text, expression: Text) -> Term
+{
+    let helper =
+        "fn lawBounded(value:Int,low:Int,high:Int)->Int requires { value >= low\
+| && value <= high } { value }";
+    if spec_integral(result) && result != "Int64"
+    {
+        Term(
+            support(c, "lawBounded", helper),
+            result,
+            call("lawBounded", comma(expression, bounds(result)))
+        )
+    }
+    else
+    {
+        Term(c, result, expression)
     }
 }
 
@@ -3887,7 +3919,21 @@ fn bounds(n: Text) -> Text
             }
             else
             {
-                "-2147483648,2147483647"
+                if n == "Int8"
+                {
+                    "-128,127"
+                }
+                else
+                {
+                    if n == "Int16"
+                    {
+                        "-32768,32767"
+                    }
+                    else
+                    {
+                        "-2147483648,2147483647"
+                    }
+                }
             }
         }
     }

@@ -1,0 +1,6 @@
+unit reject.checkedAdd
+function increment (x of type UInt8) -> UInt8 is x + 1 end function
+law "|An out of range intermediate must not escape through subtraction| is
+  definition: increment 255 - 1 = 255 end definition
+end law
+end unit

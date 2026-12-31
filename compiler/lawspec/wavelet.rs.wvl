@@ -148,7 +148,18 @@ fn main() -> Text
         "js",
         Sources_empty()
     );
-    manifest(
-        Project("", "", Targets_push(Targets_push(more, patterns), descent))
-    )
+    let docs = specTest(
+        "commented",
+        "../../tests/lawspec/units/commented.lawspec",
+        "js",
+        Sources_empty()
+    );
+    let words = specTest(
+        "checked",
+        "../../tests/lawspec/units/checked.lawspec",
+        "js",
+        Sources_empty()
+    );
+    let sequence = Targets_push(Targets_push(more, patterns), descent);
+    manifest(Project("", "", Targets_push(Targets_push(sequence, docs), words)))
 }

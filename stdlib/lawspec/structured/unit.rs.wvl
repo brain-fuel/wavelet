@@ -13,6 +13,8 @@ import FormatTokens (
     row,
     col,
     pieceAt,
+    appendToken,
+    comment,
     decimal,
     cat,
     join
@@ -180,7 +182,66 @@ fn emptyUnit() -> Scope
 
 fn start(source: Text) -> Cursor
 {
-    Cursor(tokens(source, "lawspec"), 0, "", Names_empty(), "", "")
+    Cursor(codeTokens(tokens(source, "law")), 0, "", Names_empty(), "", "")
+}
+
+fn hasRemarks(ts: Tokens, i: Int, end: Int) -> Bool
+{
+    let mid = i + (end - i) / 2;
+    if i >= end
+    {
+        false
+    }
+    else
+    {
+        if i + 1 == end
+        {
+            comment(ts, i)
+        }
+        else
+        {
+            hasRemarks(ts, i, mid) || hasRemarks(ts, mid, end)
+        }
+    }
+}
+
+fn codeTokens(ts: Tokens) -> Tokens
+{
+    if hasRemarks(ts, 0, Tokens_size(ts))
+    {
+        keepCode(ts, 0, Tokens_size(ts), tokens("", "law"))
+    }
+    else
+    {
+        ts
+    }
+}
+
+fn keepCode(ts: Tokens, i: Int, end: Int, out: Tokens) -> Tokens
+{
+    let mid = i + (end - i) / 2;
+    if i >= end
+    {
+        out
+    }
+    else
+    {
+        if i + 1 == end
+        {
+            if comment(ts, i)
+            {
+                out
+            }
+            else
+            {
+                appendToken(out, pieceAt(ts, i))
+            }
+        }
+        else
+        {
+            keepCode(ts, mid, end, keepCode(ts, i, mid, out))
+        }
+    }
 }
 
 fn ok(c: Cursor) -> Bool
@@ -837,10 +898,22 @@ fn recordFields(u: Scope, c: Cursor, n: Text, fs: Fields) -> Declaration
                     n,
                     fs,
                     key,
-                    readType(u, want(want(checkedName(c), "of"), "type"))
+                    readType(u, fieldType(checkedName(c)))
                 )
             }
         }
+    }
+}
+
+fn fieldType(c: Cursor) -> Cursor
+{
+    if next(c) == "::"
+    {
+        take(c, 1)
+    }
+    else
+    {
+        want(want(c, "of"), "type")
     }
 }
 
@@ -894,9 +967,9 @@ fn constructors(u: Scope, c: Cursor, n: Text, fs: Fields) -> Declaration
 fn constructor(u: Scope, c: Cursor, n: Text, fs: Fields, key: Text) ->
     Declaration
 {
-    let value = if next(c) == "of"
+    let value = if next(c) == "of" || next(c) == "::"
     {
-        readType(u, want(take(c, 1), "type"))
+        readType(u, fieldType(c))
     }
     else
     {
