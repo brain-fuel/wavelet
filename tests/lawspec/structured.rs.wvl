@@ -315,6 +315,37 @@ fn recursiveCall(expression: Text) -> Text
     text_concat(first, text_concat(expression, last))
 }
 
+fn recursiveArguments(expression: Text) -> Text
+{
+    let before =
+        "unit a function loop (first of type List Bool) (second of type List\
+| Bool) -> Bool is first matching case of first: when Nil then true when Cons x\
+| rest then ";
+    let after =
+        " end case end function law \"|done| is definition: loop [] [] end\
+| definition end law end unit";
+    text_concat(before, text_concat(expression, after))
+}
+
+fn fixedDescent() -> Bool
+{
+    let shadow =
+        "unit a function length (s of type Bool) -> Bool is s end function law\
+| \"|bad| is definition: length [false] = 1 end definition end law end unit";
+    let adapter =
+        "unit a length of type List Text -> Int32 function f (items of type\
+| List Text) -> Int32 is length items end function law \"|bad| is definition:\
+| true end definition end law end unit";
+    accepts(recursiveArguments("loop rest (Cons x second)"))
+        && rejects(recursiveArguments("loop first rest"))
+        && rejects(recursiveArguments("loop second rest"))
+        && rejects(recursiveArguments("loop (Cons x rest) second"))
+        && rejects(
+        recursiveArguments("let rest = first in loop rest second end let")
+    ) && rejects(recursiveArguments("loop rest false")) && rejects(shadow)
+        && rejects(adapter)
+}
+
 fn recursion() -> Bool
 {
     accepts(recursiveCall("reduce rest")) && rejects(recursiveCall("reduce xs"))
@@ -397,10 +428,10 @@ fn main() -> Int
     let samples = accepts(
         unit("for all (x of type UInt8) => x > 2 implies x >= 1 end for all")
     );
-    if optionSafety() && imports() && recursion() && textAndCases()
-        && scaffold() && adapters() && malformedTerms() && scopedTypes()
-        && typedLaws() && diagnostics() && diamond() && rules() && libraries()
-        && exact() && malformed && invalid && closed && samples
+    if fixedDescent() && optionSafety() && imports() && recursion()
+        && textAndCases() && scaffold() && adapters() && malformedTerms()
+        && scopedTypes() && typedLaws() && diagnostics() && diamond() && rules()
+        && libraries() && exact() && malformed && invalid && closed && samples
     {
         42
     }

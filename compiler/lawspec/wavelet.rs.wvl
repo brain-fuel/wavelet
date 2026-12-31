@@ -142,5 +142,13 @@ fn main() -> Text
         Sources_empty()
     );
     let more = Targets_push(Targets_push(casesChecked, counter), imports);
-    manifest(Project("", "", Targets_push(more, patterns)))
+    let descent = specTest(
+        "list-models",
+        "../../tests/lawspec/units/list_models.lawspec",
+        "js",
+        Sources_empty()
+    );
+    manifest(
+        Project("", "", Targets_push(Targets_push(more, patterns), descent))
+    )
 }

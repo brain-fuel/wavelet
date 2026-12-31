@@ -62,6 +62,8 @@ import LawUnit (
     signature,
     qualified,
     qualifiedFunction,
+    hasName,
+    upcoming,
     triple,
     quoted
 )
@@ -1394,6 +1396,38 @@ fn realLiteral(c: Cursor, sign: Text, first: Text, tail: Text) -> Term
     }
 }
 
+fn preludeName(n: Text) -> Bool
+{
+    spec_listTransform(n) || n == "contains" || n == "textOf" || n == "setOf"
+        || n == "keyValOf" || n == "insert" || n == "put" || n == "lookup"
+        || n == "delete" || n == "take" || n == "drop" || n == "foldLeft"
+        || n == "fromMaybe" || n == "rem" || n == "member"
+        || n == "textContains" || n == "join" || n == "at" || n == "length"
+        || n == "isEmpty" || n == "concat"
+}
+
+fn definedLater(c: Cursor, n: Text) -> Bool
+{
+    let declaration = upcoming(c, "");
+    ok(declaration) && next(declaration) == "function"
+        && (at(declaration, 1) == n || definedLater(take(declaration, 1), n))
+}
+
+fn fallbackName(env: Context, c: Cursor, hint: Text, n: Text, t: Text) -> Term
+{
+    let u = Context_unit(env);
+    if t == "" && preludeName(n) && !qualified(u, c) && !hasName(u, n)
+        && Signature_name(signature(u, n)) == ""
+        && n != Signature_name(Context_model(env)) && !definedLater(c, n)
+    {
+        preludeCall(env, c, hint)
+    }
+    else
+    {
+        identifier(env, c, n, t)
+    }
+}
+
 fn contextualName(env: Context, c: Cursor, hint: Text, n: Text) -> Term
 {
     let u = Context_unit(env);
@@ -1412,7 +1446,7 @@ fn contextualName(env: Context, c: Cursor, hint: Text, n: Text) -> Term
     }
     else
     {
-        identifier(env, c, n, t)
+        fallbackName(env, c, hint, n, t)
     }
 }
 
@@ -1460,7 +1494,7 @@ fn identifier(env: Context, c: Cursor, n: Text, t: Text) -> Term
         {
             if !externalName && n != ""
                 && n == Signature_name(Context_model(env))
-                && Context_tail(env) != "" && at(c, 1) == Context_tail(env)
+                && Context_tail(env) != ""
             {
                 decreasingCall(env, c, Context_model(env))
             }
@@ -1486,20 +1520,42 @@ fn identifier(env: Context, c: Cursor, n: Text, t: Text) -> Term
     }
 }
 
-fn decreasingCall(env: Context, c: Cursor, f: Signature) -> Term
+fn listParameter(fs: Fields, i: Int) -> Int
 {
-    let name = Context_tail(env);
-    let t = Field_ty(Fields_get(Signature_args(f), 0));
-    if member(Context_locals(env), name) != t || at(c, 2) == "."
+    if i >= Fields_len(fs) || prefix(Field_ty(Fields_get(fs, i)), "List_")
     {
-        bad(c, "expected the unmodified list tail")
+        i
     }
     else
     {
-        Term(
-            take(c, 2),
-            Signature_result(f),
-            call(Signature_target(f), local(name))
+        listParameter(fs, i + 1)
+    }
+}
+
+fn decreasingCall(env: Context, c: Cursor, f: Signature) -> Term
+{
+    let name = Context_tail(env);
+    let fs = Signature_args(f);
+    let i = listParameter(fs, 0);
+    let before = arguments(env, take(c, 1), fs, 0, i, "");
+    let pos = Arguments_rest(before);
+    if !ok(pos) || next(pos) != name || at(pos, 1) == "." || i >= Fields_len(fs)
+        || member(Context_locals(env), name) != Field_ty(Fields_get(fs, i))
+    {
+        bad(pos, "expected the unmodified list tail")
+    }
+    else
+    {
+        applied(
+            f,
+            arguments(
+                env,
+                take(pos, 1),
+                fs,
+                i + 1,
+                Fields_len(fs),
+                comma(Arguments_args(before), local(name))
+            )
         )
     }
 }
@@ -4604,8 +4660,9 @@ fn listFallback(s: Cases, x: Term, y: Term) -> Term
 fn smallerList(env: Context, value: Term, tail: Text) -> Context
 {
     let fs = Signature_args(Context_model(env));
-    if Fields_len(fs) == 1
-        && Term_code(value) == local(Field_name(Fields_get(fs, 0)))
+    let i = listParameter(fs, 0);
+    if i < Fields_len(fs)
+        && Term_code(value) == local(Field_name(Fields_get(fs, i)))
     {
         with_Context_tail(env, tail)
     }

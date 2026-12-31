@@ -99,6 +99,10 @@ For variants, the runner visits constructors in declaration order while the tria
 
 The [refutable patterns](../tests/lawspec/units/refutable.lawspec) check a list's length before extracting its elements. A failed element pattern falls through to the default arm, including when a later optional payload is absent. Use a default for a list pattern that can fail on a nonempty list. In a pair of optional values a bare name can bind the entire option. A branch matching both alternatives of one slot counts toward coverage of both corresponding cases. Incomplete and fully shadowed branches are rejected.
 
+The [list models](../tests/lawspec/units/list_models.lawspec) use structural recursion with a fixed decreasing parameter. A concrete function can call itself inside a `Cons` branch of a match on its first list parameter. It must pass that branch's unchanged tail at the same argument position. Other arguments can carry a prefix, an accumulator or another list. Reconstructing the input, switching the decreasing parameter and hiding its tail with a new binding fail the check.
+
+Sequence operations including `length`, `map`, `filter`, `member`, `concat` and `foldLeft` can be used without the `prelude.` qualifier. Local declarations and explicit imports take precedence. A type error calling the local function still fails. Supply the qualifier to select the prelude operation directly.
+
 The prelude includes map, filter, any, all, member, foldLeft, take, drop and fromMaybe. `Set` and `KeyVal` use immutable vectors and structural equality. Use `setOf`, `member` and `insert` for sets. For maps, use `keyValOf` with entries, `lookup`, `put` and `delete`. Replacing a value leaves the prior map intact. Equality ignores insertion order. See [collection examples](../tests/lawspec/units/collections.lawspec).
 
 ### Resolve a directory of units

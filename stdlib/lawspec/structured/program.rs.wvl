@@ -738,8 +738,7 @@ fn modelBody(u: Scope, f: Signature, start: Cursor, i: Int) -> Term
     );
     let fs = Signature_args(f);
     let ty = Signature_result(f);
-    let env = if Fields_len(fs) == 1
-        && prefix(Field_ty(Fields_get(fs, 0)), "List_") && !variableArgs(fs, 0)
+    let env = if !variableArgs(fs, 0)
     {
         with_Context_model(context(visible, fs), f)
     }
