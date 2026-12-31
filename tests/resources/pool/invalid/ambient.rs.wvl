@@ -1,0 +1,15 @@
+module Ambient
+
+import ResourcePool (
+    Report,
+    openPool,
+    finish
+)
+
+export
+    main
+
+fn main() -> Int
+{
+    Report_held(finish(openPool(0, 1)))
+}

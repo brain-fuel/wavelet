@@ -1,0 +1,82 @@
+module Incarnation
+
+import ResourcePool (
+    Owner,
+    Lease,
+    Report,
+    generation,
+    openPool,
+    modelPool,
+    checkout,
+    finish,
+    release,
+    inspect,
+    inspectOnce,
+    shutdown
+)
+
+export
+    main
+
+fn confirm(mine: Lease, owner: Owner, result: Report) -> Int
+{
+    let done = finish(shutdown(release(owner, mine)));
+    if Report_status(result) == "wrongPool" && Report_held(result) == 1
+        && Report_status(done) == "closed" && Report_held(done) == 0
+    {
+        42
+    }
+    else
+    {
+        0
+    }
+}
+
+fn receive(theirs: Lease, owner: Owner, current: Report) -> Int
+{
+    let mine = Report_ticket(current);
+    let answer = inspect(release(owner, theirs), confirm(mine));
+    if generation(mine) == generation(theirs)
+    {
+        answer
+    }
+    else
+    {
+        0
+    }
+}
+
+fn send(other: Owner, owner: Owner, old: Report) -> Int
+{
+    let ticket = Report_ticket(old);
+    let done = finish(shutdown(release(owner, ticket)));
+    let check = inspect(other, receive(ticket));
+    if Report_held(done) == 0
+    {
+        check
+    }
+    else
+    {
+        0
+    }
+}
+
+fn checkPair(from: Owner, to: Owner) -> Int
+{
+    inspectOnce(checkout(from, 0), bind(send, checkout(to, 0)))
+}
+
+fn main() -> Int needs { State }
+{
+    let live = checkPair(openPool(7, 1), openPool(7, 1));
+    let replay = checkPair(modelPool(7, 1), openPool(7, 1));
+    let other = checkPair(openPool(7, 1), modelPool(7, 1));
+    if live == 42 && replay == 42 && other == 42
+    {
+        42
+    }
+    else
+    {
+        0
+    }
+}

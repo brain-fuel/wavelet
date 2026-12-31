@@ -1,0 +1,23 @@
+module Token
+
+export
+    main
+
+fn forward(key: ResourceId) -> ResourceId
+{
+    key
+}
+
+fn main() -> Int needs { State }
+{
+    let a = fresh_resource();
+    let b = fresh_resource();
+    if a != b && a == forward(a)
+    {
+        42
+    }
+    else
+    {
+        0
+    }
+}

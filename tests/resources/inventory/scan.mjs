@@ -28,6 +28,19 @@ for (const [profile, table] of [['plain', seed.plain], ['grants', seed.grants]])
     add(profile, effects.join('+') || 'value', k, '(' + args.join(',') + ') -> ' + result, table.references[k])
   }
 }
+// A compiler-provided primitive extends both the seed and browser profiles.
+// Check its sites, type, effect and lowering as well as the seed ABI.
+const graph = file(root + '/compiler/driver/graph.rs.wvl')
+const core = file(root + '/compiler/interfaces/interfaces.rs.wvl')
+const identities = core.split('fn identities(base: Interface) -> Interface')[1]?.split('fn interfaces(')[0]
+if (!identities || !graph.includes('Site("@core", "type", "ResourceId"') ||
+    !graph.includes('Site("@core", "primitive", "fresh_resource"') ||
+    !identities.includes('let name = "fresh_resource"') ||
+    !identities.includes('let effect = Names_push(Names_empty(), "State")') ||
+    !identities.includes('fn_ty(Args_empty(), named("ResourceId"), effect, false)') ||
+    !identities.includes('Links_put(Interface_globals(base), name, "(()=>Symbol())")'))
+  throw Error('Review resource identity primitive')
+add('core', 'State', 'fresh_resource', '() -> ResourceId', 'Symbol()')
 const policy = seed.grantHeader.match(/fields\(policy,\s*(\[.*?\])\)/)
 for (const field of JSON.parse(policy[1])) add('grant-policy', 'field', field)
 const groups = {

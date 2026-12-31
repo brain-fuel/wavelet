@@ -9,7 +9,7 @@ import ResourcePool (
 export
     main
 
-fn main() -> Int
+fn main() -> Int needs { State }
 {
     let active = checkout(openPool(1, 1), 0);
     0

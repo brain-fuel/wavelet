@@ -13,6 +13,11 @@ import ResolveScope (
 )
 import TypeData (
     World,
+    Globals,
+    Names,
+    Args,
+    named,
+    fn_ty,
     NameSet
 )
 import Syntax (
@@ -286,6 +291,20 @@ fn next_file(
     }
 }
 
+// A fresh identity can be copied and compared, but cannot be built
+// from a caller's label. Allocate only when the State effect is allowed.
+// Other targets must explicitly support this primitive before lowering.
+fn identities(base: Interface) -> Interface
+{
+    let world = Interface_world(base);
+    let name = "fresh_resource";
+    let effect = Names_push(Names_empty(), "State");
+    let scheme = fn_ty(Args_empty(), named("ResourceId"), effect, false);
+    let defs = Globals_put(World_globals(world), name, scheme);
+    let js = Links_put(Interface_globals(base), name, "(()=>Symbol())");
+    Interface(with_World_globals(world, defs), js, Interface_literals(base))
+}
+
 fn interfaces(files: Files, primitives: Interface, granted: Interface) ->
     Project
 {
@@ -293,8 +312,8 @@ fn interfaces(files: Files, primitives: Interface, granted: Interface) ->
         Project(Units_empty(), "", ""),
         index(files),
         files,
-        primitives,
-        granted,
+        identities(primitives),
+        identities(granted),
         0
     )
 }

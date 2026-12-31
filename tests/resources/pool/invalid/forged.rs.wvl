@@ -13,7 +13,7 @@ import ResourcePool (
 export
     main
 
-fn main() -> Int
+fn main() -> Int needs { State }
 {
     let owner = checkout(openPool(2, 1), 0);
     Report_held(finish(release(owner, Lease(2, 0, 1))))

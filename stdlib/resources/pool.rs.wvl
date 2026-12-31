@@ -7,15 +7,31 @@ export
     slotOf,
     Report,
     Receiver,
+    OnceReceiver,
     openPool,
+    modelPool,
     checkout,
     release,
     probe,
     shutdown,
     inspect,
+    inspectOnce,
     finish
 
-// An application assigns a distinct identity to each pool incarnation.
+// Live openings have fresh identities even when their labels coincide.
+// Pure replay keys never authorize a live operation.
+enum Scope
+{
+    Replay,
+    Live(token: ResourceId)
+}
+
+struct Key
+{
+    label: Int,
+    scope: Scope
+}
+
 // A positive stamp denotes a live checkout. Negating it retires all aliases.
 type Stamps = Map<Int,
     Int>
@@ -23,7 +39,7 @@ type Lease = fn(Access) -> Proof
 
 struct Proof
 {
-    pool: Int,
+    pool: Key,
     slot: Int,
     generation: Int
 }
@@ -38,7 +54,7 @@ struct Report
 
 struct State
 {
-    id: Int,
+    id: Key,
     capacity: Int,
     stamps: Stamps,
     last: Report
@@ -56,6 +72,22 @@ type Owner = once fn(Access) -> State
 type Token = linear State
 type Receiver = fn(Owner, Report) -> Int
 
+type OnceReceiver = once fn(Owner, Report) -> Int
+
+fn sameScope(a: Scope, b: Scope) -> Bool
+{
+    cases(
+        a,
+        Replay(), cases(b, Replay(), true, Live(_), false),
+        Live(x), cases(b, Replay(), false, Live(y), x == y)
+    )
+}
+
+fn samePool(a: Key, b: Key) -> Bool
+{
+    Key_label(a) == Key_label(b) && sameScope(Key_scope(a), Key_scope(b))
+}
+
 fn unlock(t: Token, key: Access) -> State
 {
     consume(t)
@@ -71,7 +103,7 @@ fn reveal(value: Proof, key: Access) -> Proof
     value
 }
 
-fn issue(id: Int, slot: Int, g: Int) -> Lease
+fn issue(id: Key, slot: Int, g: Int) -> Lease
 {
     reveal(Proof(id, slot, g))
 }
@@ -88,10 +120,30 @@ fn slotOf(t: Lease) -> Int
 
 fn blank() -> Lease
 {
-    issue(0, -1, 0)
+    issue(Key(0, Replay()), -1, 0)
 }
 
-fn openPool(id: Int, capacity: Int) -> Owner
+fn openPool(id: Int, capacity: Int) -> Owner needs { State }
+    requires
+    {
+        capacity >= 0
+    }
+{
+    start(Key(id, Live(fresh_resource())), capacity)
+}
+
+// A model replay treats the same label as the same logical pool.
+// This entry is for reproducible schedules, never for live resources.
+fn modelPool(id: Int, capacity: Int) -> Owner
+    requires
+    {
+        capacity >= 0
+    }
+{
+    start(Key(id, Replay()), capacity)
+}
+
+fn start(id: Key, capacity: Int) -> Owner
     requires
     {
         capacity >= 0
@@ -174,7 +226,7 @@ fn validate(s: State, t: Lease) -> Text
     let i = slotOf(t);
     let n = stamp(s, i);
     let g = generation(t);
-    if State_id(s) != Proof_pool(t(Resume()))
+    if !samePool(State_id(s), Proof_pool(t(Resume())))
     {
         "wrongPool"
     }
@@ -247,8 +299,25 @@ fn inspect(owner: Owner, next: Receiver) -> Int
     next(seal(s), State_last(s))
 }
 
-// Retire the owner and read its final observation. No further operations run.
+// A continuation may itself hold another owner. It must be called once.
+fn inspectOnce(owner: Owner, next: OnceReceiver) -> Int
+{
+    let s = invoke(owner, Resume());
+    next(seal(s), State_last(s))
+}
+
+// Model observations discard a replay. A live owner must be drained.
+fn finalReport(s: State) -> Report
+    requires
+    {
+        Report_held(State_last(s)) == 0
+            || cases(Key_scope(State_id(s)), Replay(), true, Live(_), false)
+    }
+{
+    State_last(s)
+}
+
 fn finish(owner: Owner) -> Report
 {
-    State_last(invoke(owner, Resume()))
+    finalReport(invoke(owner, Resume()))
 }

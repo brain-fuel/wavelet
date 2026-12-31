@@ -1,31 +1,45 @@
 # Bounded slot ownership
 
-Run `tests/resources/pool/check.sh /path/to/wvl` from the checkout. The
-script checks and generates the laws, runs the Wavelet bindings and a
-continuation example, checks five invalid callers and tests that ignoring a
-generation causes a property failure. Each LawSpec plan holds a sequence of
-requests. The adapter replays it from a fresh owner whenever a law observes
-a result. All slot transitions execute the library code.
+Run `bash tests/resources/pool/check.sh /path/to/wvl` with a compiler
+rebuilt from this checkout. The live identity checks postdate beta.11.
 
-[ResourcePool](../../../stdlib/resources/pool.rs.wvl) tracks exclusive rights
-to numbered slots. The application supplies a nonnegative capacity and a
-fresh integer identity per pool incarnation. Never reuse an identity while
-old receipts could be presented. The library does not allocate globally
-unique identities.
+## Opening and using a live pool
 
-The checker requires a single use of each owner. Moving it to another binding
-invalidates the old name. A one-use closure captures the linear state. Its
-argument and the proof inside a lease are private to the module. The
-[example](main.rs.wvl) shows how `inspect` hands the callback its next owner
-and a copyable report. Only a granted checkout issues a new live lease.
+[ResourcePool](../../../stdlib/resources/pool.rs.wvl) tracks numbered slots.
+`openPool(label, capacity)` now requires `needs { State }`. The label can be
+reused. Each opening allocates an independent `ResourceId`. No receipt from
+another pool can return a slot, even when the label, slot number and checkout
+generation all match. The key stays inside the private state and lease.
 
-At runtime the pool checks bounds, occupancy, pool identity and generation.
-Returning a lease invalidates every copy. Reuse increments the generation
-without wrapping. Shutdown prevents new grants immediately and permits live
-leases to drain. A stopped report with zero held slots indicates completion.
-Calling `finish` retires the token and returns the last observation, even
-when slots are occupied. Explicit shutdown and draining are caller duties.
+Each operation consumes the old owner and issues one successor. A one-use
+function holds the state. Its argument and the proof in a lease are private.
+The [example](main.rs.wvl) uses `inspect` to receive a successor and a
+copyable report. Use `inspectOnce` when the continuation already holds a
+linear resource, such as a second pool owner in the
+[incarnation test](incarnation.rs.wvl).
 
-The owner serializes logical operations. It provides neither a scheduler
-nor a lock across threads or processes. Applications remain responsible for
-the underlying resources and should mediate access through `probe`.
+A successful checkout issues a lease. The runtime checks occupancy, pool
+identity, bounds and generation. A returned ticket stays invalid when the
+slot is reused. Generation exhaustion cannot wrap the counter. Shutdown
+prevents new grants and permits outstanding leases to drain. A stopped
+report with zero held slots indicates completion. Finishing a live pool
+with an outstanding checkout fails a runtime precondition.
+
+This model serializes logical operations. It does not schedule tasks, handle
+cancellation or close a physical connection. Callers still need to manage
+the underlying resources and mediate access through `probe`.
+
+## Tests and replay
+
+The [laws](pool.lawspec) describe deterministic plans. Each observation
+replays the plan from the beginning with `modelPool`. Replays of the same
+label intentionally use the same logical identity. Only the model can
+finish a partial schedule for observation. Live and model tickets are
+mutually incompatible. The two modes share the slot transition code.
+
+The regression suite exercises live identities in the structured JavaScript
+runner and runs the compiled web module 512 times. It checks that disabling
+identity comparison or stale-generation detection breaks the relevant
+test. Invalid callers cover duplication, abandonment, forgery, missing
+effects, integer conversion and premature shutdown. The remaining eight
+scalar backends must reject the identity fixture before writing an artifact.

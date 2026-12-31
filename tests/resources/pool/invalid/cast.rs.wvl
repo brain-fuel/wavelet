@@ -1,0 +1,14 @@
+module BadCast
+
+export
+    main
+
+fn forged() -> ResourceId
+{
+    7
+}
+
+fn main() -> Int
+{
+    42
+}

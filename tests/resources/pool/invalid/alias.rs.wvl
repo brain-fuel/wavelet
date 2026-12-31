@@ -11,7 +11,7 @@ import ResourcePool (
 export
     main
 
-fn main() -> Int
+fn main() -> Int needs { State }
 {
     let owner = openPool(1, 1);
     let other = owner;

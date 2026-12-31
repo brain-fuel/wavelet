@@ -165,6 +165,7 @@ fn unary(n: Node, a: Value) -> Value
 fn comparable(t: Text) -> Bool
 {
     t == "Int" || t == "Bool" || t == "UInt" || t == "Text" || t == "Char"
+        || t == "ResourceId"
 }
 
 fn binary(n: Node, a: Value, b: Value) -> Value

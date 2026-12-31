@@ -48,6 +48,7 @@ compiler	node-module	fs
 compiler	node-module	http
 compiler	node-module	os
 compiler	node-module	path
+core	State	fresh_resource	() -> ResourceId	Symbol()
 foreign	ambient	clr:
 foreign	ambient	exec:
 foreign	ambient	jvm:

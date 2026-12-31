@@ -5,7 +5,7 @@ import ResourcePool (
     Lease,
     generation,
     Report,
-    openPool,
+    modelPool,
     checkout,
     release,
     probe,
@@ -38,7 +38,7 @@ struct Data_Result
     ticket: Data_Receipt
 }
 
-// A plan is replayable. Every execution creates one fresh linear owner.
+// A plan is replayable. Replays share a logical key and get fresh owners.
 enum Action
 {
     Take(slot: Int),
@@ -117,7 +117,7 @@ fn replay(owner: Owner, steps: Script, i: Int) -> Report
 fn bind_runPlan(p: Data_Plan) -> Data_Result
 {
     let r = replay(
-        openPool(Data_Plan_id(p), Data_Plan_capacity(p)),
+        modelPool(Data_Plan_id(p), Data_Plan_capacity(p)),
         Data_Plan_steps(p),
         0
     );

@@ -33,7 +33,7 @@ fn observe(p: Owner, report: Report) -> Int
     }
 }
 
-fn main() -> Int
+fn main() -> Int needs { State }
 {
     let zero = finish(checkout(openPool(1, 0), 0));
     if Report_status(zero) == "invalid"

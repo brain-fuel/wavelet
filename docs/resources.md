@@ -6,6 +6,8 @@ fields, 44 browser registrations, 239 standard-library foreign signatures,
 four bridge prefixes and selected host imports. Each row gives the surface,
 classification and name, followed by the signature and implementation reference
 where available. Grant rows are additions to the plain environment.
+The compiler also adds a State primitive for resource identity outside
+the seed schema.
 
 Run from the repository with Node and the matching packaged compiler.
 
@@ -96,8 +98,23 @@ the lifetime effects of arbitrary callees or indirect calls. The compiler
 can conservatively reject an overlap based on possible sources. Runtime
 checks still enforce revocation and stream liveness. Separate policy names
 are separate authorities, even if the policy maps them to the same file.
-Resource identity here does not provide a filesystem lock, a fresh pool
-incarnation, or a proof that every caller cleans up on every exit.
+A named grant alone does not provide a filesystem lock or guarantee
+cleanup on every exit.
+
+## Fresh identities
+
+`fresh_resource() -> ResourceId` requires `needs { State }` and creates
+an opaque identity. Copying it or passing it to a function preserves
+equality. Two separate allocations compare unequal. A number cannot stand
+in for an identity. This primitive allocates an identifier only. Access to
+a resource requires its owner or grant.
+
+The structured JavaScript and web compilers use a fresh JavaScript Symbol
+per allocation. This identity is local to the running program. It is
+unsuitable as a persistent identifier or a credential for another process.
+The other eight targets reject the identity fixture. The
+[pool tests](../tests/resources/pool/README.md) cover this restriction and
+distinguish live instances from deterministic LawSpec replays.
 
 Run `bash tests/resources/identity/check.sh /path/to/wvl`. The
 [fixtures](../tests/resources/identity/) check literal and computed names,
@@ -131,9 +148,9 @@ the other eight targets provide JS named grants, stdin or wall time.
 
 ## Remaining contention
 
-The checkout's `ResourcePool` work adds logical ownership, slot generations,
-checkout, release and shutdown beyond the beta.9 baseline. Applications must
-supply distinct pool identities and associate slots with actual resources.
+Each live `ResourcePool` now allocates a distinct identity. Callers can
+reuse a numeric label. They still need to associate slots with actual
+resources and return them before finishing the pool.
 A lease alone cannot close a socket, interrupt a blocking SQL query or
 synchronize another process. Physical connection and worker pools still need
 capacity enforcement, cancellation, fair queuing, backpressure, draining

@@ -62,11 +62,20 @@ struct Profile
 
 type Trees = Vec<Children>
 
+// Extend both seed and browser environments without relying on a new
+// bootstrap image. The typed implementation is in Interfaces.
+fn identities(table: Table) -> Table
+{
+    let kind = Site("@core", "type", "ResourceId", 0, 0);
+    let value = Site("@core", "primitive", "fresh_resource", 0, 0);
+    Table_put(Table_put(table, "t:ResourceId", kind), "v:fresh_resource", value)
+}
+
 // A flat program already carries parsed nodes from the six syntax views.
 // Resolve the shared namespace once, with the regular unprivileged profile.
 fn flatGraph(path: Text, nodes: Children, plain: Table) -> Graph
 {
-    let src = Source(path, "", nodes, plain);
+    let src = Source(path, "", nodes, identities(plain));
     let files = Files_push(Files_empty(), src);
     let resolution = resolve(files, src, utf8(""));
     let fault = Resolution_issue(resolution);
@@ -94,7 +103,12 @@ fn graph(inputs: Inputs, plain: Table, grants: Table) -> Graph
 fn graphWith(inputs: Inputs, plain: Table, grants: Table, trees: Trees) -> Graph
 {
     let initial = Graph(Files_empty(), false, "");
-    let parsed = sources(inputs, Profile(plain, grants, trees), initial, 0);
+    let parsed = sources(
+        inputs,
+        Profile(identities(plain), identities(grants), trees),
+        initial,
+        0
+    );
     if Graph_error(parsed) != ""
     {
         parsed
