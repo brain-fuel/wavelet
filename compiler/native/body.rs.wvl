@@ -106,34 +106,41 @@ fn call_function(out: Image, frame: Frame, args: Regs, key: Text) -> Image needs
 {
     let function = linked(Frame_procedure(frame), key);
     let evaluated = evaluate_args(out, frame, args, 0);
-    if function == ""
+    if function == "" && key == "fresh_resource"
     {
-        if key == "char_code"
-        {
-            evaluated
-        }
-        else
-        {
-            runtime(
-                evaluated,
-                if key == "char_of"
-                {
-                    "wvl_char"
-                }
-                else
-                {
-                    "wvl_put_int"
-                },
-                1
-            )
-        }
+        runtime(evaluated, "wvl_fresh_resource", 0)
     }
     else
     {
-        target(
-            reload(evaluated, Frame_base(frame), args, 0),
-            label(FlagsByName_get(Frame_functions(frame), function))
-        )
+        if function == ""
+        {
+            if key == "char_code"
+            {
+                evaluated
+            }
+            else
+            {
+                runtime(
+                    evaluated,
+                    if key == "char_of"
+                    {
+                        "wvl_char"
+                    }
+                    else
+                    {
+                        "wvl_put_int"
+                    },
+                    1
+                )
+            }
+        }
+        else
+        {
+            target(
+                reload(evaluated, Frame_base(frame), args, 0),
+                label(FlagsByName_get(Frame_functions(frame), function))
+            )
+        }
     }
 }
 

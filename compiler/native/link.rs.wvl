@@ -15,7 +15,8 @@ import IRData (
     Regs
 )
 import WasmProfile (
-    Procedures
+    Procedures,
+    has_identities
 )
 import BuildFiles (
     cat,
@@ -144,7 +145,28 @@ fn assembly(a: Artifact, arm: Bool, pos: Int, f: Int, r: Int, out: Text) -> Text
     }
 }
 
-fn runtime() -> Text
+// One private counter per executable. A failed exchange refreshes prior,
+// so even the last available id can be handed out only once. Check for
+// exhaustion before computing the successor, never after incrementing.
+fn identities(enabled: Bool) -> Text
+{
+    let head = "#include <stdatomic.h>\nI wvl_fresh_resource(void){\n";
+    let counter = "  static _Atomic I last=0;\n  I prior=atomic_load(&last);\n";
+    let limit = "  for(;;){\n    if(prior==INT64_MAX)wvl_fail(5);\n";
+    let take =
+        "    if(atomic_compare_exchange_weak(&last,&prior,prior+1))return\
+| prior+1;\n  }\n}\n";
+    if enabled
+    {
+        cat(head, join(counter, limit, take))
+    }
+    else
+    {
+        ""
+    }
+}
+
+fn runtime(enabled: Bool) -> Text
 {
     let head =
         "#include <stdio.h>\n#include <stdlib.h>\n#include <stdint.h>\n#include\
@@ -164,7 +186,11 @@ fn runtime() -> Text
     join(
         head,
         join(fault, output, scalar),
-        cat(math, "int main(void){return (int)wvl_entry();}\n")
+        join(
+            math,
+            identities(enabled),
+            "int main(void){return (int)wvl_entry();}\n"
+        )
     )
 }
 
@@ -187,5 +213,10 @@ fn link(fs: Procedures, arm: Bool, entry: Text) -> NativeImage needs { State }
     {
         ""
     };
-    NativeImage(Artifact_data(a), code, runtime(), Artifact_error(a))
+    NativeImage(
+        Artifact_data(a),
+        code,
+        runtime(has_identities(fs, 0)),
+        Artifact_error(a)
+    )
 }

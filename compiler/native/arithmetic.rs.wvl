@@ -88,10 +88,17 @@ fn remainder(out: Image) -> Image needs { State }
     runtime(fixed, "wvl_rem", 2)
 }
 
+// The target profile admits only equality and inequality for ResourceId.
+// All scalar inequalities use the same not-equal condition below.
+fn equality(k: Text) -> Bool
+{
+    k == "==" || k == "==Int" || k == "==Bool" || k == "==Unit" || k == "==Char"
+        || k == "==ResourceId"
+}
+
 fn arm_condition(k: Text) -> Int
 {
-    if k == "==" || k == "==Int" || k == "==Bool" || k == "==Unit"
-        || k == "==Char"
+    if equality(k)
     {
         2594117600
     }
@@ -131,8 +138,7 @@ fn arm_condition(k: Text) -> Int
 
 fn x86_condition(k: Text) -> Int
 {
-    if k == "==" || k == "==Int" || k == "==Bool" || k == "==Unit"
-        || k == "==Char"
+    if equality(k)
     {
         148
     }
