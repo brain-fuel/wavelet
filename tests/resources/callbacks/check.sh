@@ -25,7 +25,8 @@ import Actions (
     examine, sendName, cancel, chain, partial, mapped, tagged,
     peek, revoke, revokeNamed, factory, longer,
     makeCancel, makePrivate, makeClose, makeRevoke, makeRead, makeOpen, measureBy,
-    makeChoice, wrapped, primitiveClose, primitiveBan
+    makeChoice, wrapped, primitiveClose, primitiveBan,
+    pairFrom, swapFrom, fixedPair, multiOpen, multiClose, multiBan
 )
 export main
 ${5:-}
@@ -165,6 +166,28 @@ probe factory-distinct 1 \
 # Mutable captures remain forbidden. Unknown closures are conservative.
 probe partial-mutable 'escaping borrow or mutable capture' 'bind(closeLast,a)' "$b"
 probe partial-unknown "$stale" 'dispatch(bind(partial,1+2),a)' "$b"
+# Multiple captured slots remain distinct after reordering, partial
+# application and aliases. A factory call alone has no stream effect.
+probe multi-delay 2 'swapFrom("spare","two")' "$c"
+probe multi-name "$stale" 'dispatch(pairFrom("two","spare",12),a)' "$c"
+probe multi-independent 1 'dispatch(pairFrom("two","spare",12),a)' "$a"
+probe multi-alias "$stale" 'swapFrom("spare","two"); let x=invoke(done,a)' "$c"
+probe multi-other 1 'dispatch(swapFrom("spare","two"),a)' "$a"
+probe multi-precondition 'reacquisition of revoked grant' \
+    'cancel("spare"); let x=dispatch(swapFrom("spare","two"),a)' "$c"
+probe multi-fixed "$stale" 'dispatch(fixedPair(),a)' "$c"
+probe multi-fixed-other 1 'dispatch(fixedPair(),a)' "$a"
+probe multi-constant "$stale" 'dispatch(swapFrom("spare",text_concat("t","wo")),a)' "$c"
+probe multi-open 2 'invoke(multiOpen("two"),1)' 'byte_len(read_all_bytes(done))'
+probe multi-open-expired "$stale" \
+    'invoke(multiOpen("two"),1); let x=revoke_reader(c)' 'byte_len(read_all_bytes(done))'
+probe multi-close "$stale" 'dispatch(multiClose("two"),a)' "$a"
+probe multi-sibling 1 'dispatch(multiClose("two"),a)' "$b"
+probe multi-both-left "$stale" 'dispatch(multiBan("two","spare"),a)' "$c"
+probe multi-both-right "$stale" 'dispatch(multiBan("spare","two"),a)' "$c"
+probe multi-both-other 1 'dispatch(multiBan("spare","two"),a)' "$b"
+probe multi-unknown "$stale" 'dispatch(pairFrom("two","spare",1+2),a)' "$b"
+
 # Equality follows decoded scalar values. Concatenate individual values,
 # never the raw spellings of adjacent escape sequences.
 probe concat-revoke "$stale" 'cancel(text_concat("o","ne"))' "$b"

@@ -874,9 +874,9 @@ fn exportOrigin(keys: Names, i: Int, out: NameSet, k: Text) -> NameSet
 
 // A factory can hand back a private operation which is not in the
 // caller's globals. Carry its resolved module key, never a local name.
-// &Unit.operation, &Unit.operation?i and &Unit.operation=literal denote
-// no capture, one scalar formal or one constant. Everything following
-// '=' belongs to the literal. An opaque return is explicitly marked &!.
+// Append ordered captures to &Unit.operation. A formal is ?index:
+// and a literal is =length:value, so arbitrary literal characters stay
+// within their own field. An opaque return is explicitly marked &!.
 fn closureGrant(t: Ty) -> Bool
 {
     let effects = Ty_needs(t);
@@ -907,16 +907,9 @@ fn closureKey(c: Context, ref: GrantTarget) -> Text
     let globals = World_globals(Context_world(c));
     if starts(k, "&")
     {
-        // A forwarding wrapper rebinds the same captured scalar relative
-        // to its own formals. The bare marker awaits a later survey.
-        if Captures_len(values) == 1
-        {
-            closureValue(c, k, Captures_get(values, 0))
-        }
-        else
-        {
-            k
-        }
+        // Each wrapper rebinds the captured prefix to its own formals.
+        // The bare marker awaits a later survey.
+        closureValues(c, k, values, 0)
     }
     else
     {
@@ -951,21 +944,39 @@ fn closureBuiltin(k: Text) -> Text
 
 fn closurePrefix(c: Context, key: Text, values: Captures, args: Args) -> Text
 {
-    if Captures_len(values) == 0
+    if scalarPrefix(args, 0, Captures_len(values))
+    {
+        closureValues(c, key, values, 0)
+    }
+    else
+    {
+        "&!"
+    }
+}
+
+fn scalarPrefix(args: Args, i: Int, count: Int) -> Bool
+{
+    i == count
+        || (
+        i < Args_len(args) && scalarCapture(Ty_name(Args_get(args, i)))
+            && scalarPrefix(args, i + 1, count)
+    )
+}
+
+fn closureValues(c: Context, key: Text, values: Captures, i: Int) -> Text
+{
+    if i == Captures_len(values) || key == "&!"
     {
         key
     }
     else
     {
-        if Captures_len(values) == 1 && Args_len(args) > 0
-            && scalarCapture(Ty_name(Args_get(args, 0)))
-        {
-            closureValue(c, key, Captures_get(values, 0))
-        }
-        else
-        {
-            "&!"
-        }
+        closureValues(
+            c,
+            closureValue(c, key, Captures_get(values, i)),
+            values,
+            i + 1
+        )
     }
 }
 
@@ -980,8 +991,8 @@ fn closureValue(c: Context, key: Text, value: BoundValue) -> Text
     let names = Context_literalNames(c);
     if BoundValue_tag(value) == "literal" || NamesByOp_has(names, k)
     {
-        text_concat(
-            text_concat(key, "="),
+        closureLiteral(
+            key,
             if BoundValue_tag(value) == "literal"
             {
                 k
@@ -1001,6 +1012,12 @@ fn closureValue(c: Context, key: Text, value: BoundValue) -> Text
     }
 }
 
+fn closureLiteral(key: Text, value: Text) -> Text
+{
+    let size = text_concat("=", digits(text_len(value)));
+    text_concat(key, text_concat(size, text_concat(":", value)))
+}
+
 fn closurePosition(key: Text, pos: Text) -> Text
 {
     if pos == ""
@@ -1009,7 +1026,7 @@ fn closurePosition(key: Text, pos: Text) -> Text
     }
     else
     {
-        text_concat(key, pos)
+        text_concat(key, text_concat(pos, ":"))
     }
 }
 
@@ -1090,49 +1107,127 @@ fn decodeClosure(c: Context, n: Node, s: Text, i: Int) -> GrantTarget
     }
     else
     {
-        if char_code(text_at(s, i)) == 61
+        if char_code(text_at(s, i)) == 61 || char_code(text_at(s, i)) == 63
         {
-            closedOver(
-                text_slice(s, 0, i),
-                BoundValue("literal", text_slice(s, i + 1, text_len(s)))
+            decodeValues(c, n, s, i, target(text_slice(s, 0, i)))
+        }
+        else
+        {
+            decodeClosure(c, n, s, i + 1)
+        }
+    }
+}
+
+fn decodeValues(c: Context, n: Node, s: Text, i: Int, ref: GrantTarget) ->
+    GrantTarget
+{
+    if i == text_len(s)
+    {
+        ref
+    }
+    else
+    {
+        if char_code(text_at(s, i)) == 61 || char_code(text_at(s, i)) == 63
+        {
+            decodeField(c, n, s, i + 1, ref, char_code(text_at(s, i)) == 61, 0)
+        }
+        else
+        {
+            target("")
+        }
+    }
+}
+
+fn decodeField(
+    c: Context,
+    n: Node,
+    s: Text,
+    i: Int,
+    ref: GrantTarget,
+    literal: Bool,
+    value: Int
+) -> GrantTarget
+{
+    if i >= text_len(s)
+    {
+        target("")
+    }
+    else
+    {
+        if char_code(text_at(s, i)) == 58
+        {
+            decodeValue(c, n, s, i + 1, ref, literal, value)
+        }
+        else
+        {
+            decodeField(
+                c,
+                n,
+                s,
+                i + 1,
+                ref,
+                literal,
+                value * 10 + (char_code(text_at(s, i)) - 48)
+            )
+        }
+    }
+}
+
+fn decodeValue(
+    c: Context,
+    n: Node,
+    s: Text,
+    i: Int,
+    ref: GrantTarget,
+    literal: Bool,
+    value: Int
+) -> GrantTarget
+{
+    if literal
+    {
+        if value >= 0 && value <= text_len(s) - i
+        {
+            decodeValues(
+                c,
+                n,
+                s,
+                i + value,
+                closedOver(
+                    ref,
+                    BoundValue("literal", text_slice(s, i, i + value))
+                )
             )
         }
         else
         {
-            if char_code(text_at(s, i)) == 63
-            {
-                closureArgument(
-                    c,
-                    n,
-                    text_slice(s, 0, i),
-                    Slots_get(callbackSlots(s, i + 1, 0, Slots_empty()), 0)
-                )
-            }
-            else
-            {
-                decodeClosure(c, n, s, i + 1)
-            }
+            target("")
+        }
+    }
+    else
+    {
+        if value >= 0 && value < Children_len(Node_children(n))
+        {
+            decodeArgument(c, n, s, i, ref, captureValue(c, operand(n, value)))
+        }
+        else
+        {
+            target("")
         }
     }
 }
 
-fn closureArgument(c: Context, n: Node, key: Text, index: Int) -> GrantTarget
-{
-    if index < Children_len(Node_children(n))
-    {
-        scalarArgument(key, captureValue(c, operand(n, index)))
-    }
-    else
-    {
-        target("")
-    }
-}
-
-fn scalarArgument(key: Text, arg: BoundValue) -> GrantTarget
+fn decodeArgument(
+    c: Context,
+    n: Node,
+    s: Text,
+    i: Int,
+    ref: GrantTarget,
+    arg: BoundValue
+) -> GrantTarget
 {
     if BoundValue_tag(arg) == "literal" || BoundValue_tag(arg) == "var"
     {
-        closedOver(key, arg)
+        decodeValues(c, n, s, i, closedOver(ref, arg))
     }
     else
     {
@@ -1140,23 +1235,35 @@ fn scalarArgument(key: Text, arg: BoundValue) -> GrantTarget
     }
 }
 
-fn closedOver(key: Text, v: BoundValue) -> GrantTarget
+fn closedOver(ref: GrantTarget, v: BoundValue) -> GrantTarget
 {
-    GrantTarget(key, Captures_push(Captures_empty(), v))
+    GrantTarget(GrantTarget_key(ref), Captures_push(GrantTarget_bound(ref), v))
 }
 
-// Restore the hidden scalar slot so callback and grant positions in
-// the original declaration still index the matching checked operands.
-// The hidden slot cannot carry ownership or be invoked as a callback.
+// Restore all hidden scalar slots so callback and grant positions still
+// index the checked operands in their original declaration order.
 fn closureArgs(ref: GrantTarget, args: Args) -> Args
 {
-    if Captures_len(GrantTarget_bound(ref)) == 0
+    let count = Captures_len(GrantTarget_bound(ref));
+    if count == 0
     {
         args
     }
     else
     {
-        appendArgs(Args_push(Args_empty(), named("@scalar")), args, 0)
+        appendArgs(hiddenSlots(Args_empty(), count), args, 0)
+    }
+}
+
+fn hiddenSlots(out: Args, count: Int) -> Args
+{
+    if count == 0
+    {
+        out
+    }
+    else
+    {
+        hiddenSlots(Args_push(out, named("@scalar")), count - 1)
     }
 }
 
@@ -1795,15 +1902,7 @@ fn bindValue(c: Context, n: Node, ref: GrantTarget, i: Int, item: Node) ->
     let tag = BoundValue_tag(value);
     if tag == "var" || tag == "literal"
     {
-        bindValues(
-            c,
-            n,
-            GrantTarget(
-                GrantTarget_key(ref),
-                Captures_push(GrantTarget_bound(ref), value)
-            ),
-            i + 1
-        )
+        bindValues(c, n, closedOver(ref, value), i + 1)
     }
     else
     {
@@ -1866,10 +1965,18 @@ fn namesNeeded(c: Context) -> Bool
 
 fn literalBinding(c: Context, item: Node, source: Node) -> Context
 {
-    let name = constantText(c, source);
+    let name = if Node_tag(source) == "literal"
+        && !starts(Node_value(source), char_text(char_of(34)))
+    {
+        Node_value(source)
+    }
+    else
+    {
+        constantText(c, source)
+    };
     if name == ""
     {
-        c
+        scalarAlias(c, Node_value(item), source)
     }
     else
     {
@@ -1877,6 +1984,23 @@ fn literalBinding(c: Context, item: Node, source: Node) -> Context
             c,
             NamesByOp_put(Context_literalNames(c), Node_value(item), name)
         )
+    }
+}
+
+// An immutable scalar alias of a formal carries the same parameter
+// position. Never forward an unresolved local name to its callers.
+fn scalarAlias(c: Context, name: Text, source: Node) -> Context
+{
+    let k = Node_value(source);
+    let known = Context_authorities(c);
+    if Node_tag(source) == "var" && Globals_has(Context_locals(c), k)
+        && Layouts_has(known, k)
+    {
+        remember(c, name, Layouts_get(known, k))
+    }
+    else
+    {
+        c
     }
 }
 
@@ -1895,7 +2019,7 @@ fn functionBinding(c: Context, item: Node, t: Ty) -> Context
     }
     else
     {
-        if !bad(c) && Ty_name(t) == "Text" && namesNeeded(c)
+        if !bad(c) && scalarCapture(Ty_name(t)) && namesNeeded(c)
         {
             literalBinding(c, item, operand(item, 0))
         }

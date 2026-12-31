@@ -33,6 +33,12 @@ export
     wrapped,
     primitiveClose,
     primitiveBan,
+    pairFrom,
+    swapFrom,
+    fixedPair,
+    multiOpen,
+    multiClose,
+    multiBan,
     tagged
 
 type OpenNamed = fn(Int) -> Reader needs Streams
@@ -243,4 +249,68 @@ fn primitiveClose() -> Action
 fn primitiveBan() -> Action
 {
     revoke_reader
+}
+
+// Store both a required name and a separately revoked one. The target
+// remains private. Wrappers can reorder and alias their own parameters.
+fn usePair(required: Text, n: Int, revokeKey: Text, flag: Bool, r: Reader) ->
+    Unit needs { Streams }
+{
+    let x = close_reader(reader(required));
+    cancel(revokeKey)
+}
+
+fn pairFrom(victim: Text, needed: Text, count: Int) -> Action
+{
+    let name = victim;
+    let n = count;
+    let first = usePair(needed, n);
+    let next = bind(first, name);
+    bind(next, true)
+}
+
+fn swapFrom(needed: Text, victim: Text) -> Action
+{
+    let alias = victim;
+    pairFrom(alias, needed, 37)
+}
+
+fn fixedPair() -> Action
+{
+    let n = 23;
+    let flag = true;
+    let name = text_concat("t", "wo");
+    usePair("spare", n, name, flag)
+}
+
+fn takeAt(n: Int, name: Text, ignored: Text, index: Int) -> Reader needs {
+    Streams }
+{
+    reader(name)
+}
+
+fn multiOpen(key: Text) -> OpenNamed
+{
+    takeAt(9, key, "?0:=suffix")
+}
+
+fn closeWith(a: Text, b: Bool, r: Reader) -> Unit needs { Streams }
+{
+    close_reader(r)
+}
+
+fn multiClose(key: Text) -> Action
+{
+    closeWith(key, false)
+}
+
+fn releaseBoth(a: Text, b: Text, r: Reader) -> Unit needs { Streams }
+{
+    let x = cancel(a);
+    cancel(b)
+}
+
+fn multiBan(left: Text, right: Text) -> Action
+{
+    releaseBoth(right, left)
 }
