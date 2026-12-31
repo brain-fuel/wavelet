@@ -13,7 +13,7 @@ import WasmProfile (
     Procedure,
     Procedures,
     targets,
-    inspect
+    inspectBinary
 )
 import NativeCode (
     Image,
@@ -212,7 +212,7 @@ fn compile_native(fs: Procedures, arm: Bool, entry: Text) -> Artifact needs {
     State }
 {
     let table = targets(fs, -3, 0, FlagsByName_empty());
-    let error = inspect(fs, table, 0);
+    let error = inspectBinary(fs, table);
     if error != ""
     {
         reject(error)

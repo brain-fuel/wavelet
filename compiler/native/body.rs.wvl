@@ -4,6 +4,9 @@ import TypeData (
     FlagsByName,
     Names
 )
+import InterfaceLiterals (
+    scalarCodes
+)
 import IRData (
     Block,
     Ops,
@@ -105,7 +108,25 @@ fn call_function(out: Image, frame: Frame, args: Regs, key: Text) -> Image needs
     let evaluated = evaluate_args(out, frame, args, 0);
     if function == ""
     {
-        runtime(evaluated, "wvl_put_int", 1)
+        if key == "char_code"
+        {
+            evaluated
+        }
+        else
+        {
+            runtime(
+                evaluated,
+                if key == "char_of"
+                {
+                    "wvl_char"
+                }
+                else
+                {
+                    "wvl_put_int"
+                },
+                1
+            )
+        }
     }
     else
     {
@@ -167,9 +188,21 @@ fn expression(out: Image, frame: Frame, op: Op) -> Image needs { State }
     }
     else
     {
-        if k == "const.Int"
+        if k == "const.Int" || k == "const.Char"
         {
-            immediate(out, parse_integer(value))
+            immediate(
+                out,
+                parse_integer(
+                    if k == "const.Char"
+                    {
+                        scalarCodes(value)
+                    }
+                    else
+                    {
+                        value
+                    }
+                )
+            )
         }
         else
         {

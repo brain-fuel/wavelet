@@ -91,6 +91,7 @@ fn remainder(out: Image) -> Image needs { State }
 fn arm_condition(k: Text) -> Int
 {
     if k == "==" || k == "==Int" || k == "==Bool" || k == "==Unit"
+        || k == "==Char"
     {
         2594117600
     }
@@ -131,6 +132,7 @@ fn arm_condition(k: Text) -> Int
 fn x86_condition(k: Text) -> Int
 {
     if k == "==" || k == "==Int" || k == "==Bool" || k == "==Unit"
+        || k == "==Char"
     {
         148
     }

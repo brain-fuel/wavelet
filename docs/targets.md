@@ -33,9 +33,9 @@ See [distribution and release checks](distribution.md) for platform commands, ru
 
 ## Supported programs
 
-All nine targets support signed 64-bit Int, Bool, Unit, checked arithmetic, bindings, direct calls, recursion, short-circuiting, conditionals, contracts and integer Console output. Supply a public entry with no arguments or a flat main. Use explicit files to constrain sibling discovery. Every selected function must fit the target profile. The native emitter allows six parameters and 510 total frame slots per function. Stack limits vary by runtime.
+All nine targets support signed 64-bit Int, Bool, Unit, Unicode Char values, checked arithmetic, bindings, direct calls, recursion, short-circuiting, conditionals, contracts and integer Console output. Supply a public entry with no arguments or a flat main. Use explicit files to constrain sibling discovery. Every selected function must fit the target profile. The native emitter allows six parameters and 510 total frame slots per function. Stack limits vary by runtime.
 
-The current source extends the beta.7 profile. **JS, TS, Go, BEAM, JVM and CLR** support Text and Char literals, value equality, function parameters, results and the following operations.
+The current source extends the beta.7 profile. **Every target** supports Char literals, scalar equality, function parameters, internal return values, `char_code` and checked `char_of`. **JS, TS, Go, BEAM, JVM and CLR** additionally support Text, the text operations below and printing Char as an entry result.
 
 | Operation | Semantics |
 | --- | --- |
@@ -56,7 +56,7 @@ wvl run --target beam --entry Runes.greet tests/targets/text/runes.rs.wvl
 
 These print 42, 🐢 and Ωé🐢 respectively. The original beta.7 binary rejects some of these examples. Rebuild from matching source before testing these extensions.
 
-Wasm and native targets reject Text and Char during compilation. Collections and much of the standard library still rely on the broader JS backend. The tests below establish the listed subset, with rich LawSpec projects and compiler self-hosting on other targets still open.
+Wasm and native targets reject Text and direct Char entry results before writing output. Return `char_code(value)` as Int for these targets. The [scalar example](../tests/targets/char/points.rs.wvl) handles an astral character and both sides of the surrogate interval. Collections and much of the standard library still rely on the broader JS backend. The tests below establish the listed subset, with rich LawSpec projects and compiler self-hosting on other targets still open.
 
 ## Checking the compiler
 
@@ -80,10 +80,12 @@ export WVL_AMD64_IMAGE=localhost/lawspec-native-toolchain:ghc-9.14.1-amd64
 "$out/wvl" targets check
 bash tests/targets/adversarial.sh "$out/wvl"
 bash tests/targets/artifacts.sh "$out/wvl"
+bash tests/targets/characters.sh "$out/wvl"
 ```
 
 - `targets check` starts fresh compiler processes, disables the reference compiler, checks module and flat execution and runs a portable LawSpec campaign with seed 42 and 100 trials. Go adds two library checks.
 - [Adversarial checks](../tests/targets/adversarial.sh) compare exact output, including six-argument evaluation order, signed division and remainder, the minimum Int, lazy branches, Bool and Unit. They require recognizable runtime failures for overflow, remainder by zero and a false postcondition. Hosted checks add Unicode output, escaped NUL, scalar boundaries and invalid indices. Unsupported profiles must reject text before creating output.
+- [Binary Char checks](../tests/targets/characters.sh) cover literal decoding, Char calls, equality, the full scalar range, invalid conversions and rejection of direct Char entry output. With no target arguments this script tests Wasm and the two native platforms.
 - [Artifact checks](../tests/targets/artifacts.sh) invoke `build`, verify refusal to overwrite, compile and run saved programs outside Wavelet, then compare output byte for byte.
 
 The earlier beta.3 frame migration and historical checks remain available in `git show 90e020f:docs/targets.md`.

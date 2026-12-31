@@ -155,12 +155,15 @@ fn runtime() -> Text
     let output =
         "I wvl_put_int(I n){printf(\"%\" PRId64 \"\\n\",n);return 0;}\nI\
 | wvl_put_bool(I n){puts(n?\"true\":\"false\");return 0;}\n";
+    let scalar =
+        "I wvl_char(I n){if(n<0||n>1114111||(n>=55296&&n<=57343))wvl_fail(4);re\
+|turn n;}\n";
     let math =
         "I wvl_div(I a,I b){if(!b||(a==INT64_MIN&&b==-1))wvl_fail(3);return\
 | a/b;}\nI wvl_rem(I a,I b){if(!b)wvl_fail(3);return b==-1?0:a%b;}\n";
     join(
         head,
-        cat(fault, output),
+        join(fault, output, scalar),
         cat(math, "int main(void){return (int)wvl_entry();}\n")
     )
 }

@@ -1,0 +1,59 @@
+module Points
+
+export
+    main,
+    code,
+    glyph,
+    negative,
+    high,
+    surrogate,
+    huge
+
+fn glyph() -> Char
+{
+    '🐢'
+}
+
+fn code(c: Char) -> Int
+{
+    char_code(c)
+}
+
+fn same(c: Char) -> Bool
+{
+    char_of(code(c)) == c
+}
+
+fn negative() -> Int
+{
+    char_code(char_of(-1))
+}
+
+fn high() -> Int
+{
+    char_code(char_of(1114112))
+}
+
+fn surrogate() -> Int
+{
+    char_code(char_of(57343))
+}
+
+fn huge() -> Int
+{
+    char_code(char_of(4294967393))
+}
+
+fn main() -> Int
+{
+    if glyph() == '\U0001f422' && glyph() != 'λ' && code(glyph()) == 128034
+        && same('\0') && same('Ω') && same(char_of(55295))
+        && same(char_of(57344)) && same(char_of(1114111))
+    {
+        42
+    }
+    else
+    {
+        high()
+    }
+}

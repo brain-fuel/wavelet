@@ -1,5 +1,8 @@
 module WasmBody
 
+import InterfaceLiterals (
+    scalarCodes
+)
 import IRData (
     Block,
     Ops,
@@ -59,12 +62,47 @@ fn number(value: Text) -> Int
     }
 }
 
+// Unsigned comparisons reject negative i64 inputs and the entire surrogate
+// interval. Validate both foreign arguments and explicit conversions.
+fn validScalar(out: Buffer, i: Int) -> Buffer needs { State }
+{
+    let upper = trap_if(put(constant(load(out, i), 1114111), 86));
+    let distance = put(constant(load(upper, i), 55296), 125);
+    trap_if(put(constant(distance, 2048), 84))
+}
+
+fn convert(out: Buffer, p: Procedure) -> Buffer needs { State }
+{
+    let block = Procedure_block(p);
+    let slot = Names_len(Block_params(block)) + Roots_len(Block_roots(block));
+    load(validScalar(store_local(out, slot), slot), slot)
+}
+
+fn builtin(out: Buffer, p: Procedure, key: Text) -> Buffer needs { State }
+{
+    if key == "char_code"
+    {
+        out
+    }
+    else
+    {
+        if key == "char_of"
+        {
+            convert(out, p)
+        }
+        else
+        {
+            constant(call_index(out, 0), 0)
+        }
+    }
+}
+
 fn runtime_call(out: Buffer, frame: Frame, key: Text) -> Buffer needs { State }
 {
     let label = linked(Frame_procedure(frame), key);
     if label == ""
     {
-        constant(call_index(out, 0), 0)
+        builtin(out, Frame_procedure(frame), key)
     }
     else
     {
@@ -96,9 +134,21 @@ fn apply_op(out: Buffer, frame: Frame, op: Op) -> Buffer needs { State }
     }
     else
     {
-        if k == "const.Int"
+        if k == "const.Int" || k == "const.Char"
         {
-            constant(out, number(value))
+            constant(
+                out,
+                number(
+                    if k == "const.Char"
+                    {
+                        scalarCodes(value)
+                    }
+                    else
+                    {
+                        value
+                    }
+                )
+            )
         }
         else
         {
@@ -294,7 +344,14 @@ fn guard(out: Buffer, ty: Text, i: Int) -> Buffer needs { State }
     }
     else
     {
-        trap_if(put(constant(load(out, i), limit), 86))
+        if ty == "Char"
+        {
+            validScalar(out, i)
+        }
+        else
+        {
+            trap_if(put(constant(load(out, i), limit), 86))
+        }
     }
 }
 
@@ -351,7 +408,7 @@ fn body(out: Buffer, p: Procedure, table: FlagsByName, base: Int) -> Buffer
     let seq = Block_roots(block);
     let keys = Block_params(block);
     let frame = Frame(p, table, base, variables(keys, 0, FlagsByName_empty()));
-    let locals = put(uint(put(buffer_new(), 1), Roots_len(seq)), 126);
+    let locals = put(uint(put(buffer_new(), 1), Roots_len(seq) + 1), 126);
     let start = guards(locals, Procedure_signature(p), 0);
     sized(out, buffer_freeze(roots(start, frame, seq, 0, Names_len(keys))))
 }

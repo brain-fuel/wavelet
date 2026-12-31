@@ -94,6 +94,22 @@ fn failure(message: Text) -> Product
 fn emit(t: Text, entry: Text, fs: Procedures, i: Int, bindings: Plan) -> Product
     needs { State }
 {
+    let binary = t == "wasm" || t == "arm64-macos" || t == "x86_64-linux";
+    if binary && Procedure_output(Procedures_get(fs, i)) == "Char"
+    {
+        failure(
+            "Char entry output is unsupported here. Use char_code to return Int"
+        )
+    }
+    else
+    {
+        emitProgram(t, entry, fs, i, bindings)
+    }
+}
+
+fn emitProgram(t: Text, entry: Text, fs: Procedures, i: Int, bindings: Plan) ->
+    Product needs { State }
+{
     let ty = Procedure_output(Procedures_get(fs, i));
     if t == "wasm"
     {
