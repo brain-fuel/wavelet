@@ -4,6 +4,9 @@ import PoolProtocol (
     sameIdentity,
     checkoutDecision,
     handoffDecision,
+    admissionDecision,
+    queueFull,
+    remaining,
     freshRequest,
     keepWaiting,
     canComplete,
@@ -577,6 +580,10 @@ fn available(s: State, i: Int) -> Int
 }
 
 fn assign(s: State, slot: Int) -> Owner
+    requires
+    {
+        slot >= 0 && slot < State_capacity(s)
+    }
 {
     let value = nextStamp(stamp(s, slot), granted());
     let ticket = issue(State_id(s), slot, value);
@@ -588,14 +595,21 @@ fn admit(s: State, id: Int) -> Owner
     let q = State_queue(s);
     let xs = pending(s);
     let next = with_State_queue(s, with_Queue_latest(q, id));
-    let slot = available(next, 0);
-    if slot >= 0
+    let r = State_last(s);
+    let free = remaining(
+        State_capacity(s),
+        Report_held(r),
+        State_retired(s),
+        Report_stopped(r)
+    );
+    let code = admissionDecision(free, Requests_len(xs), Queue_limit(q));
+    if code == granted()
     {
-        assign(next, slot)
+        assign(next, available(next, 0))
     }
     else
     {
-        if Requests_len(xs) == Queue_limit(q)
+        if code == queueFull()
         {
             note(next, "full")
         }

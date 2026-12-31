@@ -78,7 +78,7 @@ grep -Fq 'counterexample: handoff chooses the head' log || { cat log >&2; exit 1
 # Exercise failure modes independently of the pool's expected answer.
 sed '/^    requires$/,/^    }$/d' "$src" > unconstrained.rs.wvl
 "$wvl" web PoolProtocol unconstrained.rs.wvl -o unconstrained.mjs
-reject unconstrained.mjs 'nextRetired contract count'
+reject unconstrained.mjs 'admissionDecision contract count'
 sed 's/retired + 1/retired * 2/' "$src" > unknown-op.rs.wvl
 "$wvl" web PoolProtocol unknown-op.rs.wvl -o unknown-op.mjs
 reject unknown-op.mjs 'unsupported operator'

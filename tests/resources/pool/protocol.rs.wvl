@@ -4,6 +4,9 @@ import PoolProtocol (
     sameIdentity,
     checkoutDecision,
     handoffDecision,
+    admissionDecision,
+    enqueue,
+    queueFull,
     freshRequest,
     keepWaiting,
     canComplete,
@@ -153,6 +156,16 @@ fn recovery() -> Bool
         && checkoutDecision(2, 0, 1, false, 1, retirementStamp()) == exhausted()
 }
 
+fn admission() -> Bool
+{
+    admissionDecision(1, 0, 0) == granted()
+        && admissionDecision(0, 0, 0) == queueFull()
+        && admissionDecision(0, 255, 256) == enqueue()
+        && admissionDecision(0, 256, 256) == queueFull()
+        && admissionDecision(1, 1, 2) == enqueue()
+        && admissionDecision(1, 1, 1) == queueFull()
+}
+
 fn deadlines() -> Bool
 {
     let last = 9223372036854775807;
@@ -168,7 +181,7 @@ fn deadlines() -> Bool
 fn main() -> Int needs { State }
 {
     if schedule(fresh_resource(), fresh_resource()) && limits() && boundary()
-        && handoff() && recovery() && deadlines()
+        && handoff() && recovery() && deadlines() && admission()
     {
         42
     }

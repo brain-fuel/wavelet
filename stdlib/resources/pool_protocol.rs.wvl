@@ -4,6 +4,9 @@ export
     sameIdentity,
     checkoutDecision,
     handoffDecision,
+    admissionDecision,
+    enqueue,
+    queueFull,
     freshRequest,
     keepWaiting,
     canComplete,
@@ -85,6 +88,41 @@ fn returnedAlready() -> Int
 fn stale() -> Int
 {
     11
+}
+
+fn enqueue() -> Int
+{
+    12
+}
+
+fn queueFull() -> Int
+{
+    13
+}
+
+// After checking shutdown and the request number, an arrival can
+// only take a free slot when there is no preceding waiter.
+fn admissionDecision(free: Int, waiting: Int, limit: Int) -> Int
+    requires
+    {
+        free >= 0 && waiting >= 0 && waiting <= limit
+    }
+{
+    if free > 0 && waiting == 0
+    {
+        granted()
+    }
+    else
+    {
+        if waiting == limit
+        {
+            queueFull()
+        }
+        else
+        {
+            enqueue()
+        }
+    }
 }
 
 fn sameIdentity(a: ResourceId, b: ResourceId) -> Bool

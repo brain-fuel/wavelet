@@ -47,8 +47,8 @@ cp -R "$base/tests/resources/queue" queue
 spec hegel queue/queue.lawspec --bindings queue/bindings.rs.wvl \
     --bindings "$base/stdlib/resources/pool_protocol.rs.wvl" \
     --bindings "$base/stdlib/resources/pool.rs.wvl" --seed 42 --count 512 >report
-test "$(grep -c '^Hegel passed' report)" = 6
-echo 'Hegel passed all six queue laws'
+test "$(grep -c '^Hegel passed' report)" = 8
+echo 'Hegel passed all eight queue laws'
 cp -R "$base/tests/resources/tasks" tasks
 spec hegel tasks/completion.lawspec --bindings tasks/bindings.rs.wvl \
     --bindings "$base/stdlib/resources/pool_protocol.rs.wvl" \

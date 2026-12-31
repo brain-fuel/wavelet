@@ -15,7 +15,7 @@ function reference(node) {
     return match[1]
 }
 const contracts = {
-    handoffDecision: 1, remaining: 1, nextStamp: 2, nextHeld: 1,
+    admissionDecision: 1, handoffDecision: 1, remaining: 1, nextStamp: 2, nextHeld: 1,
     nextRetired: 1, retiredCount: 1
 }
 for (const stmt of tree.body) {
@@ -129,7 +129,7 @@ const header = `
 (declare-const task Bool)
 (declare-const waiting Int)
 (assert ${inRange('waiting')})
-${['c','h','r','i','n','g','candidate','withdrawn','latest','deadline','observed','now','later'].map(k => '(declare-const ' + k + ' Int)\n(assert ' + inRange(k) + ')').join('\n')}
+${['c','h','r','i','n','g','pos','cut','limit','candidate','withdrawn','latest','deadline','observed','now','later'].map(k => '(declare-const ' + k + ' Int)\n(assert ' + inRange(k) + ')').join('\n')}
 (assert (and (>= h 0) (>= r 0) (<= (+ h r) c)))
 (assert (>= n (- ${max})))
 `
@@ -150,7 +150,7 @@ function prove(name, assumptions, goal) {
     const script = premise + '(check-sat)\n' + negation + '(check-sat)\n'
     const answers = solve(script)
     if (answers === 'sat\nsat') {
-        const model = solve(script + '(get-value (c h r i n g stopped replay returning a b candidate withdrawn latest deadline observed now later))\n')
+        const model = solve(script + '(get-value (c h r i n g pos cut limit waiting stopped replay returning a b candidate withdrawn latest deadline observed now later))\n')
         assert(model.startsWith('sat\nsat\n(('))
         console.error('counterexample: ' + name + ' ' + model.slice(8).replace(/\s+/g,' '))
         process.exit(1)
@@ -168,7 +168,7 @@ const unchanged = (d, status) => `(and (= ${d} ${f(status)})
     (= ${f('nextStamp','n',d)} n) (= ${f('nextHeld','h',d)} h)
     (= ${f('nextRetired','r',d,'g')} r))`
 const tags = ['granted','returned','live','closed','draining','invalidSlot',
-    'busy','exhausted','wrongPool','returnedAlready','stale']
+    'busy','exhausted','wrongPool','returnedAlready','stale','enqueue','queueFull']
 prove('distinct outcomes','true',() => '(distinct ' + tags.map(t => f(t)).join(' ') + ')')
 prove('remaining capacity','true',() => {
     const free = f('remaining','c','h','r','stopped')
@@ -312,4 +312,77 @@ prove('expiration survives every later observation',
     `(and (= ${sample()} deadline) ${retireAt(sample(),'later')})`)
 prove('untimed cleanup still needs acknowledgement','true',() =>
     `(= ${f('mustRetire','clean','0','0','now')} (not clean))`)
+// Queue induction. A nonempty waiting list implies saturation, including
+// retired slots. Position is zero-based. A successful retirement costs
+// one usable slot and a handoff removes exactly the head.
+function shape(h,r,w,stop) {
+    return `(and (<= 1 c 256) (<= 0 ${h}) (<= 0 ${r} c)
+        (<= (+ ${h} ${r}) c) (<= 0 ${w} limit 256)
+        (=> (= ${r} c) ${stop}) (=> ${stop} (= ${w} 0))
+        (=> (> ${w} 0) (= (+ ${h} ${r}) c)))`
+}
+const state = shape('h','r','waiting','stopped')
+const position = '(and (<= 0 pos) (< pos waiting))'
+const rank = (pos,r) => `(+ ${pos} (- c ${r}))`
+const bound = rank('pos','r')
+prove('empty dispatcher base','(and (<= 1 c 256) (<= 0 limit 256))',
+    () => shape('0','0','0','false'))
+function admit() {
+    const free = f('remaining','c','h','r','stopped')
+    return f('admissionDecision',free,'waiting','limit')
+}
+prove('arrival preserves saturation and bounds',`(and ${state} (not stopped))`,() => {
+    const code = admit()
+    const held = f('nextHeld','h',code)
+    const w = `(ite (= ${code} ${f('enqueue')}) (+ waiting 1) waiting)`
+    return `(and ${shape(held,'r',w,'false')}
+        (= (= ${code} ${f('granted')}) (< (+ h r) c))
+        (= (= ${code} ${f('enqueue')}) (and (= (+ h r) c) (< waiting limit)))
+        (= (= ${code} ${f('queueFull')}) (and (= (+ h r) c) (= waiting limit))))`
+})
+prove('a fresh arrival can only join behind an existing waiter',
+    `(and ${state} ${position} (> candidate latest) (> latest 0))`,() => {
+    const code = admit()
+    return `(and ${f('freshRequest','latest','candidate')}
+        (or (= ${code} ${f('queueFull')})
+            (and (= ${code} ${f('enqueue')}) (< pos waiting) (< waiting limit)))
+        (<= 1 ${bound} 511))`
+})
+// cut is -1 when absent or the unique index removed by stable filtering.
+const cut = '(and (<= (- 1) cut) (< cut waiting))'
+const filtered = '(ite (= cut (- 1)) waiting (- waiting 1))'
+prove('cancellation preserves saturation',`(and ${state} ${cut})`,
+    () => shape('h','r',filtered,'stopped'))
+prove('cancellation cannot delay a surviving waiter',
+    `(and ${state} ${position} ${cut} (distinct cut pos))`, () => {
+    const after = '(ite (and (>= cut 0) (< cut pos)) (- pos 1) pos)'
+    return `(and (<= 0 ${after}) (< ${after} ${filtered})
+        (<= 1 ${rank(after,'r')} ${bound}))`
+})
+prove('shutdown clears all waiters',state,() => shape('h','r','0','true'))
+function resolve() {
+    const code = handoff()
+    const grant = `(= ${code} ${f('granted')})`
+    const lost = `(= ${code} ${f('exhausted')})`
+    const [,held,retired] = returnState()
+    const h2 = `(ite ${grant} ${f('nextHeld',held,f('granted'))} ${held})`
+    const r2 = `(ite ${lost} ${f('retiredCount',retired,'n')} ${retired})`
+    const stop = `(or stopped (and ${lost} (= ${r2} c)))`
+    const w = `(ite ${stop} 0 (ite ${grant} (- waiting 1) waiting))`
+    return {grant,lost,h2,r2,stop,w}
+}
+prove('completion preserves saturation and bounds',`(and ${state} ${ready})`,() => {
+    const {h2,r2,w,stop} = resolve()
+    return shape(h2,r2,w,stop)
+})
+prove('each valid completion grants, closes or reduces the waiter bound',
+    `(and ${state} ${ready} ${position})`, () => {
+    const {grant,lost,r2,stop,w} = resolve()
+    const p = `(ite ${grant} (- pos 1) pos)`
+    return `(and (xor ${grant} ${lost}) (<= 1 ${bound} 511)
+        (or (and ${stop} (= ${w} 0) (= ${r2} c))
+            (and ${grant} (= pos 0))
+            (and (<= 0 ${p}) (< ${p} ${w}) (<= 1 ${rank(p,r2)})
+                (= ${rank(p,r2)} (- ${bound} 1)))))`
+})
 assert.deepEqual(used, new Set(defs.keys()), 'unverified function')

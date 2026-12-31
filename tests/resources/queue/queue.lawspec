@@ -144,4 +144,46 @@ law "|A cancelled request number cannot be recycled| is
   end definition
 end law
 
+law "|A full refusal consumes the request number even after room opens| is
+  definition:
+    for all (key of type UInt16) =>
+      let n = Int32 key + 1 in
+        let a = request (beginQueue 1 0) n in
+          let b = request a (n + 1) in
+            let c = giveBack b (runPlan a).ticket in
+              (runPlan b).status = "full" and (runPlan (request c (n +\
+| 1))).status
+                = "invalid" and (runPlan (request c (n + 2))).status = "granted"
+            end let
+          end let
+        end let
+      end let
+    end for all
+  end definition
+end law
+
+law "|Retirement and middle cancellation preserve the next two grants| is
+  definition:
+    for all (key of type UInt16) =>
+      let n = Int32 key + 1 in
+        let a = request (beginQueue 2 3) n in
+          let b = request a (n + 1) in
+            let c = request (request (request b (n + 2)) (n + 3)) (n + 4) in
+              let d = discard (withdraw c (n + 3)) (runPlan a).ticket in
+                let e = giveBack (request d (n + 5)) (runPlan b).ticket in
+                  let f = giveBack e (runPlan e).ticket in
+                    (runPlan d).waiting = 2 and (runPlan d).held = 1 and (
+                      runPlan e).id = n + 2 and (runPlan e).waiting = 2 and (
+                      runPlan f).id = n + 4 and (runPlan f).waiting = 1
+                  end let
+                end let
+              end let
+            end let
+          end let
+        end let
+      end let
+    end for all
+  end definition
+end law
+
 end unit
