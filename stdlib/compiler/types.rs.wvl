@@ -8,6 +8,9 @@ export
     Layouts,
     Flags,
     NameSet,
+    NameIter,
+    Endings,
+    Calls,
     NamesByOp,
     FlagsByName,
     World,
@@ -72,8 +75,23 @@ struct Trace
     types: Args
 }
 
+// A summary is indexed by the defining module and function. Only a
+// function's formal positions and named grants are visible to callers.
+type Endings = Map<Text,
+    NameSet>
+
+struct Calls
+{
+    links: NamesByOp,
+    endings: Endings,
+    survey: Bool
+}
+
 struct Context
 {
+    calls: Calls,
+    targets: Layouts,
+    requested: NameSet,
     world: World,
     locals: Globals,
     authorities: Layouts,

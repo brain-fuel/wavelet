@@ -33,6 +33,10 @@ import ResolveImports (
 import TypeData (
     Names,
     Context,
+    Calls,
+    NameSet,
+    Endings,
+    contains,
     Trace,
     Args,
     Ty,
@@ -40,6 +44,9 @@ import TypeData (
     World,
     Globals,
     result_type
+)
+import TypeState (
+    summary
 )
 import TypeFunction (
     check_function
@@ -109,7 +116,14 @@ struct ModuleInput
 {
     src: Source,
     symbols: Interface,
-    links: NamesByOp
+    links: NamesByOp,
+    endings: Endings
+}
+
+struct Pass
+{
+    ends: Endings,
+    changed: Bool
 }
 
 fn success(text: Text) -> Result
@@ -212,13 +226,14 @@ fn compile_project(
                 mode,
                 rt,
                 Graph_granted(g),
-                modules(Graph_files(g), Project_units(project), 0, initial)
+                buildModules(Graph_files(g), Project_units(project), initial)
             )
         }
     }
 }
 
-fn modules(files: Files, units: Units, i: Int, out: Output) -> Output
+fn modules(files: Files, units: Units, i: Int, out: Output, ends: Endings) ->
+    Output
 {
     if i == Files_len(files) || Output_error(out) != ""
     {
@@ -234,11 +249,13 @@ fn modules(files: Files, units: Units, i: Int, out: Output) -> Output
                 moduleInput(
                     Files_get(files, i),
                     Units_get(units, i),
-                    Output_collecting(out)
+                    Output_collecting(out),
+                    ends
                 ),
                 0,
                 out
-            )
+            ),
+            ends
         )
     }
 }
@@ -267,7 +284,11 @@ fn declaration(m: ModuleInput, n: Node, out: Output) -> Output
             m,
             n,
             out,
-            check_function(Interface_world(ModuleInput_symbols(m)), n)
+            check_function(
+                Interface_world(ModuleInput_symbols(m)),
+                n,
+                Calls(ModuleInput_links(m), ModuleInput_endings(m), false)
+            )
         )
     }
 }
@@ -425,9 +446,10 @@ fn symbols(src: Source, i: Int, links: NamesByOp) -> NamesByOp
     }
 }
 
-fn moduleInput(src: Source, iface: Interface, collecting: Bool) -> ModuleInput
+fn moduleInput(src: Source, iface: Interface, collecting: Bool, ends: Endings)
+    -> ModuleInput
 {
-    let links = if collecting
+    let links = if collecting || Endings_len(ends) > 0
     {
         symbols(src, 0, NamesByOp_empty())
     }
@@ -435,7 +457,7 @@ fn moduleInput(src: Source, iface: Interface, collecting: Bool) -> ModuleInput
     {
         NamesByOp_empty()
     };
-    ModuleInput(src, iface, links)
+    ModuleInput(src, iface, links, ends)
 }
 
 fn parameters(args: Args, i: Int, names: Names) -> Names
@@ -467,7 +489,7 @@ fn collect(files: Files, project: Project, entry: Text) -> Output
     }
     else
     {
-        modules(files, Project_units(project), 0, start)
+        buildModules(files, Project_units(project), start)
     }
 }
 
@@ -519,4 +541,126 @@ fn addSymbol(src: Source, i: Int, links: NamesByOp) -> NamesByOp
         }
     };
     symbols(src, i + 1, next)
+}
+
+// Infer the finite set of positions and named authorities ended by
+// each grant-using function. Iterate monotonically, including across
+// imports, so a caller may precede a helper or be mutually recursive.
+fn buildModules(files: Files, units: Units, out: Output) -> Output
+{
+    if Output_error(out) != ""
+    {
+        out
+    }
+    else
+    {
+        modules(files, units, 0, out, stabilize(files, units, Endings_empty()))
+    }
+}
+
+fn stabilize(files: Files, units: Units, ends: Endings) -> Endings
+{
+    let step = sweep(files, units, 0, Pass(ends, false));
+    if Pass_changed(step)
+    {
+        stabilize(files, units, Pass_ends(step))
+    }
+    else
+    {
+        Pass_ends(step)
+    }
+}
+
+fn sweep(files: Files, units: Units, i: Int, pass: Pass) -> Pass
+{
+    if i == Files_len(files)
+    {
+        pass
+    }
+    else
+    {
+        sweep(
+            files,
+            units,
+            i + 1,
+            inspectFunctions(
+                moduleInput(
+                    Files_get(files, i),
+                    Units_get(units, i),
+                    false,
+                    Pass_ends(pass)
+                ),
+                0,
+                pass
+            )
+        )
+    }
+}
+
+fn inspectFunctions(m: ModuleInput, i: Int, pass: Pass) -> Pass
+{
+    if i == declarations(ModuleInput_src(m))
+    {
+        pass
+    }
+    else
+    {
+        inspectFunctions(
+            m,
+            i + 1,
+            inspectItem(m, item(ModuleInput_src(m), i), pass)
+        )
+    }
+}
+
+fn inspectItem(m: ModuleInput, n: Node, pass: Pass) -> Pass
+{
+    if Node_tag(n) == "fn"
+    {
+        inspectGrant(m, n, pass)
+    }
+    else
+    {
+        pass
+    }
+}
+
+fn inspectGrant(m: ModuleInput, n: Node, pass: Pass) -> Pass
+{
+    let world = Interface_world(ModuleInput_symbols(m));
+    let ty = Globals_get(World_globals(world), Node_value(n));
+    let needsList = Ty_needs(ty);
+    if contains(needsList, "Streams", 0) || contains(needsList, "Files", 0)
+        || contains(needsList, "Process", 0)
+    {
+        recordGrant(m, n, pass, world)
+    }
+    else
+    {
+        pass
+    }
+}
+
+fn recordGrant(m: ModuleInput, n: Node, pass: Pass, world: World) -> Pass
+{
+    let ends = Pass_ends(pass);
+    let key = join(unit_name(ModuleInput_src(m)), ".", Node_value(n));
+    let old = if Endings_has(ends, key)
+    {
+        Endings_get(ends, key)
+    }
+    else
+    {
+        NameSet_empty()
+    };
+    let calls = Calls(ModuleInput_links(m), ends, true);
+    let fresh = summary(check_function(world, n, calls), old);
+    if NameSet_len(fresh) == NameSet_len(old)
+    {
+        pass
+    }
+    else
+    {
+        Pass(Endings_put(ends, key, fresh), true)
+    }
 }

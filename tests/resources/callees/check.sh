@@ -23,7 +23,8 @@ rejected=0
 executed=0
 check() {
     local name=$1 expected=$2 output=$1.cjs actual
-    if "$wvl" build --target js --entry Probe.main "$name.rs.wvl" \
+    shift 2
+    if "$wvl" build --target js --entry Probe.main "$name.rs.wvl" "$@" \
         -o "$output" >build.out 2>build.err; then
         if [[ $expected == closed || $expected == revoked ]]; then
             echo "$name accepted, expected compile-time $expected error" >&2
@@ -71,6 +72,36 @@ reader return-bytes         'count(c)'         a 1
 reader reacquire-revoked    'ban(a)'  'reader("one")' revoked
 reader reacquire-closed     'stop(a)' 'reader("one")' 1
 reader close-forward        'later(a)'         a closed
+
+reader close-recursive     'recur(a, 2)'       a closed
+reader close-moved         'moved(a)'          a closed
+reader invoke-helper       'invoke(stop, a)'   a closed
+reader invoke-primitive    'invoke(close_reader, a)' a closed
+reader invoke-independent  'invoke(stop, a)'   b 1
+reader alias-helper        'stop; let used = done(a)' a closed
+reader alias-primitive     'close_reader; let used = done(a)' a closed
+reader alias-count         'count; let used = done(b)' a 1
+reader choose-same         'if true {stop} else {close_reader}; let used = done(a)' a closed
+reader via-callback        'dispatch(ban, a)' b revoked
+reader callback-other      'dispatch(stop, a)' c 2
+reader literal-right       'fixed()' b revoked
+reader require-literal     'ban(a); let again = fixed()' c revoked
+reader argument-expired    'laterArg(a, stop(a))' c closed
+reader argument-ok         'laterArg(a, stop(b))' c 2
+
+# Imported declarations must have the same effects in either source order.
+cat > helper.rs.wvl <<'WVL'
+module Helper
+grants
+export dispose
+fn dispose(r: Reader) -> Unit needs { Streams } { close_reader(r) }
+WVL
+sed -e 's/^grants$/grants\
+import Helper (dispose)/' -e 's/let done = stop(a);/let done = dispose(b);/' \
+    "$base/readers.rs.wvl" > imported.rs.wvl
+check imported closed helper.rs.wvl
+sed 's/dispose(b)/dispose(a)/' imported.rs.wvl > separate.rs.wvl
+check separate 1 helper.rs.wvl
 
 # Other grant classes use the same helper-call effect propagation.
 extra() {
@@ -129,6 +160,6 @@ WVL
 
 echo "Grant helpers: $rejected rejected, $executed executed, $failed failed"
 test "$failed" = 0
-test "$rejected" = 14
-test "$executed" = 7
+test "$rejected" = 26
+test "$executed" = 12
 test "$(cat out2)" = ok

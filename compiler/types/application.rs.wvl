@@ -35,6 +35,7 @@ import TypeState (
     allow,
     origins,
     transition,
+    anyStopped,
     lookup
 )
 
@@ -106,7 +107,14 @@ fn inspect_arg(c: Context, n: Node, params: Args, seen: Names, i: Int, t: Ty) ->
     }
     else
     {
-        distinct(c, n, params, all, i + 1)
+        if anyStopped(Context_stopped(c), all, Names_len(seen))
+        {
+            fail_at(c, item, "use of closed or revoked resource")
+        }
+        else
+        {
+            distinct(c, n, params, all, i + 1)
+        }
     }
 }
 

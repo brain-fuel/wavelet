@@ -7,6 +7,7 @@ import Syntax (
 import TypeData (
     Ty,
     Args,
+    Calls,
     Names,
     Globals,
     NameSet,
@@ -21,6 +22,7 @@ import TypeData (
 )
 import TypeState (
     start,
+    formal,
     bad,
     fail_at,
     need,
@@ -29,6 +31,7 @@ import TypeState (
     unchanged,
     origins,
     remember,
+    functionBinding,
     operand
 )
 import TypeExpr (
@@ -52,12 +55,7 @@ fn parameters(c: Context, n: Node, params: Args, i: Int) -> Context
     else
     {
         parameters(
-            define(
-                c,
-                operand(n, i),
-                Node_value(operand(n, i)),
-                Args_get(params, i)
-            ),
+            formal(c, operand(n, i), Args_get(params, i), i),
             n,
             params,
             i + 1
@@ -177,7 +175,7 @@ fn assignment(item: Node, v: Value) -> Context
     else
     {
         remember(
-            define(after, item, Node_value(item), t),
+            define(functionBinding(after, item, t), item, Node_value(item), t),
             Node_value(item),
             candidates
         )
@@ -207,11 +205,11 @@ fn lets(c: Context, n: Node, i: Int) -> Context
     }
 }
 
-fn check_function(world: World, n: Node) -> Context
+fn check_function(world: World, n: Node, calls: Calls) -> Context
 {
     let ty = Globals_get(World_globals(world), Node_value(n));
     let t = result_type(ty);
-    let initial = start(world, Ty_needs(ty));
+    let initial = start(world, Ty_needs(ty), calls);
     let scope = parameters(initial, n, Ty_args(ty), 0);
     let assumptions = clauses(scope, n, t, "requires", 0);
     let before = lets(assumptions, n, 0);

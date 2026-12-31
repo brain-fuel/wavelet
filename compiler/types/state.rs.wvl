@@ -12,6 +12,10 @@ import TypeData (
     Layouts,
     Flags,
     NameSet,
+    NameIter,
+    Endings,
+    Calls,
+    NamesByOp,
     World,
     Trace,
     Context,
@@ -26,6 +30,8 @@ import TypeData (
 
 export
     start,
+    formal,
+    summary,
     bad,
     fail_at,
     problem,
@@ -41,10 +47,12 @@ export
     origins,
     remember,
     transition,
+    functionBinding,
+    anyStopped,
     invalid,
     operand
 
-fn start(world: World, effects: Names) -> Context
+fn start(world: World, effects: Names, calls: Calls) -> Context
 {
     let trace = Trace(
         Names_empty(),
@@ -54,6 +62,9 @@ fn start(world: World, effects: Names) -> Context
         Args_empty()
     );
     Context(
+        calls,
+        Layouts_empty(),
+        NameSet_empty(),
         world,
         Globals_empty(),
         Layouts_empty(),
@@ -301,7 +312,22 @@ fn unchanged(c: Context, n: Node, prior: Context, message: Text) -> Context
         }
         else
         {
-            fail_at(c, n, "inconsistent resource lifetime across paths")
+            if Calls_survey(Context_calls(c))
+            {
+                // Unresolved recursive edges may still gain an effect.
+                // The final pass always checks exact agreement.
+                with_Context_stopped(
+                    c,
+                    mergeStops(
+                        NameIter_begin(Context_stopped(prior)),
+                        Context_stopped(c)
+                    )
+                )
+            }
+            else
+            {
+                fail_at(c, n, "inconsistent resource lifetime across paths")
+            }
         }
     }
     else
@@ -338,17 +364,21 @@ fn may_return(c: Context, k: Text, t: Ty) -> Bool
 // spellings and computed names are compared by the target at entry.
 fn authority(c: Context, n: Node, t: Ty) -> Text
 {
-    let k = Node_value(n);
+    literalRight(c, n, Node_value(n), t, 0)
+}
+
+fn literalRight(c: Context, n: Node, k: Text, t: Ty, offset: Int) -> Text
+{
     let kind = Ty_name(t);
     let builtin = (k == "reader" && kind == "@grant.Reader")
         || (k == "writer" && kind == "@grant.Writer")
         || (k == "directory" && kind == "@grant.Directory")
         || (k == "tool" && kind == "@grant.Tool");
     if builtin && !Globals_has(Context_locals(c), k)
-        && Children_len(Node_children(n)) == 1
-        && Node_tag(operand(n, 0)) == "literal"
+        && Children_len(Node_children(n)) == 1 + offset
+        && Node_tag(operand(n, offset)) == "literal"
     {
-        text_concat(kind, text_concat(":", Node_value(operand(n, 0))))
+        text_concat(kind, text_concat(":", Node_value(operand(n, offset))))
     }
     else
     {
@@ -548,40 +578,170 @@ fn stop(c: Context, names: Names, i: Int, revoke: Bool) -> Context
     }
     else
     {
-        stop(
-            if revoke || Globals_has(Context_locals(c), Names_get(names, i))
+        stop(stopOne(c, Names_get(names, i), revoke), names, i + 1, revoke)
+    }
+}
+
+// Resolve local function values and explicit invocations back to the
+// declaration. An unknown callback may revoke a matching grant argument.
+fn targets(c: Context, n: Node, out: Names) -> Names
+{
+    let k = Node_value(n);
+    let refs = Context_targets(c);
+    if Node_tag(n) == "if"
+    {
+        targets(c, operand(n, 2), targets(c, operand(n, 1), out))
+    }
+    else
+    {
+        if Node_tag(n) == "var" && Layouts_has(refs, k)
+        {
+            appendNames(out, Layouts_get(refs, k), 0)
+        }
+        else
+        {
+            if Node_tag(n) == "var" && !Globals_has(Context_locals(c), k)
             {
-                with_Context_stopped(
-                    c,
-                    NameSet_insert(Context_stopped(c), Names_get(names, i))
-                )
+                Names_push(out, k)
             }
             else
             {
-                c
-            },
-            names,
-            i + 1,
-            revoke
+                Names_push(out, "")
+            }
+        }
+    }
+}
+
+fn functionBinding(c: Context, item: Node, t: Ty) -> Context
+{
+    if !bad(c) && Ty_kind(t) == "fn"
+    {
+        with_Context_targets(
+            c,
+            Layouts_put(
+                Context_targets(c),
+                Node_value(item),
+                targets(c, operand(item, 0), Names_empty())
+            )
         )
+    }
+    else
+    {
+        c
     }
 }
 
 fn transition(c: Context, n: Node, f: Ty) -> Context
 {
     let k = Node_value(n);
-    if bad(c) || Globals_has(Context_locals(c), k) || Args_len(Ty_args(f)) != 1
-        || Children_len(Node_children(n)) != 1
+    if bad(c)
     {
         c
     }
     else
     {
-        unaryGrant(c, n, k, Args_get(Ty_args(f), 0), result_type(f))
+        if k == "invoke"
+        {
+            alternatives(
+                c,
+                n,
+                f,
+                targets(c, operand(n, 0), Names_empty()),
+                0,
+                1
+            )
+        }
+        else
+        {
+            if Globals_has(Context_locals(c), k)
+            {
+                localCall(c, n, k, f)
+            }
+            else
+            {
+                namedCall(c, n, k, f, 0)
+            }
+        }
     }
 }
 
-fn unaryGrant(c: Context, n: Node, k: Text, t: Ty, result: Ty) -> Context
+fn localCall(c: Context, n: Node, k: Text, f: Ty) -> Context
+{
+    let refs = Context_targets(c);
+    if Layouts_has(refs, k)
+    {
+        alternatives(c, n, f, Layouts_get(refs, k), 0, 0)
+    }
+    else
+    {
+        unknownCall(c, n, f, 0, 0)
+    }
+}
+
+fn unknownCall(c: Context, n: Node, f: Ty, i: Int, offset: Int) -> Context
+{
+    if i == Args_len(Ty_args(f))
+    {
+        c
+    }
+    else
+    {
+        unknownCall(
+            unknownArg(c, n, Ty_needs(f), Args_get(Ty_args(f), i), i + offset),
+            n,
+            f,
+            i + 1,
+            offset
+        )
+    }
+}
+
+fn unknownArg(c: Context, n: Node, effects: Names, t: Ty, i: Int) -> Context
+{
+    let k = Ty_name(t);
+    if (
+        (k == "@grant.Reader" || k == "@grant.Writer")
+            && contains(effects, "Streams", 0)
+    ) || (k == "@grant.Directory" && contains(effects, "Files", 0))
+        || (k == "@grant.Tool" && contains(effects, "Process", 0))
+    {
+        stop(c, origins(c, operand(n, i), t, Names_empty()), 0, true)
+    }
+    else
+    {
+        c
+    }
+}
+
+fn alternatives(c: Context, n: Node, f: Ty, refs: Names, i: Int, offset: Int) ->
+    Context
+{
+    let k = Names_get(refs, i);
+    let next = if k == ""
+    {
+        unknownCall(c, n, f, 0, offset)
+    }
+    else
+    {
+        namedCall(c, n, k, f, offset)
+    };
+    if bad(next) || i + 1 == Names_len(refs)
+    {
+        next
+    }
+    else
+    {
+        unchanged(
+            alternatives(resume(next, c), n, f, refs, i + 1, offset),
+            n,
+            next,
+            "inconsistent callback effects"
+        )
+    }
+}
+
+fn unaryGrant(c: Context, n: Node, k: Text, t: Ty, result: Ty, offset: Int) ->
+    Context
 {
     let ty = Ty_name(t);
     let close = (k == "close_reader" && ty == "@grant.Reader")
@@ -592,14 +752,252 @@ fn unaryGrant(c: Context, n: Node, k: Text, t: Ty, result: Ty) -> Context
         || (k == "revoke_directory" && ty == "@grant.Directory");
     if close || revoke
     {
-        stop(c, origins(c, operand(n, 0), t, Names_empty()), 0, revoke)
+        stop(c, origins(c, operand(n, offset), t, Names_empty()), 0, revoke)
     }
     else
     {
-        if NameSet_len(Context_stopped(c)) > 0
-            && NameSet_has(Context_stopped(c), authority(c, n, result))
+        requireRight(c, n, literalRight(c, n, k, result, offset))
+    }
+}
+
+// Acquisitions are preconditions, not lifetime changes. Even a helper
+// that closes a fresh cursor can require a non-revoked named right.
+fn requireRight(c: Context, n: Node, key: Text) -> Context
+{
+    if key == ""
+    {
+        c
+    }
+    else
+    {
+        if NameSet_has(Context_stopped(c), key)
         {
             fail_at(c, n, "reacquisition of revoked grant")
+        }
+        else
+        {
+            with_Context_requested(
+                c,
+                NameSet_insert(Context_requested(c), text_concat("+", key))
+            )
+        }
+    }
+}
+
+fn preconditions(c: Context, n: Node, xs: NameIter) -> Context
+{
+    if NameIter_done(xs) || bad(c)
+    {
+        c
+    }
+    else
+    {
+        preconditions(requireKey(c, n, NameIter_item(xs)), n, NameIter_next(xs))
+    }
+}
+
+fn requireKey(c: Context, n: Node, k: Text) -> Context
+{
+    if text_slice(k, 0, 1) == "+"
+    {
+        requireRight(c, n, text_slice(k, 1, text_len(k)))
+    }
+    else
+    {
+        c
+    }
+}
+
+// A formal position follows a cursor through a local transfer. A close
+// ends the cursor, while a revoke also stops its authority at the caller.
+fn digits(i: Int) -> Text
+{
+    let d = char_text(char_of(48 + i % 10));
+    if i < 10
+    {
+        d
+    }
+    else
+    {
+        text_concat(digits(i / 10), d)
+    }
+}
+
+fn position(i: Int) -> Text
+{
+    text_concat("?", digits(i))
+}
+
+fn formal(c: Context, n: Node, t: Ty, i: Int) -> Context
+{
+    let bound = define(c, n, Node_value(n), t);
+    let k = Ty_name(t);
+    if text_len(k) >= 7 && text_slice(k, 0, 7) == "@grant."
+    {
+        remember(bound, Node_value(n), Names_push(Names_empty(), position(i)))
+    }
+    else
+    {
+        bound
+    }
+}
+
+fn stopOne(c: Context, key: Text, revoke: Bool) -> Context
+{
+    let param = text_slice(key, 0, 1) == "?";
+    let ended = NameSet_insert(Context_stopped(c), key);
+    if param || revoke || Globals_has(Context_locals(c), key)
+    {
+        with_Context_stopped(
+            c,
+            if param && revoke
+            {
+                NameSet_insert(ended, text_concat("!", key))
+            }
+            else
+            {
+                ended
+            }
+        )
+    }
+    else
+    {
+        c
+    }
+}
+
+fn mergeStops(xs: NameIter, out: NameSet) -> NameSet
+{
+    if NameIter_done(xs)
+    {
+        out
+    }
+    else
+    {
+        mergeStops(NameIter_next(xs), NameSet_insert(out, NameIter_item(xs)))
+    }
+}
+
+fn exportedStops(xs: NameIter, out: NameSet, params: Bool) -> NameSet
+{
+    if NameIter_done(xs)
+    {
+        out
+    }
+    else
+    {
+        exportNext(xs, out, params, NameIter_item(xs))
+    }
+}
+
+fn exportNext(xs: NameIter, out: NameSet, params: Bool, k: Text) -> NameSet
+{
+    let p = text_slice(k, 0, 1);
+    let keep = p == "@" || (params && (p == "?" || p == "!"));
+    exportedStops(
+        NameIter_next(xs),
+        if keep
+        {
+            NameSet_insert(out, k)
+        }
+        else
+        {
+            out
+        },
+        params
+    )
+}
+
+fn summary(c: Context, prior: NameSet) -> NameSet
+{
+    exportedStops(
+        NameIter_begin(Context_stopped(c)),
+        mergeStops(NameIter_begin(Context_requested(c)), prior),
+        true
+    )
+}
+
+fn applyStops(
+    c: Context,
+    n: Node,
+    args: Args,
+    ends: NameSet,
+    i: Int,
+    offset: Int
+) -> Context
+{
+    if i == Args_len(args)
+    {
+        with_Context_stopped(
+            c,
+            exportedStops(NameIter_begin(ends), Context_stopped(c), false)
+        )
+    }
+    else
+    {
+        applyOne(c, n, args, ends, i, offset)
+    }
+}
+
+fn applyOne(c: Context, n: Node, args: Args, ends: NameSet, i: Int, offset: Int)
+    -> Context
+{
+    let key = position(i);
+    let next = if NameSet_has(ends, key)
+    {
+        stop(
+            c,
+            origins(c, operand(n, i + offset), Args_get(args, i),\
+| Names_empty()),
+            0,
+            NameSet_has(ends, text_concat("!", key))
+        )
+    }
+    else
+    {
+        c
+    };
+    applyStops(next, n, args, ends, i + 1, offset)
+}
+
+fn namedCall(c: Context, n: Node, k: Text, f: Ty, offset: Int) -> Context
+{
+    let calls = Context_calls(c);
+    let links = Calls_links(calls);
+    let ends = Calls_endings(calls);
+    let known = NamesByOp_has(links, k);
+    let key = if known
+    {
+        NamesByOp_get(links, k)
+    }
+    else
+    {
+        ""
+    };
+    if known
+    {
+        if Endings_has(ends, key)
+        {
+            applyStops(
+                preconditions(c, n, NameIter_begin(Endings_get(ends, key))),
+                n,
+                Ty_args(f),
+                Endings_get(ends, key),
+                0,
+                offset
+            )
+        }
+        else
+        {
+            c
+        }
+    }
+    else
+    {
+        if Args_len(Ty_args(f)) == 1
+            && Children_len(Node_children(n)) == 1 + offset
+        {
+            unaryGrant(c, n, k, Args_get(Ty_args(f), 0), result_type(f), offset)
         }
         else
         {

@@ -4,6 +4,46 @@ grants
 export
     main
 
+type Action = fn(Reader) -> Unit needs Streams
+
+fn dispatch(action: Action, input: Reader) -> Unit needs { Streams }
+{
+    invoke(action, input)
+}
+
+fn recur(input: Reader, n: Int) -> Unit needs { Streams }
+{
+    if n == 0
+    {
+        stop(input)
+    }
+    else
+    {
+        recur(input, n - 1)
+    }
+}
+
+fn fixed() -> Unit needs { Streams }
+{
+    revoke_reader(reader("one"))
+}
+
+fn pass(r: Reader) -> Reader
+{
+    r
+}
+
+fn moved(r: Reader) -> Unit needs { Streams }
+{
+    let t = pass(r);
+    close_reader(t)
+}
+
+fn laterArg(r: Reader, done: Unit) -> Int needs { Streams }
+{
+    byte_len(read_all_bytes(r))
+}
+
 fn stop(a: Reader) -> Unit needs { Streams }
 {
     close_reader(a)
