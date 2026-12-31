@@ -140,7 +140,19 @@ fn pair(left: Read, op: Pos, strength: Int) -> Read
     let right = expr(next(op), strength + 1);
     Read(
         rest(right),
-        tree(op, operator(here(op)), "", two(node(left), node(right)))
+        tree(
+            op,
+            if style(op) == 7 && peek(op, "=")
+            {
+                "=="
+            }
+            else
+            {
+                operator(here(op))
+            },
+            "",
+            two(node(left), node(right))
+        )
     )
 }
 
@@ -161,7 +173,14 @@ fn pipeline(left: Read, op: Pos) -> Read
 fn chain(start: Pos, left: Read, minimum: Int) -> Read
 {
     let c = rest(left);
-    let strength = precedence(here(c));
+    let strength = if style(c) == 7 && peek(c, "=")
+    {
+        4
+    }
+    else
+    {
+        precedence(here(c))
+    };
     if stuck(c)
     {
         left
@@ -353,7 +372,7 @@ fn conditional(c: Pos) -> Read
     }
     else
     {
-        if style(c) == 3
+        if style(c) == 3 || style(c) == 7
         {
             "then"
         }
@@ -395,7 +414,14 @@ fn conditional(c: Pos) -> Read
         }
         else
         {
-            rest(no)
+            if style(c) == 7
+            {
+                expect(expect(rest(no), "end"), "if")
+            }
+            else
+            {
+                rest(no)
+            }
         }
     };
     Read(

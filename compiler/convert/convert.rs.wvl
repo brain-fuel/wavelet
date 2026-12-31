@@ -43,6 +43,8 @@ import Octets (
 )
 
 export
+    File,
+    readUnit,
     convert,
     declare,
     initial,
@@ -62,16 +64,16 @@ struct File
 fn usage() -> Text
 {
     "wvl convert --to FORM [--from FORM] [--check] [-o NEW_DIRECTORY] [PATH]\n \
-| Forms: rs, py, ml, logo, ex, lisp. PATH defaults to the current directory.\n \
-| Recursively convert .wvl sources, preserving relative paths.\n  Default\
-| output: a fresh wavelet-FORM directory under the current directory.\n \
-| --check validates and lists the plan without writing.\n"
+| Forms: rs, py, ml, logo, ex, lisp, law. PATH defaults to the current\
+| directory.\n  Recursively convert .wvl sources, preserving relative paths.\n \
+| Default output: a fresh wavelet-FORM directory under the current directory.\n\
+|  --check validates and lists the plan without writing.\n"
 }
 
 fn supported(d: Text) -> Bool
 {
     d == "rs" || d == "py" || d == "ml" || d == "logo" || d == "ex"
-        || d == "lisp"
+        || d == "lisp" || d == "law"
 }
 
 fn excluded(name: Text) -> Bool
@@ -128,6 +130,7 @@ fn tokenCount(t: Tokens, i: Int, d: Text, n: Int) -> Int
             i + 1,
             d,
             n + if (d == "ml" && s == "->") || (d != "ml" && s == ":")
+                || (d == "law" && s == "of" && raw(t, i + 1) == "type")
             {
                 1
             }
@@ -174,6 +177,7 @@ fn signature(t: Tokens, i: Int, d: Text, names: Arities) -> Arities
     );
     let direct = (
         (d == "rs" && s == "fn") || ((d == "py" || d == "ex") && s == "def")
+            || (d == "law" && s == "function")
     ) && (raw(t, i + 2) == "(" || raw(t, i + 5) == "(");
     let special = d == "lisp" && s == "defn" || d == "logo" && s == "to"
         && col(t, i) == 1;
@@ -252,7 +256,7 @@ fn marker(d: Text) -> Text
     }
     else
     {
-        if d == "ml"
+        if d == "ml" || d == "law"
         {
             "--"
         }

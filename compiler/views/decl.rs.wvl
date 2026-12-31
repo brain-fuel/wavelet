@@ -38,7 +38,14 @@ export
 
 fn fields(c: Pos, out: Node) -> Read
 {
-    let ty = expect(name(c), ":");
+    let ty = if style(c) == 7
+    {
+        expect(expect(name(c), "of"), "type")
+    }
+    else
+    {
+        expect(name(c), ":")
+    };
     let part = tree(c, "field", here(c), one(leaf(ty, "type")));
     let after = name(ty);
     let more = attach(out, part);
@@ -113,7 +120,14 @@ fn normal_header(c: Pos) -> Read
         }
         else
         {
-            "def"
+            if style(c) == 7
+            {
+                "function"
+            }
+            else
+            {
+                "def"
+            }
         }
     );
     let header = tree(c, "fn", here(id), empty());
@@ -365,6 +379,84 @@ fn body(c: Pos, out: Node) -> Read
 fn infix_decl(c: Pos) -> Read
 {
     let start = header(c);
+    if style(c) == 7
+    {
+        lawClauses(expect(rest(start), "is"), node(start))
+    }
+    else
+    {
+        ordinary(start)
+    }
+}
+
+fn ordinary(start: Read) -> Read
+{
     let block = contracts(rest(start), node(start));
     body(rest(block), node(block))
+}
+
+fn lawClauses(c: Pos, out: Node) -> Read
+{
+    if peek(c, "requires") || peek(c, "ensures")
+    {
+        lawClause(c, out, expression(next(c)))
+    }
+    else
+    {
+        lawDefinition(c, out)
+    }
+}
+
+fn lawClause(c: Pos, out: Node, part: Read) -> Read
+{
+    lawClauses(rest(part), attach(out, tree(c, here(c), "", one(node(part)))))
+}
+
+fn lawDefinition(c: Pos, out: Node) -> Read
+{
+    let block = peek(c, "definition") && peek(next(c), ":");
+    let start = if block
+    {
+        next(next(c))
+    }
+    else
+    {
+        c
+    };
+    let body = lawExpression(start, out);
+    let close = if block
+    {
+        expect(expect(rest(body), "end"), "definition")
+    }
+    else
+    {
+        rest(body)
+    };
+    Read(expect(expect(close, "end"), "function"), node(body))
+}
+
+fn lawExpression(c: Pos, out: Node) -> Read
+{
+    if peek(c, "let") && kind(next(c)) == 1
+    {
+        lawBinding(c, out)
+    }
+    else
+    {
+        lawResult(c, out, expression(c))
+    }
+}
+
+fn lawResult(c: Pos, out: Node, body: Read) -> Read
+{
+    Read(rest(body), attach(out, tree(c, "body", "", one(node(body)))))
+}
+
+fn lawBinding(c: Pos, out: Node) -> Read
+{
+    let id = next(c);
+    let bound = expression(expect(name(id), "="));
+    let local = tree(c, "let", here(id), one(node(bound)));
+    let tail = lawExpression(expect(rest(bound), "in"), attach(out, local));
+    Read(expect(expect(rest(tail), "end"), "let"), node(tail))
 }

@@ -21,9 +21,59 @@ wvl run demo-rs
 ```
 
 Both runs print `42`. The supported form names are `rs`, `py`, `ml`, `logo`,
-`ex` and `lisp`. These are six syntaxes for Wavelet. For example, the file
+`ex`, `lisp` and `law`. These are seven syntaxes for Wavelet. For example, the file
 `demo-lisp/one.lisp.wvl` is a Wavelet module. To generate a platform artifact,
 use the [target commands](targets.md).
+
+## LawSpec-like Wavelet
+
+Use the `law` form for Wavelet functions written with LawSpec-style type
+annotations and named block endings. Save this as `answer.law.wvl`.
+
+```text
+-- A function with an executable postcondition
+function double(x of type Int) -> Int is
+  requires x >= 0
+  ensures result = x + x
+  x * 2
+end function
+
+function main() -> Int is
+  let half = 21 in
+    if half > 0 then double(half) else 0 end if
+  end let
+end function
+```
+
+```sh
+wvl run answer.law.wvl
+wvl convert answer.law.wvl --to rs -o answer-rs
+wvl convert answer-rs --to law -o answer-law
+wvl run answer-law
+```
+
+Both executions print `42`. Calls keep parentheses and comma-separated
+arguments. Use `=` for equality and `and`, `or` and `not` for Boolean operations.
+A function body can be wrapped in `definition:` and `end definition`.
+Newlines separate words and the formatter uses two spaces per nesting level.
+Physical lines wrap at 80 Unicode code points, including `--` comments.
+
+A proof declaration also names the tactic. The converter preserves the
+corresponding Wavelet law across views.
+
+```text
+law double_flip(x of type Bool) is
+  definition:
+    not (not x) = x
+    by cases x
+  end definition
+end law
+```
+
+See [the extended fixture](../tests/views/all.law.wvl) for generic functions,
+Option patterns and a stack transition. A `.law.wvl` file uses Wavelet's type
+system and common module header. Standalone LawSpec units keep their
+`.lawspec` extension and use the LawSpec commands.
 
 ## File handling
 
@@ -36,7 +86,7 @@ the working directory. Its parent must exist.
 The converter skips symlinks, other file types, version control directories,
 virtual environments, `.wavelet`, `.cache`, `.artifacts`, `.next`, `.tox`,
 `__pycache__`, `node_modules`, `vendor`, `target`, `build`, `dist`, `coverage`
-and the six default output directories. You can select a skipped directory
+and the seven default output directories. You can select a skipped directory
 explicitly. Put custom output directories outside the source tree if you
 will convert the input again.
 
@@ -49,7 +99,7 @@ preserves a UTF-8 BOM and uniform CRLF line endings.
 
 ## What conversion checks
 
-The Wavelet implementation uses the six existing front ends to read the
+The Wavelet implementation uses the seven front ends to read the
 source, emits the requested view and applies the Wavelet formatter. It
 parses the output again and compares the normalized declaration and
 expression trees, common module header and comment text. A failed parse
@@ -68,7 +118,7 @@ it shares a name with a built-in Logo operator or a special form.
 Conversion checks syntax. It does not run a type checker, resolve all imports,
 or execute the program. A view without a representation for a construct
 can fail, for example a nested match in a Python-like expression. The
-packaged runner accepts flat programs in all six views. Convert a named
+packaged runner accepts flat programs in all seven views. Convert a named
 module tree back to `rs` before using the structured project, browser or
 build commands. Include project data and other non-Wavelet files separately.
 Manifest strings, import literals and asset references are preserved.
@@ -86,16 +136,21 @@ wvl rebuild -o "$work/wvl"
 "$work/wvl" rebuild -o "$work/again"
 cmp "$work/wvl" "$work/again"
 bash tests/convert/check.sh "$work/wvl"
+bash tests/views/check.sh "$work/wvl"
 ```
 
-The test checks the six-view program, all 36 extended source and destination
-pairs, a named Unicode module, collision handling, filtering and malformed
-input.
+The tests run a seven-view program and check all 49 extended source and
+destination pairs, a named Unicode module, collision handling, filtering,
+long comments, formatting and malformed input.
 
-See [bootstrap from beta.6](format.md#bootstrap-from-the-previous-npm-release) for the one-time compiler upgrade.
+When starting with the beta.7 npm seed, run
+`bash tools/convert/from-beta7.sh wvl "$work/wvl"` in place of the first
+rebuild to update the host directory filter as well as the compiler.
 
 To check the Atlas browser application, pass a fixed copy of the
-application's `wavelet` directory to the integration test.
+application's `wavelet` directory to the integration test. For Atlas versions
+that import `legacy-camera`, include `parity/map/legacy.mjs` and set
+`WVL_ESBUILD` to the absolute path of the installed esbuild executable.
 
 ```sh
 bash tests/convert/atlas.sh "$work/wvl" /path/to/atlas/wavelet

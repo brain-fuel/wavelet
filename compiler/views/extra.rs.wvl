@@ -44,6 +44,18 @@ export
 // have one ordered shape for a law and one for an indexed stack transition.
 fn body_start(c: Pos) -> Pos
 {
+    if style(c) == 7
+    {
+        expect(expect(expect(c, "is"), "definition"), ":")
+    }
+    else
+    {
+        start_block(c)
+    }
+}
+
+fn start_block(c: Pos) -> Pos
+{
     let dialect = style(c);
     if dialect == 1
     {
@@ -106,17 +118,24 @@ fn header(c: Pos) -> Read
             }
         }
     );
-    let ty = expect(
-        name(param),
-        if logo
-        {
-            "as"
-        }
-        else
-        {
-            ":"
-        }
-    );
+    let ty = if style(c) == 7
+    {
+        expect(expect(name(param), "of"), "type")
+    }
+    else
+    {
+        expect(
+            name(param),
+            if logo
+            {
+                "as"
+            }
+            else
+            {
+                ":"
+            }
+        )
+    };
     let flow = peek(c, "flow");
     let fields = two(
         leaf(param, "param"),
@@ -213,7 +232,17 @@ fn close(c: Pos, out: Node) -> Read
     Read(
         if end == "end"
         {
-            expect(after, "<newline>")
+            if style(c) == 7
+            {
+                expect(
+                    expect(expect(after, "definition"), "end"),
+                    Node_tag(out)
+                )
+            }
+            else
+            {
+                expect(after, "<newline>")
+            }
         }
         else
         {
@@ -270,7 +299,17 @@ law(c: Pos, out: Node) -> Read
             "<newline>"
         }
     };
-    let tactic = expect(expect(rest(goal), sep), "by");
+    let tactic = expect(
+        if dialect == 7
+        {
+            rest(goal)
+        }
+        else
+        {
+            expect(rest(goal), sep)
+        },
+        "by"
+    );
     let steps = attach(attach(out, node(goal)), leaf(tactic, "tactic"));
     let cases_tactic = peek(tactic, "cases");
     let arg = if cases_tactic
@@ -289,7 +328,30 @@ law(c: Pos, out: Node) -> Read
     {
         arg
     };
-    let finish = if dialect == 1
+    let finish = if dialect == 7
+    {
+        end
+    }
+    else
+    {
+        tacticEnd(dialect, end)
+    };
+    close(
+        finish,
+        if cases_tactic
+        {
+            attach(steps, leaf(arg, "arg"))
+        }
+        else
+        {
+            steps
+        }
+    )
+}
+
+fn tacticEnd(dialect: Int, end: Pos) -> Pos
+{
+    if dialect == 1
     {
         soft(end, ";")
     }
@@ -306,18 +368,7 @@ law(c: Pos, out: Node) -> Read
                 "<newline>"
             }
         )
-    };
-    close(
-        finish,
-        if cases_tactic
-        {
-            attach(steps, leaf(arg, "arg"))
-        }
-        else
-        {
-            steps
-        }
-    )
+    }
 }
 
 fn input_count(op: Text) -> Int
@@ -348,7 +399,7 @@ fn input_count(op: Text) -> Int
 
 fn parens(c: Pos) -> Bool
 {
-    style(c) == 1 || style(c) == 2 || style(c) == 5
+    style(c) == 1 || style(c) == 2 || style(c) == 5 || style(c) == 7
 }
 
 fn transition_end(c: Pos, step: Node) -> Read
@@ -361,7 +412,7 @@ fn transition_end(c: Pos, step: Node) -> Read
     {
         c
     };
-    let stop = if style(c) == 6
+    let stop = if style(c) == 6 || style(c) == 7
     {
         end
     }

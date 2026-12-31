@@ -256,7 +256,14 @@ fn is_script(c: Pos) -> Bool
                         }
                         else
                         {
-                            "def"
+                            if style(c) == 7
+                            {
+                                "function"
+                            }
+                            else
+                            {
+                                "def"
+                            }
                         }
                     }
                 )

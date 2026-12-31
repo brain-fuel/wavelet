@@ -142,7 +142,7 @@ fn snug(line: Line, i: Int, a: Text, b: Text) -> Bool
     if b == ":"
     {
         (a == "-" && unary(line, i)) || a == "(" || a == "[" || d == "py"
-            || d == "ex"
+            || d == "law" || d == "ex"
             || (
             d == "ml"
                 && (
@@ -258,22 +258,29 @@ fn heading(t: Tokens, i: Int, d: Text) -> Bool
 {
     let k = raw(t, i);
     let law = (k == "law" || k == "flow") && raw(t, i + 1) != "=";
-    if d == "ml"
+    if d == "law"
     {
-        law || signature(t, i)
+        law || k == "function"
     }
     else
     {
-        law || k == (
-            if d == "logo"
-            {
-                "to"
-            }
-            else
-            {
-                "def"
-            }
-        )
+        if d == "ml"
+        {
+            law || signature(t, i)
+        }
+        else
+        {
+            law || k == (
+                if d == "logo"
+                {
+                    "to"
+                }
+                else
+                {
+                    "def"
+                }
+            )
+        }
     }
 }
 
@@ -288,7 +295,7 @@ fn padding(line: Line, depth: Int) -> Int
     let k = head(line);
     let d = Line_dialect(line);
     let root = heading(Line_items(line), Line_start(line), d) || meta(k);
-    let close = k == "end" || (d == "ex" && k == "else")
+    let close = k == "end" || ((d == "ex" || d == "law") && k == "else")
         || (d == "logo" && k == "]");
     if root
     {
@@ -313,9 +320,10 @@ fn nextLevel(line: Line, n: Int) -> Int
     let a = head(line);
     let z = tail(line);
     let decl = heading(Line_items(line), Line_start(line), d);
-    if d == "logo"
+    if d == "law"
     {
-        if decl || z == "["
+        if z == "is" || z == "then" || z == "else" || z == "in"
+            || (a == "definition" && z == ":")
         {
             n + 1
         }
@@ -326,9 +334,9 @@ fn nextLevel(line: Line, n: Int) -> Int
     }
     else
     {
-        if d == "ex"
+        if d == "logo"
         {
-            if z == "do" || a == "else"
+            if decl || z == "["
             {
                 n + 1
             }
@@ -339,13 +347,27 @@ fn nextLevel(line: Line, n: Int) -> Int
         }
         else
         {
-            if d == "ml" && z == "="
+            if d == "ex"
             {
-                1
+                if z == "do" || a == "else"
+                {
+                    n + 1
+                }
+                else
+                {
+                    n
+                }
             }
             else
             {
-                n
+                if d == "ml" && z == "="
+                {
+                    1
+                }
+                else
+                {
+                    n
+                }
             }
         }
     }

@@ -162,7 +162,7 @@ fn callArgs(n: Node, i: Int, d: Int) -> Text
     {
         between(
             exprAt(n, i, d),
-            if d == 1 || d == 2 || d == 5
+            if d == 1 || d == 2 || d == 5 || d == 7
             {
                 ", "
             }
@@ -221,49 +221,68 @@ fn conditional(n: Node, d: Int) -> Text
     let cond = exprAt(n, 0, d);
     let yes = exprAt(n, 1, d);
     let no = exprAt(n, 2, d);
-    if d == 1
+    if d == 7
     {
-        join("if ", cond, join(" { ", yes, join(" } else { ", no, " }")))
+        join("if ", cond, join(" then ", yes, join(" else ", no, " end if")))
     }
     else
     {
-        if d == 2
+        if d == 1
         {
-            wrap(join(yes, " if ", join(cond, " else ", no)))
+            join("if ", cond, join(" { ", yes, join(" } else { ", no, " }")))
         }
         else
         {
-            if d == 3
+            if d == 2
             {
-                wrap(join("if ", cond, join(" then ", yes, cat(" else ", no))))
+                wrap(join(yes, " if ", join(cond, " else ", no)))
             }
             else
             {
-                if d == 4
+                if d == 3
                 {
                     wrap(
                         join(
-                            "ifelse ",
+                            "if ",
                             cond,
-                            join(" [", yes, join("] [", no, "]"))
+                            join(" then ", yes, cat(" else ", no))
                         )
                     )
                 }
                 else
                 {
-                    if d == 5
+                    if d == 4
                     {
                         wrap(
                             join(
-                                "if ",
+                                "ifelse ",
                                 cond,
-                                join(" do ", yes, join(" else ", no, " end"))
+                                join(" [", yes, join("] [", no, "]"))
                             )
                         )
                     }
                     else
                     {
-                        wrap(join("if ", cond, join(" ", yes, cat(" ", no))))
+                        if d == 5
+                        {
+                            wrap(
+                                join(
+                                    "if ",
+                                    cond,
+                                    join(
+                                        " do ",
+                                        yes,
+                                        join(" else ", no, " end")
+                                    )
+                                )
+                            )
+                        }
+                        else
+                        {
+                            wrap(
+                                join("if ", cond, join(" ", yes, cat(" ", no)))
+                            )
+                        }
                     }
                 }
             }
@@ -304,7 +323,7 @@ fn op(t: Text, d: Int) -> Text
                 }
                 else
                 {
-                    if d == 6 && t == "=="
+                    if (d == 6 || d == 7) && t == "=="
                     {
                         "="
                     }
@@ -371,71 +390,82 @@ fn matched(n: Node, d: Int) -> Text
         join(" ", some, "]")
     );
     let rest = join(" [None ", none, "]");
-    if d == 1
+    if d == 7
     {
         join(
             head,
             " { ",
-            join(yes, " => ", join(some, ", None => ", cat(none, " }")))
+            join(yes, " -> ", join(some, ", None -> ", cat(none, " }")))
         )
     }
     else
     {
-        if d == 2
+        if d == 1
         {
             join(
                 head,
-                ":\n        case ",
-                join(
-                    yes,
-                    ": return ",
-                    join(some, "\n        case None: return ", none)
-                )
+                " { ",
+                join(yes, " => ", join(some, ", None => ", cat(none, " }")))
             )
         }
         else
         {
-            if d == 3
+            if d == 2
             {
-                wrap(
+                join(
+                    head,
+                    ":\n        case ",
                     join(
-                        head,
-                        " { Some ",
-                        join(
-                            item,
-                            " -> ",
-                            join(some, ", None -> ", cat(none, " }"))
-                        )
+                        yes,
+                        ": return ",
+                        join(some, "\n        case None: return ", none)
                     )
                 )
             }
             else
             {
-                if d == 4
+                if d == 3
                 {
-                    wrap(join(head, " [", join(branch, rest, "]")))
+                    wrap(
+                        join(
+                            head,
+                            " { Some ",
+                            join(
+                                item,
+                                " -> ",
+                                join(some, ", None -> ", cat(none, " }"))
+                            )
+                        )
+                    )
                 }
                 else
                 {
-                    if d == 5
+                    if d == 4
                     {
-                        join(
-                            "case ",
-                            value,
-                            join(
-                                " do\n    ",
-                                yes,
-                                join(
-                                    " -> ",
-                                    some,
-                                    join("\n    None -> ", none, "\n  end")
-                                )
-                            )
-                        )
+                        wrap(join(head, " [", join(branch, rest, "]")))
                     }
                     else
                     {
-                        wrap(join(head, branch, rest))
+                        if d == 5
+                        {
+                            join(
+                                "case ",
+                                value,
+                                join(
+                                    " do\n    ",
+                                    yes,
+                                    join(
+                                        " -> ",
+                                        some,
+                                        join("\n    None -> ", none, "\n  end")
+                                    )
+                                )
+                            )
+                        }
+                        else
+                        {
+                            wrap(join(head, branch, rest))
+                        }
                     }
                 }
             }
@@ -530,7 +560,18 @@ fn field(n: Node, d: Int) -> Text
             }
             else
             {
-                join(name, ": ", ty)
+                join(
+                    name,
+                    if d == 7
+                    {
+                        " of type "
+                    }
+                    else
+                    {
+                        ": "
+                    },
+                    ty
+                )
             }
         }
     }
@@ -629,64 +670,75 @@ fn signature(n: Node, d: Int) -> Text
         }
     );
     let result = cat(listing(n, 0, d, "result", ""), needs(n, d));
-    if d == 3
+    if d == 7
     {
-        lines(
-            join(
-                name,
-                " : ",
-                between(listing(n, 0, 0, "field", " -> "), " -> ", result)
-            ),
-            cat(between(stem(Node_value(n)), " ", fields), " =")
-        )
+        join("function ", name, join(wrap(fields), " -> ", cat(result, " is")))
     }
     else
     {
-        if d == 4
+        if d == 3
         {
-            join("to ", between(name, " ", fields), cat(" -> ", result))
+            lines(
+                join(
+                    name,
+                    " : ",
+                    between(listing(n, 0, 0, "field", " -> "), " -> ", result)
+                ),
+                cat(between(stem(Node_value(n)), " ", fields), " =")
+            )
         }
         else
         {
-            if d == 6
+            if d == 4
             {
-                join("(defn ", name, join(" [", fields, cat("] -> ", result)))
+                join("to ", between(name, " ", fields), cat(" -> ", result))
             }
             else
             {
-                join(
-                    if d == 1
-                    {
-                        "fn "
-                    }
-                    else
-                    {
-                        "def "
-                    },
-                    name,
+                if d == 6
+                {
                     join(
-                        wrap(fields),
-                        " -> ",
-                        cat(
-                            result,
-                            if d == 2
-                            {
-                                ":"
-                            }
-                            else
-                            {
-                                if d == 5
+                        "(defn ",
+                        name,
+                        join(" [", fields, cat("] -> ", result))
+                    )
+                }
+                else
+                {
+                    join(
+                        if d == 1
+                        {
+                            "fn "
+                        }
+                        else
+                        {
+                            "def "
+                        },
+                        name,
+                        join(
+                            wrap(fields),
+                            " -> ",
+                            cat(
+                                result,
+                                if d == 2
                                 {
-                                    " do"
+                                    ":"
                                 }
                                 else
                                 {
-                                    ""
+                                    if d == 5
+                                    {
+                                        " do"
+                                    }
+                                    else
+                                    {
+                                        ""
+                                    }
                                 }
-                            }
+                            )
                         )
                     )
-                )
+                }
             }
         }
     }
@@ -745,7 +797,7 @@ fn binding(n: Node, d: Int) -> Text
         }
         else
         {
-            if d == 1 || d == 3
+            if d == 1 || d == 3 || d == 7
             {
                 join(
                     cat(indent(d), "let "),
@@ -837,34 +889,63 @@ fn result(n: Node, d: Int) -> Text
         )
     );
     let statements = lines(bindings, end);
-    if d == 1
+    if d == 7
     {
-        join("{\n", statements, "\n}")
+        join(statements, lawEnds(n, 0), "\nend function")
     }
     else
     {
-        if d == 4 || d == 5
+        if d == 1
         {
-            cat(statements, "\nend")
+            join("{\n", statements, "\n}")
         }
         else
         {
-            if d == 6
+            if d == 4 || d == 5
             {
-                if bindings == ""
-                {
-                    cat(end, ")")
-                }
-                else
-                {
-                    join("  (let [", bindings, join("]\n    ", body, "))"))
-                }
+                cat(statements, "\nend")
             }
             else
             {
-                statements
+                if d == 6
+                {
+                    if bindings == ""
+                    {
+                        cat(end, ")")
+                    }
+                    else
+                    {
+                        join("  (let [", bindings, join("]\n    ", body, "))"))
+                    }
+                }
+                else
+                {
+                    statements
+                }
             }
         }
+    }
+}
+
+fn lawEnds(n: Node, i: Int) -> Text
+{
+    if i >= size(n)
+    {
+        ""
+    }
+    else
+    {
+        cat(
+            if Node_tag(child(n, i)) == "let"
+            {
+                "\nend let"
+            }
+            else
+            {
+                ""
+            },
+            lawEnds(n, i + 1)
+        )
     }
 }
 
@@ -881,26 +962,44 @@ fn extraHeader(n: Node, d: Int) -> Text
     {
         before
     };
-    let field = join(arg, ": ", typ);
-    let suffix = if d == 1
-    {
-        " {"
-    }
-    else
-    {
-        if d == 2
+    let field = join(
+        arg,
+        if d == 7
         {
-            ":"
+            " of type "
         }
         else
         {
-            if d == 3
+            ": "
+        },
+        typ
+    );
+    let suffix = if d == 7
+    {
+        " is\ndefinition:"
+    }
+    else
+    {
+        if d == 1
+        {
+            " {"
+        }
+        else
+        {
+            if d == 2
             {
-                " ="
+                ":"
             }
             else
             {
-                " do"
+                if d == 3
+                {
+                    " ="
+                }
+                else
+                {
+                    " do"
+                }
             }
         }
     };
@@ -967,7 +1066,7 @@ fn step(n: Node, d: Int) -> Text
     };
     let args = callArgs(n, 0, d);
     statement(
-        if d == 1 || d == 2 || d == 5
+        if d == 1 || d == 2 || d == 5 || d == 7
         {
             cat(op, wrap(args))
         }
@@ -1012,25 +1111,32 @@ fn extra(n: Node, d: Int) -> Text
     {
         lawBody(n, d)
     };
-    let end = if d == 1
+    let end = if d == 7
     {
-        "\n}"
+        cat("\nend definition\nend ", Node_tag(n))
     }
     else
     {
-        if d == 2
+        if d == 1
         {
-            ""
+            "\n}"
         }
         else
         {
-            if d == 6
+            if d == 2
             {
-                ")"
+                ""
             }
             else
             {
-                "\nend"
+                if d == 6
+                {
+                    ")"
+                }
+                else
+                {
+                    "\nend"
+                }
             }
         }
     };

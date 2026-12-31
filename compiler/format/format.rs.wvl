@@ -103,6 +103,18 @@ fn ignore(name: Text) -> Bool
 
 fn dialect(path: Text) -> Text
 {
+    if ends(path, ".law.wvl")
+    {
+        "law"
+    }
+    else
+    {
+        otherDialect(path)
+    }
+}
+
+fn otherDialect(path: Text) -> Text
+{
     if ends(path, ".lisp.wvl")
     {
         "lisp"
@@ -307,7 +319,7 @@ fn header(s: Text) -> Bool
     s == "module" || s == "import" || s == "export" || s == "grants"
         || s == "struct" || s == "type" || s == "enum" || s == "foreign"
 }
-// The module header is shared by the six views. The body switches to the
+// The module header is shared by all views. The body switches to the
 // selected language only after the last complete declaration.
 fn body(t: Tokens, i: Int, depth: Int) -> Int
 {

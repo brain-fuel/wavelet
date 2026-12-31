@@ -459,7 +459,8 @@ fn start_line(style: Int, src: Bytes, row: StateRow, stop: Int) -> Lexed needs {
     let c = walk(w, Cursor(empty, StateRow_offset(row), 1, 0), stop);
     let s = Cursor_state(c);
     let phase = Cursor_phase(c);
-    let nl = style != 1 && style != 6 && (phase == 1 || phase == 2);
+    let nl = style != 1 && style != 6 && style != 7
+        && (phase == 1 || phase == 2);
     if nl
     {
         append_item(s, marker(4, stop, Walk_line(w), Cursor_col(c)))
