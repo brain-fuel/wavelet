@@ -87,11 +87,30 @@ This measures completions, with no assumption about the time between them.
 
 The collection checker matches the web module's calls and branches for
 admission, removal, handoff and retirement to the scalar decisions. The
-argument uses the slot count relation above and assumes a valid slot is
-found when capacity is free. It assumes a current serialized owner,
+argument uses the slot count relation above. It assumes a current serialized owner,
 correct host delivery, a validated receipt and stable queue operations.
 Failed attempts do not count as completions. The [boundary test](../../queue/progress.mjs)
 exercises the maximum through the compiled public API.
+
+## Search and map counts
+
+Six more collection checks connect a single map update to total counts.
+Treat an absent stamp as zero. For every prefix ending before index i,
+the change in the held count is zero if the updated slot is outside that
+prefix. Otherwise it is the new slot's contribution minus its old one.
+The same relation holds for retired slots. The checker verifies the base,
+inductive step and full prefix for both counts, plus the zero and disjoint
+contributions. Together with the slot transitions, this justifies the
+reported counts for sequences of recognized writes.
+
+Five search checks use these counts. At index i, all earlier slots were
+held or retired. Their held and retired counts sum to i. Skipping a slot
+increases that sum by one and decreases the remaining search bound.
+With free capacity the sum can never reach capacity. At index held plus
+retired, the next stamp must be reusable. The chosen slot issues a fresh
+positive generation. The checker matches the emitted scan's initial index,
+guard, lookup, decision arguments, step and return against this argument.
+[Layout tests](../../queue/scan.mjs) exercise the compiled public API.
 
 These are conditional claims about the recognized code fragments. They do not
 verify map or vector implementations, scheduling code or all possible
@@ -107,7 +126,8 @@ on both the original and mutated web modules. Further mutations bypass
 task assignment, reuse a request number and omit a retirement increment.
 The checker must find a violation for each. Other controls change the
 deadline guard, reverse queue order, mutate the original map, admit a
-request past capacity or lose the request number on a full refusal. It also tests rejection of
+request past capacity or lose the request number on a full refusal.
+Two more controls skip a slot and read the wrong stamp key. It also tests rejection of
 missing preconditions, an unsupported operation and a solver reporting
 `unknown`. Timeouts, solver errors and inconsistent premises fail the run.
 

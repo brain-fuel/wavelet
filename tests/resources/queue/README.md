@@ -50,15 +50,27 @@ cannot confirm a clean connection. Never retry an uncertain commit.
 ## Evidence and limits
 
 The property suite installs its npm test dependencies in a temporary
-directory. It runs all eight laws through Hegel with seed 42 and a count of
+directory. It runs all ten laws through Hegel with seed 42 and a count of
 512. The direct queue check also runs seeds 42 and 7331 and requires the
-three deliberately broken implementations to fail.
+four deliberately broken implementations to fail.
 
-Eight [LawSpec properties](queue.lawspec) replay the real queue functions
+Ten [LawSpec properties](queue.lawspec) replay the real queue functions
 through [bindings](bindings.rs.wvl). A replay uses a logical identity
 and permits inspection of an unfinished trace. Its receipts cannot
-operate on a live opening. Reversing waiter order, disabling cancellation
-or restoring a refused request number must each fail a specific law.
+operate on a live opening. Reversing waiter order, disabling cancellation,
+restoring a refused request number or choosing a higher free slot must
+each fail a specific law.
+
+## Slot selection
+
+The dispatcher scans in increasing index order once it knows there is
+capacity. It skips occupied and retired slots, treating an absent entry
+as never used. A grant increments the chosen slot's generation.
+[Layout tests](scan.mjs) construct each combination of occupied, returned
+and retired slots in a previously issued prefix followed by a never-used
+suffix. They fill every opening, check exhaustion and drain the pool.
+This covers 1,635 layouts at capacities 1 through 6 and each position
+as the only opening at capacity 256.
 
 ## How long can a request wait?
 

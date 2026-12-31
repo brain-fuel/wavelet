@@ -160,10 +160,12 @@ or an escaping borrow is rejected.
 
 A factory may return a known operation, including a private operation
 from another module. For a single known target the checker follows
-forwarding helpers, explicit invocations and one bound Text, Int or Bool
-argument. A revocation takes effect on invocation. A returned reader
-keeps its known authority name. Multiple captures, unresolved prefixes
-and ambiguous targets fall back to the unknown case.
+forwarding helpers, explicit invocations and ordered prefixes of Text,
+Int and Bool arguments. When a wrapper reorders or aliases captured
+names, the checker follows each one to its use. A revocation takes effect
+on invocation. A returned reader keeps its known authority name.
+Unsupported captures, unresolved prefixes and ambiguous targets fall
+back to the unknown case.
 
 An unknown callback may invalidate a matching grant argument if its
 declared effects permit revocation. The checker rejects unresolved
@@ -246,7 +248,10 @@ freshness through repeated calls, equality across aliases, rejected casts,
 missing effects, arithmetic, ordering, printing and invalid entry results.
 All nine targets run the [same slot protocol](../stdlib/resources/pool_protocol.rs.wvl)
 used by the live pool. That covers checkout, release, capacity, retirement
-and draining. The [full pool](../tests/resources/pool/README.md) also needs
+and draining. The [scope tests](../tests/resources/portable/scope.rs.wvl)
+also use the actual pool scope and comparison function to distinguish
+replay from a live resource identity.
+The [full pool](../tests/resources/pool/README.md) also needs
 linear closures and maps and runs on the structured JavaScript and web paths.
 Include both `pool_protocol.rs.wvl` and `pool.rs.wvl` in explicit input lists.
 
@@ -269,8 +274,8 @@ Use `inspectState` to run a stateful continuation with the next owner
 and report. The [SQLite example](../tests/resources/transactions/README.md)
 checks a real connection out again after a successful rollback. A lost
 commit acknowledgement stops the one-slot pool before release. The
-[optional proofs](../tests/resources/pool/proof/README.md) cover individual
-slot decisions in the web output under explicit assumptions.
+[optional proofs](../tests/resources/pool/proof/README.md) cover slot decisions, search and
+queue progress in the web output under explicit assumptions.
 
 Run `bash tests/resources/identity/check.sh /path/to/wvl`. The
 [fixtures](../tests/resources/identity/) check literal and computed names,

@@ -50,7 +50,7 @@ bash tests/property/check.sh "$WVL"
 ```
 
 An optional [pool proof](../tests/resources/pool/proof/README.md) checks
-39 scalar and dispatcher claims and seven collection obligations over
+44 scalar and dispatcher claims and 13 collection obligations over
 the generated web code with Z3. It uses
 npm to install Acorn in a temporary directory and replays a solver witness
 against a weakened guard. Its premises include valid capacity counts.
@@ -88,7 +88,7 @@ The [grant checker](resources.md#grant-identity-and-lifetime) also tracks
 literal authority names and dynamically compares the grants passed to one
 JavaScript function. Summaries carry close and revoke effects through
 helpers, imports, recursion and known function values, including returned
-operations with one known scalar prefix. An opaque callback
+operations with several known scalar captures. An opaque callback
 can conservatively invalidate its grant arguments. In a JavaScript grant
 application, a nested function closes streams it opened unless it returns
 one successfully. Descriptor tests check cancellation, timeout, explicit
@@ -134,11 +134,13 @@ The [recovery test](../tests/resources/failure/run.mjs) retires an uncertain
 slot after an unexpected worker exit. The [deadline test](../tests/resources/deadlines/run.mjs)
 stops and joins a stalled child before settling its task. The supervisor
 checks time again on completion so a delayed timer cannot authorize reuse.
-The [restart test](../tests/resources/restart/README.md) replaces a killed
-supervisor. A generation stored with the SQLite intents fences an older
-worker. The replacement checks receipts before applying any missing
-writes. This test assumes a trusted adapter and ordered takeover of one
-database. It offers no guarantee for external effects or leader election.
+The [restart test](../tests/resources/restart/README.md) races two
+replacement supervisors. The first winner dies before committing. On a
+second race one supervisor commits and the loser must abandon its stale
+authorization. A later generation fences both a live supervisor and old
+workers. Recovery checks receipts before applying missing writes. The
+test assumes trusted participants and one SQLite database. It does not
+establish distributed election or safe replay of external effects.
 
 ## Dependency order for the remaining work
 
