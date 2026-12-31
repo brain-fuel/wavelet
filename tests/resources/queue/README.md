@@ -12,6 +12,7 @@ only to a temporary database.
 ```sh
 bash tests/resources/queue/check.sh "$WVL"
 bash tests/resources/race/check.sh "$WVL"
+bash tests/property/check.sh "$WVL"
 ```
 
 ## Owner protocol
@@ -45,6 +46,11 @@ finish or roll back before settlement. Retire the slot if the adapter
 cannot confirm a clean connection. Never retry an uncertain commit.
 
 ## Evidence and limits
+
+The property suite installs its npm test dependencies in a temporary
+directory. It runs all six laws through Hegel with seed 42 and a count of
+512. The direct queue check also runs seeds 42 and 7331 and requires the
+two deliberately broken implementations to fail.
 
 Six [LawSpec properties](queue.lawspec) replay the real queue functions
 through [bindings](bindings.rs.wvl). A replay uses a logical identity

@@ -43,6 +43,12 @@ spec hegel pool/pool.lawspec --bindings pool/bindings.rs.wvl \
     --bindings "$base/stdlib/resources/pool_protocol.rs.wvl" \
     --bindings "$base/stdlib/resources/pool.rs.wvl" --count 512 >report
 test "$(grep -c '^Hegel passed' report)" = 5
+cp -R "$base/tests/resources/queue" queue
+spec hegel queue/queue.lawspec --bindings queue/bindings.rs.wvl \
+    --bindings "$base/stdlib/resources/pool_protocol.rs.wvl" \
+    --bindings "$base/stdlib/resources/pool.rs.wvl" --seed 42 --count 512 >report
+test "$(grep -c '^Hegel passed' report)" = 6
+echo 'Hegel passed all six queue laws'
 spec hegel project/application.lawspec --units project --count 64
 for d in rs ml py ex logo lisp law; do
     "$wvl" convert forms.rs.wvl --to "$d" -o "$d"
