@@ -49,3 +49,5 @@ if sample "$tmp/loose.rs.wvl" > "$tmp/log" 2>&1; then
     exit 1
 fi
 grep -F 'failed law Only the holder' "$tmp/log"
+"$wvl" web ResourcePool "${pool[@]}" -o "$tmp/pool.mjs"
+node "$d/boundary.mjs" "$tmp/pool.mjs"
