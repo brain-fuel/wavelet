@@ -1,5 +1,17 @@
 module LawFormat
 
+import FormatTokens (
+    Tokens,
+    Token,
+    tokens,
+    logicalText,
+    physicalText,
+    raw,
+    row,
+    col,
+    comment,
+    pieceAt
+)
 import LawReader (
     Spec,
     Functions,
@@ -15,8 +27,43 @@ import LawReader (
 )
 
 export
+    FormatResult,
+    checkedFormat,
     pretty,
     render
+
+struct FormatResult
+{
+    text: Text,
+    error: Text
+}
+
+struct Level
+{
+    key: Text,
+    phase: Int,
+    opened: Int,
+    indent: Int
+}
+
+enum Levels
+{
+    Base,
+    Within(level: Level, parent: Levels)
+}
+
+struct Draft
+{
+    active: Level,
+    parent: Levels,
+    lines: Text,
+    live: Text,
+    previous: Text,
+    planned: Int,
+    through: Int,
+    groupedThrough: Int,
+    error: Text
+}
 
 // ref:DEC-wavelet-lawspec
 // Print the checked tree, never a recovered prefix. Unit, declaration,
@@ -379,5 +426,876 @@ fn render(s: Spec) -> Text
 
 fn pretty(input: Text) -> Text
 {
-    render(readSpec(input))
+    render(readSpec(logicalText(input)))
+}
+
+// Structured syntax also includes open models, imports and opaque declarations.
+// Keep their tokens in source order. Each level tracks its next legal section,
+// with the source index of its opener for diagnostics.
+fn initialDraft() -> Draft
+{
+    Draft(Level("", 0, -1, 0), Base(), "", "", "", 0, -1, -1, "")
+}
+
+fn kind(d: Draft) -> Text
+{
+    Level_key(Draft_active(d))
+}
+
+fn phase(d: Draft) -> Int
+{
+    Level_phase(Draft_active(d))
+}
+
+fn margin(d: Draft) -> Int
+{
+    Level_indent(Draft_active(d))
+}
+
+fn rejected(d: Draft, t: Tokens, i: Int, why: Text) -> Draft
+{
+    let location = join(number(row(t, i)), ":", number(col(t, i)));
+    with_Draft_error(d, join(location, ": ", why))
+}
+
+fn unexpected(d: Draft, t: Tokens, i: Int) -> Draft
+{
+    rejected(d, t, i, cat("unexpected ", raw(t, i)))
+}
+
+fn breakBefore(d: Draft, gap: Int) -> Draft
+{
+    if gap > Draft_planned(d)
+    {
+        with_Draft_planned(d, gap)
+    }
+    else
+    {
+        d
+    }
+}
+
+fn flush(d: Draft) -> Text
+{
+    if Draft_live(d) == ""
+    {
+        Draft_lines(d)
+    }
+    else
+    {
+        join(Draft_lines(d), Draft_live(d), "\n")
+    }
+}
+
+fn beginLine(d: Draft, text: Text, depth: Int) -> Draft
+{
+    let lines = flush(d);
+    let out = if lines != "" && Draft_planned(d) > 1
+    {
+        cat(lines, "\n")
+    }
+    else
+    {
+        lines
+    };
+    with_Draft_live(
+        with_Draft_lines(d, out),
+        cat(
+            spaces(
+                if depth > 30
+                {
+                    30
+                }
+                else
+                {
+                    depth
+                }
+            ),
+            text
+        )
+    )
+}
+
+fn spaceBefore(d: Draft, x: Text) -> Text
+{
+    let p = Draft_previous(d);
+    if p == "(" || p == "[" || p == "." || x == "," || x == ":" || x == "."
+        || x == ")" || x == "]" || (p == "{" && x == "}")
+    {
+        ""
+    }
+    else
+    {
+        " "
+    }
+}
+
+fn written(d: Draft, x: Text, n: Int) -> Draft
+{
+    let body = join(Draft_live(d), spaceBefore(d, x), x);
+    let printed = if Draft_planned(d) > 0 || Draft_live(d) == ""
+    {
+        beginLine(d, x, n)
+    }
+    else
+    {
+        if text_len(body) > 80 && Draft_live(d) != "law"
+            && !namedTitle(Draft_previous(d)) && Draft_previous(d) != "."
+        {
+            beginLine(d, x, n + 2)
+        }
+        else
+        {
+            with_Draft_live(d, body)
+        }
+    };
+    with_Draft_planned(with_Draft_previous(printed, x), 0)
+}
+
+fn enter(d: Draft, tag: Text, i: Int, n: Int) -> Draft
+{
+    let parent = Within(Draft_active(d), Draft_parent(d));
+    with_Draft_active(with_Draft_parent(d, parent), Level(tag, 0, i, n))
+}
+
+fn leave(d: Draft) -> Draft
+{
+    cases(
+        Draft_parent(d),
+        Base(), d,
+        Within(top, path), with_Draft_active(with_Draft_parent(d, path), top)
+    )
+}
+
+fn state(d: Draft, value: Int) -> Draft
+{
+    with_Draft_active(d, with_Level_phase(Draft_active(d), value))
+}
+
+fn ahead(t: Tokens, i: Int) -> Int
+{
+    if comment(t, i)
+    {
+        ahead(t, i + 1)
+    }
+    else
+    {
+        i
+    }
+}
+
+fn following(t: Tokens, i: Int) -> Text
+{
+    raw(t, ahead(t, i + 1))
+}
+
+fn startsWord(x: Text) -> Bool
+{
+    let a = if x == ""
+    {
+        0
+    }
+    else
+    {
+        char_code(text_at(x, 0))
+    };
+    (a >= 65 && a <= 90) || (a >= 97 && a <= 122) || a == 95
+}
+
+fn namedTitle(x: Text) -> Bool
+{
+    text_len(x) > 3 && text_slice(x, 0, 2) == "\"|"
+        && text_slice(x, text_len(x) - 1, text_len(x)) == "|"
+}
+
+fn openBracket(d: Draft, t: Tokens, i: Int, finish: Text) -> Draft
+{
+    enter(written(d, raw(t, i), margin(d)), finish, i, margin(d))
+}
+
+fn bracket(d: Draft, t: Tokens, i: Int) -> Draft
+{
+    let x = raw(t, i);
+    if x == "("
+    {
+        openBracket(d, t, i, ")")
+    }
+    else
+    {
+        if x == "["
+        {
+            openBracket(d, t, i, "]")
+        }
+        else
+        {
+            if x == "{"
+            {
+                breakBefore(openBracket(d, t, i, "}"), 1)
+            }
+            else
+            {
+                if kind(d) == x
+                {
+                    if x == "}"
+                    {
+                        written(
+                            breakBefore(leave(d), 1),
+                            x,
+                            margin(leave(d)) - 2
+                        )
+                    }
+                    else
+                    {
+                        leave(written(d, x, margin(d)))
+                    }
+                }
+                else
+                {
+                    unexpected(d, t, i)
+                }
+            }
+        }
+    }
+}
+
+fn mainBlock(key: Text) -> Bool
+{
+    key == "function" || key == "type" || key == "law"
+}
+
+fn needsOperand(x: Text) -> Bool
+{
+    x == "=" || x == "==" || x == "!=" || x == ">=" || x == "<=" || x == "<"
+        || x == ">" || x == "+" || x == "++" || x == "-" || x == "*" || x == "/"
+        || x == "%" || x == "and" || x == "or" || x == "implies" || x == "&&"
+        || x == "||" || x == "." || x == "," || x == "->" || x == "=>"
+        || x == ":" || x == "then" || x == "else" || x == "in" || x == "is"
+        || x == "of"
+}
+
+fn complete(d: Draft) -> Bool
+{
+    let k = kind(d);
+    let s = phase(d);
+    let previous = Draft_previous(d);
+    let done = if k == "law" || k == "if" || k == "function"
+    {
+        s == 2
+    }
+    else
+    {
+        if k == "unit" || k == "type" || k == "let" || k == "for" || k == "case"
+        {
+            s > 0
+        }
+        else
+        {
+            k == "definition" || k == "example" || k == "description"
+        }
+    };
+    done && !needsOperand(previous)
+}
+
+fn closeBlock(d: Draft, t: Tokens, i: Int) -> Draft
+{
+    let key = kind(d);
+    let end = ahead(t, i + 1);
+    let last = if key == "for"
+    {
+        ahead(t, end + 1)
+    }
+    else
+    {
+        end
+    };
+    let closed = if key == "for"
+    {
+        raw(t, last) == "all"
+    }
+    else
+    {
+        true
+    };
+    let out = leave(d);
+    let prepared = breakBefore(
+        out,
+        if key == "unit"
+        {
+            2
+        }
+        else
+        {
+            1
+        }
+    );
+    if !complete(d) || raw(t, end) != key || !closed
+    {
+        rejected(d, t, i, cat("unmatched or incomplete end ", raw(t, end)))
+    }
+    else
+    {
+        with_Draft_through(written(prepared, "end", margin(out)), last)
+    }
+}
+
+fn firstUnit(d: Draft, t: Tokens, i: Int) -> Draft
+{
+    if raw(t, i) == "unit" && startsWord(following(t, i))
+    {
+        enter(written(breakBefore(d, 2), "unit", 0), "unit", i, 0)
+    }
+    else
+    {
+        rejected(d, t, i, "expected a named unit")
+    }
+}
+
+fn startDecl(d: Draft, t: Tokens, i: Int) -> Draft
+{
+    let x = raw(t, i);
+    let after = following(t, i);
+    let valid = if x == "law"
+    {
+        namedTitle(after)
+    }
+    else
+    {
+        startsWord(after)
+    };
+    let gap = if mainBlock(x) || phase(d) == 0
+    {
+        2
+    }
+    else
+    {
+        1
+    };
+    let out = written(breakBefore(state(d, 1), gap), x, 0);
+    if !valid
+    {
+        rejected(d, t, i, cat("expected name after ", x))
+    }
+    else
+    {
+        if mainBlock(x)
+        {
+            enter(out, x, i, 2)
+        }
+        else
+        {
+            out
+        }
+    }
+}
+
+fn topLevel(d: Draft, t: Tokens, i: Int) -> Draft
+{
+    let x = raw(t, i);
+    let p = Draft_previous(d);
+    let a = following(t, i);
+    let decl = mainBlock(x) || x == "handle" || x == "import" || a == "of"
+        || a == "::";
+    let index = Level_opened(Draft_active(d));
+    if x == "unit"
+    {
+        unexpected(d, t, i)
+    }
+    else
+    {
+        if i == ahead(t, index + 1) || p == "." || p == "of" || p == "as"
+            || p == "handle" || p == "import"
+        {
+            written(d, x, 0)
+        }
+        else
+        {
+            if decl
+            {
+                startDecl(d, t, i)
+            }
+            else
+            {
+                if phase(d) == 0 && x != "."
+                {
+                    unexpected(d, t, i)
+                }
+                else
+                {
+                    written(d, x, 0)
+                }
+            }
+        }
+    }
+}
+
+fn sectionStart(d: Draft, t: Tokens, i: Int) -> Draft
+{
+    let x = raw(t, i);
+    let a = following(t, i);
+    let good = if x == "example"
+    {
+        phase(d) == 2 && namedTitle(a)
+    }
+    else
+    {
+        a == ":" && (x == "description" || (phase(d) == 1 && x == "definition"))
+    };
+    let updated = if x == "definition"
+    {
+        state(d, 2)
+    }
+    else
+    {
+        d
+    };
+    if !good
+    {
+        unexpected(d, t, i)
+    }
+    else
+    {
+        enter(
+            written(breakBefore(updated, 1), x, margin(d)),
+            x,
+            i,
+            margin(d) + 2
+        )
+    }
+}
+
+fn transition(d: Draft, x: Text, step: Int, split: Bool) -> Draft
+{
+    let n = margin(d) - 2;
+    let ready = if split
+    {
+        breakBefore(d, 1)
+    }
+    else
+    {
+        d
+    };
+    breakBefore(state(written(ready, x, n), step), 1)
+}
+
+fn heading(d: Draft, t: Tokens, i: Int) -> Draft
+{
+    let x = raw(t, i);
+    let key = kind(d);
+    let n = margin(d) - 2;
+    if x == "is"
+    {
+        if key == "function" && (phase(d) != 1 || Draft_previous(d) == "->")
+        {
+            rejected(d, t, i, "expected function result type")
+        }
+        else
+        {
+            if key == "type"
+            {
+                state(written(d, x, n), 1)
+            }
+            else
+            {
+                transition(
+                    d,
+                    x,
+                    if key == "law"
+                    {
+                        1
+                    }
+                    else
+                    {
+                        2
+                    },
+                    false
+                )
+            }
+        }
+    }
+    else
+    {
+        if x == "->" && key == "function"
+        {
+            state(written(d, x, n), 1)
+        }
+        else
+        {
+            written(d, x, n)
+        }
+    }
+}
+
+fn bodyStart(d: Draft, t: Tokens, i: Int) -> Draft
+{
+    let x = raw(t, i);
+    let k = if x == "first"
+    {
+        "case"
+    }
+    else
+    {
+        x
+    };
+    let a = following(t, i);
+    let b = following(t, ahead(t, i + 1));
+    let valid = if x == "let"
+    {
+        startsWord(a) && b == "="
+    }
+    else
+    {
+        if x == "for"
+        {
+            a == "all"
+        }
+        else
+        {
+            x != "first" || b == "case"
+        }
+    };
+    if valid
+    {
+        enter(written(d, x, margin(d)), k, i, margin(d) + 2)
+    }
+    else
+    {
+        unexpected(d, t, i)
+    }
+}
+
+fn branchToken(d: Draft, t: Tokens, i: Int) -> Draft
+{
+    let x = raw(t, i);
+    let k = kind(d);
+    let a = following(t, i);
+    let n = margin(d);
+    let s = phase(d);
+    let header = if s == 0
+        && (k == "case" || k == "if" || k == "let" || k == "for")
+    {
+        n - 2
+    }
+    else
+    {
+        n
+    };
+    if x == "if" || x == "let" || (x == "first" && a == "matching")
+        || (x == "for" && a == "all")
+    {
+        bodyStart(d, t, i)
+    }
+    else
+    {
+        if (x == "in" && k == "let" && s == 0)
+            || (x == "then" && k == "if" && s == 0)
+            || (x == "=>" && k == "for" && s == 0)
+            || (x == ":" && k == "case" && s == 0)
+        {
+            transition(d, x, 1, false)
+        }
+        else
+        {
+            if x == "else" && k == "if" && s == 1
+            {
+                transition(d, x, 2, true)
+            }
+            else
+            {
+                if k == "case" && (x == "when" || x == "otherwise")
+                {
+                    written(breakBefore(d, 1), x, n)
+                }
+                else
+                {
+                    written(d, x, header)
+                }
+            }
+        }
+    }
+}
+
+fn inside(d: Draft, t: Tokens, i: Int) -> Draft
+{
+    let x = raw(t, i);
+    let k = kind(d);
+    let header = (k == "function" && phase(d) < 2)
+        || ((k == "law" || k == "type") && phase(d) == 0);
+    if k == ""
+    {
+        firstUnit(d, t, i)
+    }
+    else
+    {
+        if k == "unit"
+        {
+            topLevel(d, t, i)
+        }
+        else
+        {
+            if header
+            {
+                heading(d, t, i)
+            }
+            else
+            {
+                if k == "law"
+                {
+                    sectionStart(d, t, i)
+                }
+                else
+                {
+                    if (
+                        k == "}"
+                            && (
+                            following(t, i) == "of" || following(t, i) == "::"
+                        )
+                    ) || (k == "example" && x == "expect")
+                    {
+                        written(breakBefore(d, 1), x, margin(d))
+                    }
+                    else
+                    {
+                        if (
+                            k == "definition" || k == "description"
+                                || k == "example"
+                        ) && x == ":"
+                        {
+                            transition(d, x, 1, false)
+                        }
+                        else
+                        {
+                            branchToken(d, t, i)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn tripleAt(t: Tokens, i: Int) -> Bool
+{
+    raw(t, i) == "\"\"" && raw(t, i + 2) == "\"\"" && row(t, i) == row(t, i + 2)
+        && col(t, i) + 2 == col(t, i + 1)
+        && col(t, i + 1) + text_len(raw(t, i + 1)) == col(t, i + 2)
+}
+
+// The scalar grammar distinguishes a negative constant from subtraction.
+// Do not turn f -1 into f - 1 or x-1 into x -1.
+fn adjacent(t: Tokens, i: Int) -> Bool
+{
+    i >= 0 && i + 1 < Tokens_size(t) && row(t, i) == row(t, i + 1)
+        && col(t, i) + text_len(raw(t, i)) == col(t, i + 1)
+}
+
+fn signedNumber(t: Tokens, i: Int) -> Bool
+{
+    let before = raw(t, i - 1);
+    let after = raw(t, i + 1);
+    let initial = if after == ""
+    {
+        0
+    }
+    else
+    {
+        char_code(text_at(after, 0))
+    };
+    raw(t, i) == "-" && initial >= 48 && initial <= 57 && adjacent(t, i)
+        && (
+        !adjacent(t, i - 1) || needsOperand(before) || before == "("
+            || before == "["
+    )
+}
+
+fn groupEnd(t: Tokens, i: Int) -> Int
+{
+    if tripleAt(t, i)
+    {
+        i + 2
+    }
+    else
+    {
+        if (raw(t, i) == "+" && raw(t, i + 1) == "+") || signedNumber(t, i)
+        {
+            i + 1
+        }
+        else
+        {
+            i
+        }
+    }
+}
+
+fn groupWord(t: Tokens, i: Int, end: Int) -> Text
+{
+    if end == i
+    {
+        raw(t, i)
+    }
+    else
+    {
+        if end == i + 1
+        {
+            cat(raw(t, i), raw(t, i + 1))
+        }
+        else
+        {
+            join(raw(t, i), raw(t, i + 1), raw(t, i + 2))
+        }
+    }
+}
+
+fn single(d: Draft, t: Tokens, i: Int) -> Draft
+{
+    let x = raw(t, i);
+    if i <= Draft_through(d)
+    {
+        written(d, x, margin(d))
+    }
+    else
+    {
+        if x == "end"
+        {
+            closeBlock(d, t, i)
+        }
+        else
+        {
+            if x == "(" || x == "[" || x == "{" || x == ")" || x == "]"
+                || x == "}"
+            {
+                bracket(d, t, i)
+            }
+            else
+            {
+                inside(d, t, i)
+            }
+        }
+    }
+}
+
+fn processToken(d: Draft, t: Tokens, i: Int) -> Draft
+{
+    let end = groupEnd(t, i);
+    let word = groupWord(t, i, end);
+    if Token_invalid(pieceAt(t, i))
+    {
+        rejected(d, t, i, "invalid or unterminated token")
+    }
+    else
+    {
+        if comment(t, i)
+        {
+            breakBefore(
+                with_Draft_previous(
+                    written(breakBefore(d, 1), word, margin(d)),
+                    Draft_previous(d)
+                ),
+                1
+            )
+        }
+        else
+        {
+            if end > i
+            {
+                with_Draft_groupedThrough(written(d, word, margin(d)), end)
+            }
+            else
+            {
+                single(d, t, i)
+            }
+        }
+    }
+}
+
+fn walk(d: Draft, t: Tokens, i: Int, limit: Int) -> Draft
+{
+    let half = (i + limit) / 2;
+    if i >= limit || Draft_error(d) != ""
+    {
+        d
+    }
+    else
+    {
+        if limit - i > 48
+        {
+            walk(walk(d, t, i, half), t, half, limit)
+        }
+        else
+        {
+            if i <= Draft_groupedThrough(d)
+            {
+                walk(d, t, i + 1, limit)
+            }
+            else
+            {
+                walk(processToken(d, t, i), t, i + 1, limit)
+            }
+        }
+    }
+}
+
+fn equalTokens(a: Tokens, b: Tokens, i: Int, end: Int) -> Bool
+{
+    let half = (i + end) / 2;
+    if i >= end
+    {
+        true
+    }
+    else
+    {
+        if end - i > 48
+        {
+            equalTokens(a, b, i, half) && equalTokens(a, b, half, end)
+        }
+        else
+        {
+            raw(a, i) == raw(b, i) && comment(a, i) == comment(b, i)
+                && !Token_invalid(pieceAt(b, i))
+                && equalTokens(a, b, i + 1, end)
+        }
+    }
+}
+
+fn verifyLayout(a: Tokens, output: Text) -> FormatResult
+{
+    let printed = physicalText(output);
+    let unfolded = logicalText(printed);
+    let b = tokens(unfolded, "law");
+    if unfolded == output && Tokens_size(a) == Tokens_size(b)
+        && equalTokens(a, b, 0, Tokens_size(a))
+    {
+        FormatResult(printed, "")
+    }
+    else
+    {
+        FormatResult("", "refused a change to LawSpec tokens")
+    }
+}
+
+fn checkedFormat(input: Text) -> FormatResult
+{
+    let t = tokens(logicalText(input), "law");
+    let d = walk(initialDraft(), t, 0, Tokens_size(t));
+    if Draft_error(d) != ""
+    {
+        FormatResult("", Draft_error(d))
+    }
+    else
+    {
+        if kind(d) != ""
+        {
+            FormatResult("", cat("missing end of ", kind(d)))
+        }
+        else
+        {
+            if Draft_previous(d) != "unit"
+            {
+                FormatResult("", "expected a complete unit")
+            }
+            else
+            {
+                verifyLayout(t, flush(d))
+            }
+        }
+    }
 }

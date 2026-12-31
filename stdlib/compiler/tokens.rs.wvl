@@ -16,6 +16,8 @@ export
     Tokens,
     pieceAt,
     appendToken,
+    logicalText,
+    physicalText,
     tokens,
     raw,
     row,
@@ -25,6 +27,21 @@ export
     cat,
     join,
     decimal
+
+struct Fragment
+{
+    start: Int,
+    out: Text
+}
+
+struct Line
+{
+    start: Int,
+    col: Int,
+    last: Int,
+    space: Int,
+    out: Text
+}
 
 struct Token
 {
@@ -416,4 +433,139 @@ fn tokens(input: Text, dialect: Text) -> Tokens
             byte_len(b)
         )
     )
+}
+
+// A backslash followed by a newline and a column-one bar is a physical
+// continuation. Unfold before scanning, even inside literals and comments.
+fn unfold(b: Bytes, i: Int, end: Int, f: Fragment) -> Fragment
+{
+    let mid = i + (end - i) / 2;
+    let stop = if at(b, i + 1) == 13
+    {
+        i + 2
+    }
+    else
+    {
+        i + 1
+    };
+    if end - i > 96
+    {
+        unfold(b, mid, end, unfold(b, i, mid, f))
+    }
+    else
+    {
+        if i >= end
+        {
+            f
+        }
+        else
+        {
+            if at(b, i) == 92 && at(b, stop) == 10 && at(b, stop + 1) == 124
+            {
+                unfold(
+                    b,
+                    stop + 2,
+                    end,
+                    Fragment(
+                        stop + 2,
+                        cat(
+                            Fragment_out(f),
+                            decode_utf8(byte_slice(b, Fragment_start(f), i))
+                        )
+                    )
+                )
+            }
+            else
+            {
+                unfold(b, i + 1, end, f)
+            }
+        }
+    }
+}
+
+fn logicalText(input: Text) -> Text
+{
+    let b = utf8(input);
+    let f = unfold(b, 0, byte_len(b), Fragment(0, ""));
+    if Fragment_start(f) == 0
+    {
+        input
+    }
+    else
+    {
+        cat(
+            Fragment_out(f),
+            decode_utf8(byte_slice(b, Fragment_start(f), byte_len(b)))
+        )
+    }
+}
+
+// Count UTF-8 leading bytes. A line of exactly 80 needs no continuation.
+// Prefer a nearby word boundary when a token spans the remaining columns.
+fn foldLine(b: Bytes, i: Int, l: Line) -> Line
+{
+    let end = Line_last(l);
+    let space = Line_space(l);
+    let point = if space > end - 20 && space > Line_start(l)
+    {
+        space
+    }
+    else
+    {
+        end
+    };
+    let prefix = decode_utf8(byte_slice(b, Line_start(l), point));
+    let out = join(Line_out(l), prefix, "\\\n|");
+    wrap(b, point, i + 1, Line(point, 1, 0, 0, out))
+}
+
+fn wrap(b: Bytes, i: Int, end: Int, l: Line) -> Line
+{
+    let mid = i + (end - i) / 2;
+    let c = at(b, i);
+    let space = if c == 32
+    {
+        i
+    }
+    else
+    {
+        Line_space(l)
+    };
+    if end - i > 1
+    {
+        wrap(b, mid, end, wrap(b, i, mid, l))
+    }
+    else
+    {
+        if i >= end || (c >= 128 && c <= 191)
+        {
+            l
+        }
+        else
+        {
+            if c == 10
+            {
+                Line(Line_start(l), 0, 0, 0, Line_out(l))
+            }
+            else
+            {
+                if Line_col(l) == 80
+                {
+                    foldLine(b, i, l)
+                }
+                else
+                {
+                    Line(Line_start(l), Line_col(l) + 1, i, space, Line_out(l))
+                }
+            }
+        }
+    }
+}
+
+fn physicalText(source: Text) -> Text
+{
+    let b = utf8(source);
+    let l = wrap(b, 0, byte_len(b), Line(0, 0, 0, 0, ""));
+    let suffix = decode_utf8(byte_slice(b, Line_start(l), byte_len(b)));
+    cat(Line_out(l), suffix)
 }

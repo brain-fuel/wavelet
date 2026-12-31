@@ -1,0 +1,27 @@
+-- Scopes and escaped strings stay intact.
+unit sample.formatter
+type Flag is one of On Off end type
+function flip (value of type Flag) -> Flag is
+  first matching case of value:
+    when On then Off
+    otherwise On
+  end case
+end function
+
+law "|Twice is identity| is
+  definition:
+    for all (v of type Flag) =>
+      let after = flip v in
+        -- The second call must use the first result.
+        flip after = v
+      end let
+    end for all
+  end definition
+end law
+
+law "|Dashes and triple quotes| is
+  definition:
+    """||""" = """||""" and "-- dashes" ++ "Ω" = "-- dashesΩ"
+  end definition
+end law
+end unit

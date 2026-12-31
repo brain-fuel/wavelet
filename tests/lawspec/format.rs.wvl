@@ -11,6 +11,8 @@ import LawReader (
     validSpec
 )
 import LawFormat (
+    FormatResult,
+    checkedFormat,
     pretty
 )
 import LawSpec (
@@ -159,6 +161,63 @@ fn invalid() -> Bool
         && source(bad) == "" && source(missing) == "" && source(badType) == ""
 }
 
+fn refused(source: Text) -> Bool
+{
+    let output = checkedFormat(source);
+    FormatResult_text(output) == "" && FormatResult_error(output) != ""
+}
+
+fn rejectsMalformed() -> Bool
+{
+    let prefix = "unit app law \"|claimed| is definition:";
+    let end = " end definition end law end unit";
+    refused("") && refused("-- only") && refused("unit name end unit")
+        && refused(
+        "unit a function x (x :: Bool) -> is true end function end unit"
+    ) && refused(text_concat(prefix, end))
+        && refused(text_concat(prefix, " true end law end unit"))
+        && refused(text_concat(prefix, " \"not closed"))
+        && refused(text_concat(text_concat(prefix, " [x)"), end))
+        && refused(text_concat(text_concat(prefix, " 2 ="), end))
+        && refused(text_concat(text_concat(prefix, " if x then 2 end if"), end))
+        && refused(
+        text_concat(text_concat(prefix, " let a = x in b end if"), end)
+    )
+}
+
+fn checked(source: Text) -> Bool
+{
+    let output = checkedFormat(source);
+    let text = FormatResult_text(output);
+    FormatResult_error(output) == "" && text != ""
+        && FormatResult_text(checkedFormat(text)) == text
+}
+
+fn scalarConditions() -> Bool
+{
+    let head = "unit a function inc(n::Int32)->Int32 is n-1 end function ";
+    let claim =
+        "law \"|negative| is definition: apply law \"|idempotent| inc end\
+| definition ";
+    let tail =
+        "example \"|below|: x=-2 expect inc x=-3 end example end law end unit";
+    let input = text_concat(head, text_concat(claim, tail));
+    let text = FormatResult_text(checkedFormat(input));
+    checked(input) && validSpec(readSpec(text)) && pretty(text) == pretty(input)
+}
+
+fn structured() -> Bool
+{
+    let prefix =
+        "-- before\nunit a type Label is a record { text :: Text } end type ";
+    let claim = "law \"|comments| is definition: -- end unit\n";
+    let rest =
+        "for all (x of type Text) => x ++ \"--\" = x ++ \"--\" end for all end\
+| definition end law end unit";
+    checked(text_concat(prefix, text_concat(claim, rest))) && rejectsMalformed()
+        && scalarConditions()
+}
+
 fn main() -> Int
 {
     let text = beta();
@@ -186,7 +245,14 @@ fn main() -> Int
                 }
                 else
                 {
-                    42
+                    if structured()
+                    {
+                        42
+                    }
+                    else
+                    {
+                        5
+                    }
                 }
             }
         }
