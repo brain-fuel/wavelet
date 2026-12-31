@@ -1,0 +1,60 @@
+module Receipt
+
+import PoolProtocol (
+    sameIdentity,
+    receiptDecision
+)
+import Transfer (
+    Ticket,
+    Amount,
+    identify,
+    redeem
+)
+
+export
+    KeyView,
+    StampView,
+    inspect,
+    release
+
+type KeyView = borrow ResourceId
+type StampView = borrow Int
+
+// Forward two views through a checked call. The one-slot trace
+// leaves the authoritative pool key and current stamp unchanged.
+fn inspect(
+    pool: KeyView,
+    stamp: StampView,
+    key: KeyView,
+    generation: StampView,
+    depth: Int
+) -> Int
+    requires
+    {
+        depth >= 0
+    }
+{
+    if depth == 0
+    {
+        receiptDecision(
+            sameIdentity(read(pool), read(key)),
+            1,
+            0,
+            read(stamp),
+            read(generation),
+            false
+        )
+    }
+    else
+    {
+        inspect(pool, stamp, key, generation, depth - 1)
+    }
+}
+
+// Each receipt component moves once. The pool inputs remain reusable.
+fn release(pool: KeyView, stamp: StampView, key: Ticket, generation: Amount) ->
+    Int
+{
+    let same = sameIdentity(read(pool), identify(key));
+    receiptDecision(same, 1, 0, read(stamp), redeem(generation), true)
+}

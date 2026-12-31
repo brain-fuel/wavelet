@@ -55,10 +55,44 @@ fixture tokenOutput 'fn main()->Ticket needs {State} {ticket()}'
 fixture input 'fn main(x:Amount)->Int { redeem(x) }'
 fixture tokenInput 'fn main(x:Ticket)->Int {let id=identify(x);42}'
 
-# A scalar signature must not silently become a borrow, function or record.
-fixture borrowed 'type Ref=borrow Int
-fn get(r:Ref)->Int { read(r) }
-fn main()->Int {get(borrow(42))}'
+# Borrowed scalars may be read or forwarded, never captured or returned.
+body consumeBorrow 'consume(borrow(42))'
+body readRaw 'read(42)'
+body borrowOwner 'read(borrow(reserve(42)))'
+body borrowTicket 'let r=borrow(ticket());42'
+fixture borrowInput 'type Ref=borrow Int
+fn main(r:Ref)->Int{read(r)}'
+fixture keyInput 'type Ref=borrow ResourceId
+fn main(r:Ref)->Int{42}'
+fixture escape 'type Ref=borrow Int
+fn escape(r:Ref)->Ref{r}
+fn main()->Int{read(escape(borrow(42)))}'
+fixture keyEscape 'type Ref=borrow ResourceId
+fn escape(r:Ref)->Ref{r}
+fn main()->Int{42}'
+fixture capture 'type Ref=borrow Int
+type Reader=fn(Int)->Int
+fn add(r:Ref,n:Int)->Int{read(r)+n}
+fn stash(r:Ref)->Reader{add(r)}
+fn main()->Int{42}'
+fixture borrowField 'type Ref=borrow Int
+struct Box{r:Ref}
+fn main()->Int{42}'
+fixture borrowCollection 'type Ref=borrow ResourceId
+type Refs=Vec<Ref>
+fn main()->Int{42}'
+fixture rawView 'type Ref=borrow Int
+fn inspect(r:Ref)->Int{read(r)}
+fn main()->Int{inspect(42)}'
+fixture viewMismatch 'type Ref=borrow Int
+fn inspect(r:Ref)->Int{read(r)}
+fn main()->Int needs {State}{inspect(borrow(fresh_resource()))}'
+
+# Record borrows and other unsupported signatures stay out of the scalar ABI.
+fixture borrowed 'struct Pair{key:Int}
+type Ref=borrow Pair
+fn get(r:Ref)->Int {Pair_key(read(r))}
+fn main()->Int {get(borrow(Pair(42)))}'
 fixture once 'type Once=once fn(Int)->Int
 fn use(f:Once)->Int { invoke(f,42) }
 fn main()->Int {42}'
@@ -84,6 +118,13 @@ for target do
         echo "$target transfer returned $answer" >&2
         exit 1
     fi
+    answer=$("$compiler" run --target "$target" --entry BorrowTrace.main \
+        "$base/../../../stdlib/resources/pool_protocol.rs.wvl" \
+        "$base/transfer.rs.wvl" "$base/receipt.rs.wvl" "$base/borrow.rs.wvl")
+    if [[ "$answer" != 42 ]]; then
+        echo "$target borrow returned $answer" >&2
+        exit 1
+    fi
     for id in duplicate moved twice sameCall; do
         reject "$id" 'duplicate linear use'
     done
@@ -100,7 +141,18 @@ for target do
     reject missingEffect 'undeclared effects'
     reject field 'borrowed, mutable or linear field'
     reject nested 'invalid or cyclic type alias'
-    for id in output tokenOutput input tokenInput; do
+    reject consumeBorrow 'invalid consume'
+    reject readRaw 'invalid read'
+    reject borrowOwner 'invalid capability'
+    reject borrowTicket 'invalid capability'
+    reject escape 'invalid or cyclic signature escape'
+    reject keyEscape 'invalid or cyclic signature escape'
+    reject capture 'escaping borrow or mutable capture'
+    reject borrowField 'invalid or cyclic signature Box_r'
+    reject borrowCollection 'invalid collection element'
+    reject rawView ': expected'
+    reject viewMismatch ': expected'
+    for id in output tokenOutput input tokenInput borrowInput keyInput; do
         reject "$id" 'expected an exported nullary entry'
     done
     if [[ "$target" != js ]]; then
@@ -108,5 +160,5 @@ for target do
             reject "$id" 'unsupported signature'
         done
     fi
-    echo "$target linear handoff and rejection checks passed"
+    echo "$target linear handoff, immutable borrow and rejection checks passed"
 done

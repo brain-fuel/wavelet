@@ -1,0 +1,46 @@
+module BorrowTrace
+
+import Receipt (
+    inspect,
+    release
+)
+import Transfer (
+    reserve,
+    pass,
+    ticket
+)
+import PoolProtocol (
+    live,
+    stale,
+    returned,
+    wrongPool,
+    returnedAlready,
+    nextStamp
+)
+
+export
+    main
+
+fn main() -> Int needs { State }
+{
+    let pool = fresh_resource();
+    let expected = borrow(pool);
+    let stamp = borrow(2);
+    let current = inspect(expected, stamp, expected, stamp, 32);
+    let previous = inspect(expected, stamp, expected, borrow(1), 1);
+    let foreign = release(expected, stamp, ticket(), reserve(2));
+    let owner = pass(linear(pool), 4);
+    let done = release(expected, stamp, owner, reserve(read(stamp)));
+    let after = borrow(nextStamp(read(stamp), done));
+    let repeat = inspect(expected, after, expected, stamp, 2);
+    if current == live() && previous == stale() && foreign == wrongPool()
+        && done == returned() && repeat == returnedAlready()
+        && read(expected) == pool && read(stamp) == 2 && read(after) == -2
+    {
+        42
+    }
+    else
+    {
+        0
+    }
+}

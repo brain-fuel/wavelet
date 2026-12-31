@@ -464,16 +464,15 @@ fn moduleInput(src: Source, iface: Interface, collecting: Bool, ends: Endings)
     ModuleInput(src, iface, links, ends)
 }
 
-// Only called for checked procedures. Match the scalar operands that
-// IRLower already emits for linear and consume. Keep borrows, closures
-// and other linear payloads outside the scalar calling convention.
-// Entry validation sees the declared type. Never erase a linear type
-// on that boundary, even if the set of permitted entry types changes.
-fn scalarCarrier(t: Ty, entry: Bool) -> Text
+// Only called for checked procedures. IRLower uses the underlying
+// scalar for linear/consume and borrow/read. Borrowed values may
+// cross a helper boundary only as inputs. Keep the declared type
+// at the entry boundary even if entry validation later changes.
+fn scalarCarrier(t: Ty, entry: Bool, input: Bool) -> Text
 {
-    if !entry && Ty_kind(t) == "linear"
+    if !entry && (Ty_kind(t) == "linear" || (input && Ty_kind(t) == "borrow"))
     {
-        linearCarrier(Args_get(Ty_args(t), 0))
+        scalarPayload(Args_get(Ty_args(t), 0))
     }
     else
     {
@@ -481,7 +480,7 @@ fn scalarCarrier(t: Ty, entry: Bool) -> Text
     }
 }
 
-fn linearCarrier(t: Ty) -> Text
+fn scalarPayload(t: Ty) -> Text
 {
     let n = Ty_name(t);
     if Ty_kind(t) == "name" && (n == "Int" || n == "ResourceId")
@@ -505,7 +504,7 @@ fn parameters(args: Args, i: Int, names: Names, entry: Bool) -> Names
         parameters(
             args,
             i + 1,
-            Names_push(names, scalarCarrier(Args_get(args, i), entry)),
+            Names_push(names, scalarCarrier(Args_get(args, i), entry, true)),
             entry
         )
     }
@@ -546,7 +545,7 @@ fn appendBlock(m: ModuleInput, n: Node, block: Block, out: Output, found: Bool)
         block,
         name,
         parameters(Ty_args(sig), 0, Names_empty(), entry),
-        scalarCarrier(result_type(sig), entry),
+        scalarCarrier(result_type(sig), entry, false),
         entry,
         ModuleInput_links(m)
     );
