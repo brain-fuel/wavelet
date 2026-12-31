@@ -21,4 +21,18 @@ law "|Records compare inside nested products| is
     end for all
   end definition
 end law
+law "|Missing and present samples can both be observed| is
+  definition:
+    for all (x of type Maybe Int64) =>
+      x = Absent implies x != Present 1
+    end for all
+  end definition
+end law
+law "|A present sample can satisfy a guard| is
+  definition:
+    for all (x of type Maybe Int64) =>
+      x != Absent implies x = x
+    end for all
+  end definition
+end law
 end unit

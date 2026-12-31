@@ -1,4 +1,4 @@
-unit atlas.divider
+unit example.divider
 
 handle Layout
 initial of type () -> Layout

@@ -73,13 +73,37 @@ fn checks(v: Text, full: Bool) -> Steps
     let g = add(f, "run examples/armboot", "42");
     let h = add(g, "run tools/studio/holes.rs.wvl", "42");
     let i = add(h, "project . json", "42");
+    let j = add(i, "project . lawspec", "42");
+    let k = add(j, "spec test compiler/lawspec/rules.lawspec", "");
+    let l = add(
+        k,
+        "spec graph tests/lawspec/project",
+        "2 units, 1 import\nexample.events\nexample.application"
+    );
+    let m = add(
+        l,
+        "spec test tests/lawspec/project/application.lawspec --units tests/lawspec/project",
+        ""
+    );
+    let data = add(m, "spec test tests/lawspec/units/data.lawspec", "");
+    let bound = add(
+        data,
+        "spec test tests/lawspec/units/counter.lawspec --bindings tests/lawspec/units/counter.rs.wvl",
+        ""
+    );
     if full
     {
-        qualify(i)
+        qualify(
+            add(
+                bound,
+                "spec test tests/lawspec/units/divider.lawspec --target browser --bindings tests/lawspec/units/divider.rs.wvl",
+                ""
+            )
+        )
     }
     else
     {
-        i
+        bound
     }
 }
 

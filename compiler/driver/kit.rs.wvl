@@ -48,7 +48,8 @@ export
     bootstrap,
     modelFiles,
     TargetInvocation,
-    targetCommand
+    targetCommand,
+    pageCommand
 
 // A seed supplies file transport and immutable host bindings. Command parsing,
 // module loading policy, diagnostics and the selection of emitters live here.
@@ -69,7 +70,7 @@ struct TargetInvocation
 
 fn version() -> Text
 {
-    "0.25.0-beta.2"
+    "0.25.0-beta.3"
 }
 
 fn error(req: Request, reason: Text) -> Request
@@ -340,7 +341,7 @@ fn execute(rt: Runtime, request: Request, sources: Blobs) -> Result
 fn bootstrap() -> Names
 {
     let list0 = Names_empty();
-    let list1 = Names_push(list0, "compiler/scanner/bytes.rs.wvl");
+    let list1 = Names_push(list0, "stdlib/compiler/bytes.rs.wvl");
     let list2 = Names_push(list1, "compiler/parser/expr.rs.wvl");
     let list3 = Names_push(list2, "compiler/parser/function.rs.wvl");
     let list4 = Names_push(list3, "compiler/parser/header.rs.wvl");
@@ -354,7 +355,7 @@ fn bootstrap() -> Names
     let list12 = Names_push(list11, "compiler/resolve/spans.rs.wvl");
     let list13 = Names_push(list12, "compiler/types/application.rs.wvl");
     let list14 = Names_push(list13, "compiler/types/coverage.rs.wvl");
-    let list15 = Names_push(list14, "compiler/types/data.rs.wvl");
+    let list15 = Names_push(list14, "stdlib/compiler/types.rs.wvl");
     let list16 = Names_push(list15, "compiler/types/expr.rs.wvl");
     let list17 = Names_push(list16, "compiler/types/flow.rs.wvl");
     let list18 = Names_push(list17, "compiler/types/function.rs.wvl");
@@ -391,7 +392,7 @@ fn bootstrap() -> Names
     let list49 = Names_push(list48, "stdlib/lawspec/solver.rs.wvl");
     let list50 = Names_push(list49, "stdlib/lawspec/portable.rs.wvl");
     let list51 = Names_push(list50, "compiler/driver/lawspec.rs.wvl");
-    let list52 = Names_push(list51, "compiler/format/tokens.rs.wvl");
+    let list52 = Names_push(list51, "stdlib/compiler/tokens.rs.wvl");
     let list53 = Names_push(list52, "compiler/format/rust.rs.wvl");
     let list54 = Names_push(list53, "compiler/format/views.rs.wvl");
     let list55 = Names_push(list54, "compiler/format/lisp.rs.wvl");
@@ -418,11 +419,12 @@ fn bootstrap() -> Names
     let list76 = Names_push(list75, "compiler/views/stream.rs.wvl");
     let list77 = Names_push(list76, "compiler/views/unit.rs.wvl");
     let list78 = Names_push(list77, "compiler/driver/flat.rs.wvl");
-    let list79 = Names_push(list78, "compiler/driver/law_emit.rs.wvl");
-    let list80 = Names_push(list79, "compiler/driver/law_program.rs.wvl");
-    let list81 = Names_push(list80, "compiler/driver/law_terms.rs.wvl");
-    let list82 = Names_push(list81, "compiler/driver/law_unit.rs.wvl");
-    Names_push(list82, "compiler/lawspec/rules.rs.wvl")
+    let list79 = Names_push(list78, "stdlib/lawspec/structured/emit.rs.wvl");
+    let list80 = Names_push(list79, "stdlib/lawspec/structured/program.rs.wvl");
+    let list81 = Names_push(list80, "stdlib/lawspec/structured/terms.rs.wvl");
+    let list82 = Names_push(list81, "stdlib/lawspec/structured/unit.rs.wvl");
+    let list83 = Names_push(list82, "stdlib/lawspec/structured/rules.rs.wvl");
+    Names_push(list83, "stdlib/lawspec/structured/project.rs.wvl")
 }
 
 fn modelFiles() -> Names
@@ -512,4 +514,19 @@ fn bindSources(paths: Names, inputs: Names, i: Int) -> Names
     {
         bindSources(Names_push(paths, Names_get(inputs, i)), inputs, i + 1)
     }
+}
+
+fn pageCommand(o: Options, source: Text, library: Text, html: Text) -> TargetInvocation
+{
+    let command = Names_push(Names_push(Names_empty(), "page"), "Properties");
+    let inputs = bindSources(Names_push(command, source), Options_bindings(o), 0);
+    let all = if contains(inputs, library, 0)
+    {
+        inputs
+    }
+    else
+    {
+        Names_push(inputs, library)
+    };
+    TargetInvocation("module Properties\nexport main\n", Names_push(Names_push(all, "-o"), html))
 }

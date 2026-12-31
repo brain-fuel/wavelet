@@ -1,0 +1,564 @@
+module LawProject
+
+import TypeData (
+    Names,
+    contains
+)
+import FormatTokens (
+    Tokens,
+    raw,
+    cat,
+    decimal,
+    join,
+    row,
+    col
+)
+import LawUnit (
+    Cursor,
+    start,
+    ok,
+    want,
+    take,
+    path,
+    next,
+    unitName,
+    checkedName,
+    number,
+    integer
+)
+
+export
+    Bundle,
+    resolve,
+    diagnostic,
+    listing
+
+// The caller supplies an explicit set of inputs. Only the required units
+// enter the compiler. An empty entry asks for the entire dependency order.
+struct Selection
+{
+    name: Text,
+    location: Text
+}
+
+type Selections = Vec<Selection>
+
+struct Edge
+{
+    picks: Selections,
+    name: Text,
+    location: Text
+}
+
+type Edges = Vec<Edge>
+
+struct Source
+{
+    file: Text,
+    name: Text,
+    body: Text,
+    imports: Edges,
+    declarations: Names
+}
+
+type Sources = Vec<Source>
+
+struct Symbols
+{
+    skip: Text,
+    names: Names
+}
+
+struct Index
+{
+    units: Sources,
+    problem: Text
+}
+
+struct Origin
+{
+    file: Text,
+    first: Int
+}
+
+type Origins = Vec<Origin>
+
+struct Bundle
+{
+    order: Names,
+    origins: Origins,
+    links: Int,
+    code: Text,
+    problem: Text
+}
+
+fn location(file: Text, c: Cursor) -> Text
+{
+    let ts = Cursor_stream(c);
+    let i = Cursor_index(c);
+    let pos = join(decimal(row(ts, i)), ":", decimal(col(ts, i)));
+    join(file, ":", cat(pos, ": "))
+}
+
+fn find(xs: Sources, name: Text, i: Int) -> Int
+{
+    if i == Sources_len(xs)
+    {
+        -1
+    }
+    else
+    {
+        if Source_name(Sources_get(xs, i)) == name
+        {
+            i
+        }
+        else
+        {
+            find(xs, name, i + 1)
+        }
+    }
+}
+
+fn index(files: Names, bodies: Names, i: Int, db: Index) -> Index
+{
+    if i == Names_len(files) || Index_problem(db) != ""
+    {
+        db
+    }
+    else
+    {
+        index(files, bodies, i + 1, header(db, Names_get(files, i), Names_get(bodies, i)))
+    }
+}
+
+fn header(db: Index, file: Text, body: Text) -> Index
+{
+    let c = want(start(body), "unit");
+    let name = unitName(c);
+    let other = find(Index_units(db), name, 0);
+    if ok(c) && other >= 0
+    {
+        duplicate(db, other, cat(location(file, c), join("duplicate unit ", name, " also in ")))
+    }
+    else
+    {
+        imports(db, Source(file, name, body, Edges_empty(), Names_empty()), path(c))
+    }
+}
+
+fn duplicate(db: Index, i: Int, message: Text) -> Index
+{
+    with_Index_problem(db, cat(message, Source_file(Sources_get(Index_units(db), i))))
+}
+
+// Index top-level declarations independently of the body checker. A record
+// field or a quantified variable with the same name cannot satisfy an import.
+fn symbols(ts: Tokens, lo: Int, hi: Int, s: Symbols) -> Symbols
+{
+    let mid = lo + (hi - lo) / 2;
+    if lo >= hi
+    {
+        s
+    }
+    else
+    {
+        if hi - lo == 1
+        {
+            symbol(ts, lo, raw(ts, lo), s)
+        }
+        else
+        {
+            symbols(ts, mid, hi, symbols(ts, lo, mid, s))
+        }
+    }
+}
+
+fn symbol(ts: Tokens, i: Int, token: Text, s: Symbols) -> Symbols
+{
+    let before = raw(ts, i - 1);
+    let after = raw(ts, i + 1);
+    let names = Symbols_names(s);
+    if Symbols_skip(s) != ""
+    {
+        if before == "end" && token == Symbols_skip(s)
+        {
+            Symbols("", names)
+        }
+        else
+        {
+            s
+        }
+    }
+    else
+    {
+        if token == "law"
+        {
+            Symbols("law", names)
+        }
+        else
+        {
+            if token == "type" && before != "of" || token == "function"
+            {
+                Symbols(token, Names_push(names, after))
+            }
+            else
+            {
+                if token == "handle"
+                {
+                    Symbols("", Names_push(names, after))
+                }
+                else
+                {
+                    if after == "of" && raw(ts, i + 2) == "type" || after == "::"
+                    {
+                        Symbols("", Names_push(names, token))
+                    }
+                    else
+                    {
+                        s
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn indexed(src: Source, c: Cursor) -> Source
+{
+    let ts = Cursor_stream(c);
+    let found = symbols(ts, Cursor_index(c), Tokens_size(ts), Symbols("", Names_empty()));
+    with_Source_declarations(src, Symbols_names(found))
+}
+
+fn selection(db: Index, src: Source, e: Edge, c: Cursor) -> Index
+{
+    let item = Selection(next(c), location(Source_file(src), c));
+    let edge = with_Edge_picks(e, Selections_push(Edge_picks(e), item));
+    let more = with_Source_imports(src, Edges_push(Source_imports(src), edge));
+    let after = checkedName(c);
+    if ok(after) && next(after) == ","
+    {
+        selection(db, src, edge, take(after, 1))
+    }
+    else
+    {
+        imports(db, more, want(after, ")"))
+    }
+}
+
+fn imports(db: Index, src: Source, c: Cursor) -> Index
+{
+    if !ok(c)
+    {
+        with_Index_problem(db, join(Source_file(src), ":", Cursor_problem(c)))
+    }
+    else
+    {
+        if next(c) == "import"
+        {
+            dependency(db, src, take(c, 1))
+        }
+        else
+        {
+            with_Index_units(db, Sources_push(Index_units(db), indexed(src, c)))
+        }
+    }
+}
+
+fn dependency(db: Index, src: Source, c: Cursor) -> Index
+{
+    let edge = Edge(Selections_empty(), unitName(c), location(Source_file(src), c));
+    selection(db, src, edge, want(path(c), "("))
+}
+
+fn checkSelections(src: Source, picks: Selections, i: Int) -> Text
+{
+    if i == Selections_len(picks)
+    {
+        ""
+    }
+    else
+    {
+        checkName(src, picks, i, Selections_get(picks, i))
+    }
+}
+
+fn checkName(src: Source, picks: Selections, i: Int, item: Selection) -> Text
+{
+    if contains(Source_declarations(src), Selection_name(item), 0)
+    {
+        checkSelections(src, picks, i + 1)
+    }
+    else
+    {
+        join(
+            Selection_location(item),
+            join("unknown import ", Selection_name(item), " from "),
+            Source_name(src)
+        )
+    }
+}
+
+fn visit(db: Sources, edge: Edge, active: Names, b: Bundle) -> Bundle
+{
+    let name = Edge_name(edge);
+    let i = find(db, name, 0);
+    if i < 0
+    {
+        with_Bundle_problem(b, join(Edge_location(edge), "missing unit ", name))
+    }
+    else
+    {
+        follow(db, edge, active, b, checkSelections(Sources_get(db, i), Edge_picks(edge), 0), i)
+    }
+}
+
+fn follow(db: Sources, edge: Edge, active: Names, b: Bundle, problem: Text, i: Int) -> Bundle
+{
+    let name = Edge_name(edge);
+    if problem != "" || contains(Bundle_order(b), name, 0)
+    {
+        with_Bundle_problem(b, problem)
+    }
+    else
+    {
+        if contains(active, name, 0)
+        {
+            with_Bundle_problem(b, join(Edge_location(edge), "import cycle through ", name))
+        }
+        else
+        {
+            visitSource(db, Sources_get(db, i), Names_push(active, name), b)
+        }
+    }
+}
+
+fn visitSource(db: Sources, src: Source, active: Names, b: Bundle) -> Bundle
+{
+    let edges = Source_imports(src);
+    let before = dependencies(db, edges, 0, active, b);
+    if Bundle_problem(before) != ""
+    {
+        before
+    }
+    else
+    {
+        Bundle(
+            Names_push(Bundle_order(before), Source_name(src)),
+            Bundle_origins(before),
+            Bundle_links(before) + Edges_len(edges),
+            "",
+            ""
+        )
+    }
+}
+
+fn dependencies(db: Sources, edges: Edges, i: Int, active: Names, b: Bundle) -> Bundle
+{
+    if i == Edges_len(edges) || Bundle_problem(b) != ""
+    {
+        b
+    }
+    else
+    {
+        dependencies(db, edges, i + 1, active, visit(db, Edges_get(edges, i), active, b))
+    }
+}
+
+fn roots(db: Sources, i: Int, b: Bundle) -> Bundle
+{
+    if i == Sources_len(db) || Bundle_problem(b) != ""
+    {
+        b
+    }
+    else
+    {
+        root(db, i, Sources_get(db, i), b)
+    }
+}
+
+fn root(db: Sources, i: Int, src: Source, b: Bundle) -> Bundle
+{
+    let e = Edge(Selections_empty(), Source_name(src), cat(Source_file(src), ": "));
+    roots(db, i + 1, visit(db, e, Names_empty(), b))
+}
+
+fn lines(s: Bytes, lo: Int, hi: Int) -> Int
+{
+    let mid = lo + (hi - lo) / 2;
+    if hi == lo
+    {
+        0
+    }
+    else
+    {
+        if hi - lo == 1
+        {
+            if byte_at(s, lo) == 10
+            {
+                1
+            }
+            else
+            {
+                0
+            }
+        }
+        else
+        {
+            lines(s, lo, mid) + lines(s, mid, hi)
+        }
+    }
+}
+
+fn assemble(db: Sources, b: Bundle, i: Int, line: Int) -> Bundle
+{
+    if Bundle_problem(b) != "" || i == Names_len(Bundle_order(b))
+    {
+        b
+    }
+    else
+    {
+        append(db, b, i, line, Sources_get(db, find(db, Names_get(Bundle_order(b), i), 0)))
+    }
+}
+
+fn append(db: Sources, b: Bundle, i: Int, line: Int, src: Source) -> Bundle
+{
+    let origins = Origins_push(Bundle_origins(b), Origin(Source_file(src), line));
+    let body = Source_body(src);
+    let bytes = utf8(body);
+    let more = with_Bundle_code(with_Bundle_origins(b, origins), join(Bundle_code(b), body, "\n"));
+    assemble(db, more, i + 1, line + lines(bytes, 0, byte_len(bytes)) + 1)
+}
+
+fn resolve(files: Names, bodies: Names, entry: Text) -> Bundle
+{
+    let blank = Bundle(Names_empty(), Origins_empty(), 0, "", "");
+    if Names_len(files) == 0 || Names_len(files) != Names_len(bodies)
+    {
+        with_Bundle_problem(blank, "expected one source per unit path")
+    }
+    else
+    {
+        ordered(index(files, bodies, 0, Index(Sources_empty(), "")), entry, blank)
+    }
+}
+
+fn ordered(db: Index, entry: Text, b: Bundle) -> Bundle
+{
+    let units = Index_units(db);
+    if Index_problem(db) != ""
+    {
+        with_Bundle_problem(b, Index_problem(db))
+    }
+    else
+    {
+        if entry == ""
+        {
+            roots(units, 0, b)
+        }
+        else
+        {
+            assemble(
+                units,
+                visit(units, Edge(Selections_empty(), entry, ""), Names_empty(), b),
+                0,
+                1
+            )
+        }
+    }
+}
+
+fn listing(b: Bundle) -> Text
+{
+    let names = Bundle_order(b);
+    let count = if Names_len(names) == 1
+    {
+        "1 unit"
+    }
+    else
+    {
+        cat(decimal(Names_len(names)), " units")
+    };
+    let edges = if Bundle_links(b) == 1
+    {
+        "1 import"
+    }
+    else
+    {
+        cat(decimal(Bundle_links(b)), " imports")
+    };
+    let counts = join(count, ", ", edges);
+    if Bundle_problem(b) == ""
+    {
+        join(counts, "\n", listNames(names, 0))
+    }
+    else
+    {
+        ""
+    }
+}
+
+fn listNames(names: Names, i: Int) -> Text
+{
+    if i == Names_len(names)
+    {
+        ""
+    }
+    else
+    {
+        join(Names_get(names, i), "\n", listNames(names, i + 1))
+    }
+}
+
+fn colon(s: Text, i: Int) -> Int
+{
+    if i >= text_len(s) || i > 18 || char_code(text_at(s, i)) == 58
+    {
+        i
+    }
+    else
+    {
+        colon(s, i + 1)
+    }
+}
+
+fn diagnostic(b: Bundle, message: Text) -> Text
+{
+    let n = colon(message, 0);
+    let first = text_slice(message, 0, n);
+    let origins = Bundle_origins(b);
+    if Origins_len(origins) == 0 || message == ""
+    {
+        message
+    }
+    else
+    {
+        if n < text_len(message) && number(first)
+        {
+            original(
+                origins,
+                Origins_len(origins) - 1,
+                integer(first, 0, 0),
+                text_slice(message, n, text_len(message))
+            )
+        }
+        else
+        {
+            join(Origin_file(Origins_get(origins, Origins_len(origins) - 1)), ": ", message)
+        }
+    }
+}
+
+fn original(xs: Origins, i: Int, line: Int, suffix: Text) -> Text
+{
+    let origin = Origins_get(xs, i);
+    if i > 0 && Origin_first(origin) > line
+    {
+        original(xs, i - 1, line, suffix)
+    }
+    else
+    {
+        join(Origin_file(origin), ":", cat(decimal(line - Origin_first(origin) + 1), suffix))
+    }
+}

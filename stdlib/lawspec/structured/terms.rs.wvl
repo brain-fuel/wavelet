@@ -1158,6 +1158,23 @@ fn unary(c: Cursor, n: Text, x: Term) -> Term
 {
     let t = Term_ty(x);
     let innerList = inner(t);
+    if n == "isEmpty" && (prefix(t, "List_") || t == "Text")
+    {
+        emptyCheck(unary(c, "length", x))
+    }
+    else
+    {
+        sized(c, n, x, t, innerList)
+    }
+}
+
+fn emptyCheck(length: Term) -> Term
+{
+    Term(Term_rest(length), "Bool", join("(", Term_code(length), " == 0)"))
+}
+
+fn sized(c: Cursor, n: Text, x: Term, t: Text, innerList: Text) -> Term
+{
     if n == "length" && (prefix(t, "List_") || t == "Text")
     {
         Term(

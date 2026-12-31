@@ -16,8 +16,9 @@ export
 
 fn checks() -> Targets
 {
-    let scanner = source("compiler/scanner/bytes.rs.wvl");
-    let printers = Sources_push(scanner, "compiler/format/*.wvl");
+    let scanner = source("stdlib/compiler/bytes.rs.wvl");
+    let tokens = Sources_push(scanner, "stdlib/compiler/tokens.rs.wvl");
+    let printers = Sources_push(tokens, "compiler/format/*.wvl");
     let parser = Sources_push(printers, "compiler/parser/*.wvl");
     let format = Sources_push(parser, "tests/format/core.rs.wvl");
     let first = build(test("format", "FormatChecks.main", format, "42"));
@@ -29,9 +30,9 @@ fn checks() -> Targets
 
 fn runner(t: Targets) -> Targets
 {
-    let scanner = source("compiler/scanner/bytes.rs.wvl");
+    let scanner = source("stdlib/compiler/bytes.rs.wvl");
     let parser = Sources_push(scanner, "compiler/parser/*.rs.wvl");
-    let types = Sources_push(parser, "compiler/types/data.rs.wvl");
+    let types = Sources_push(parser, "stdlib/compiler/types.rs.wvl");
     let scope = Sources_push(types, "compiler/resolve/scope.rs.wvl");
     let imports = Sources_push(scope, "compiler/resolve/imports.rs.wvl");
     let inputs = Sources_push(imports, "compiler/driver/files.rs.wvl");
@@ -105,11 +106,10 @@ fn browser(t: Targets) -> Targets
 
 fn structured(t: Targets) -> Targets
 {
-    let base = source("compiler/scanner/bytes.rs.wvl");
-    let types = Sources_push(base, "compiler/types/data.rs.wvl");
-    let tokens = Sources_push(types, "compiler/format/tokens.rs.wvl");
-    let rules = Sources_push(tokens, "compiler/lawspec/rules.rs.wvl");
-    let implementation = Sources_push(rules, "compiler/driver/law_*.rs.wvl");
+    let base = source("stdlib/compiler/bytes.rs.wvl");
+    let types = Sources_push(base, "stdlib/compiler/types.rs.wvl");
+    let tokens = Sources_push(types, "stdlib/compiler/tokens.rs.wvl");
+    let implementation = Sources_push(tokens, "stdlib/lawspec/structured/*.rs.wvl");
     let checks = Sources_push(implementation, "tests/lawspec/structured.rs.wvl");
     Targets_push(t, test("lawspec", "StructuredChecks.main", checks, "42"))
 }

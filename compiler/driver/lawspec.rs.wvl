@@ -1,6 +1,14 @@
 module LawCommand
 
+import LawProject (
+    Bundle,
+    resolve,
+    listing,
+    diagnostic
+)
 import LawProgram (
+    browserUnit,
+    counted,
     Program,
     compileUnit,
     generateUnit,
@@ -8,6 +16,8 @@ import LawProgram (
     namesText
 )
 import LawUnit (
+    unitName,
+    take,
     start,
     name,
     next
@@ -72,6 +82,8 @@ export
     Tasks,
     plan,
     prepare,
+    loadUnits,
+    browserExpected,
     outcome,
     result,
     usage
@@ -92,7 +104,8 @@ struct Options
     error: Text,
     view: Text,
     bindings: Names,
-    moduleName: Text
+    moduleName: Text,
+    units: Text
 }
 
 type Tasks = Vec<Query>
@@ -108,7 +121,7 @@ struct Job
 
 fn usage() -> Text
 {
-    "wvl spec generate FILE [--target wavelet] [--module LawModel] [-o FILE.rs.wvl]\nwvl spec check|test|prove|emit|build FILE [--entry Module.main] [--target TARGET] [--bindings FILE.rs.wvl]... [--view bindings|rs|py|ml|logo|ex|lisp] [--seed 42] [--count 100] [-o FILE]\nwvl spec suite FILE... [--prove] [--seed N] [--count N] [-o REPORT]\nwvl spec fmt [--check] FILE...\nA .rs.wvl model exports main() -> Text. Use --entry to override it or supply a LawSpec unit.\n"
+    "wvl spec graph DIR\nwvl spec test FILE --target browser [--bindings FILE.rs.wvl]...\nUse --units DIR with check, test, build, emit or generate to resolve imports by unit name.\nwvl spec generate FILE [--target wavelet] [--module LawModel] [-o FILE.rs.wvl]\nwvl spec check|test|prove|emit|build FILE [--entry Module.main] [--target TARGET] [--bindings FILE.rs.wvl]... [--view bindings|rs|py|ml|logo|ex|lisp] [--seed 42] [--count 100] [-o FILE]\nwvl spec suite FILE... [--prove] [--seed N] [--count N] [-o REPORT]\nwvl spec fmt [--check] FILE...\nA .rs.wvl model exports main() -> Text. Use --entry to override it or supply a LawSpec unit.\n"
 }
 
 fn natural(s: Text, i: Int, n: Int) -> Int
@@ -155,6 +168,25 @@ fn flag(o: Options, key: Text, v: Text) -> Options
 }
 
 fn routeFlag(o: Options, key: Text, v: Text) -> Options
+{
+    if key == "--units"
+    {
+        if Options_units(o) != "" || v == "" || Options_verb(o) == "graph"
+        {
+            with_Options_error(o, "supply one unit directory")
+        }
+        else
+        {
+            with_Options_units(o, v)
+        }
+    }
+    else
+    {
+        selectBinding(o, key, v)
+    }
+}
+
+fn selectBinding(o: Options, key: Text, v: Text) -> Options
 {
     if key == "--bindings"
     {
@@ -346,9 +378,22 @@ fn plan(args: Names) -> Options
     {
         ""
     };
-    planOutput(
-        options(Options(verb, path, "", "", "", 42, 100, "", "", Names_empty(), ""), args, 2)
-    )
+    let o = Options(verb, path, "", "", "", 42, 100, "", "", Names_empty(), "", "");
+    if verb == "graph"
+    {
+        if Names_len(args) == 2 && path != ""
+        {
+            with_Options_units(o, path)
+        }
+        else
+        {
+            with_Options_error(o, "expected wvl spec graph DIR")
+        }
+    }
+    else
+    {
+        planOutput(options(o, args, 2))
+    }
 }
 
 fn planOutput(o: Options) -> Options
@@ -487,6 +532,44 @@ fn compile(o: Options, s: Spec, j: Job) -> Job
     }
 }
 
+fn loadUnits(o: Options, files: Names, bodies: Names, root: Text) -> Job
+{
+    let entry = if Options_verb(o) == "graph"
+    {
+        ""
+    }
+    else
+    {
+        unitName(take(start(root), 1))
+    };
+    let b = resolve(files, bodies, entry);
+    if Options_verb(o) == "graph" || Bundle_problem(b) != ""
+    {
+        Job(listing(b), Bundle_problem(b), Tasks_empty(), "", Names_empty())
+    }
+    else
+    {
+        if entry == ""
+        {
+            Job("", "expected a named unit", Tasks_empty(), "", Names_empty())
+        }
+        else
+        {
+            located(b, prepare(o, Bundle_code(b)))
+        }
+    }
+}
+
+fn located(b: Bundle, j: Job) -> Job
+{
+    with_Job_error(j, diagnostic(b, Job_error(j)))
+}
+
+fn browserExpected(j: Job) -> Text
+{
+    cat("LawSpec passed ", counted(Names_len(Job_names(j)), " law"))
+}
+
 fn prepare(o: Options, source: Text) -> Job
 {
     if extended(source)
@@ -497,7 +580,14 @@ fn prepare(o: Options, source: Text) -> Job
         }
         else
         {
-            structured(o, compileUnit(source, Options_seed(o), Options_count(o)))
+            if Options_target(o) == "browser"
+            {
+                structured(o, browserUnit(source, Options_seed(o), Options_count(o)))
+            }
+            else
+            {
+                structured(o, compileUnit(source, Options_seed(o), Options_count(o)))
+            }
         }
     }
     else
@@ -508,7 +598,20 @@ fn prepare(o: Options, source: Text) -> Job
         }
         else
         {
-            scalar(o, source)
+            if Options_target(o) == "browser"
+            {
+                Job(
+                    "",
+                    "the browser runner requires a structured unit",
+                    Tasks_empty(),
+                    "",
+                    Names_empty()
+                )
+            }
+            else
+            {
+                scalar(o, source)
+            }
         }
     }
 }
@@ -589,18 +692,15 @@ fn structured(o: Options, p: Program) -> Job
                 }
                 else
                 {
-                    if Program_browser(p)
+                    if Program_browser(p) && Options_target(o) != "browser"
                     {
-                        failure(
-                            j,
-                            "Float64 laws require spec emit followed by wvl page Properties and wvl test-page"
-                        )
+                        failure(j, "Float64 laws require --target browser")
                     }
                     else
                     {
-                        if Options_target(o) != "js"
+                        if Options_target(o) != "js" && Options_target(o) != "browser"
                         {
-                            failure(j, "structured units require the js target")
+                            failure(j, "structured units require --target js or --target browser")
                         }
                         else
                         {

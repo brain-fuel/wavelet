@@ -1,5 +1,11 @@
 module StructuredChecks
 
+import LawProject (
+    Bundle,
+    diagnostic,
+    resolve,
+    listing
+)
 import LawProgram (
     Program,
     generateUnit,
@@ -73,6 +79,44 @@ fn libraries() -> Bool
         && Program_code(bad) == "" && Program_problem(missing) != ""
 }
 
+fn pair(a: Text, b: Text) -> Names
+{
+    Names_push(Names_push(Names_empty(), a), b)
+}
+
+fn issue(a: Text, b: Text) -> Text
+{
+    let files = pair("one.lawspec", "two.lawspec");
+    Bundle_problem(resolve(files, pair(a, b), ""))
+}
+
+fn diagnostics() -> Bool
+{
+    let a = "unit a\nimport b (B)\nhandle A end unit";
+    let b = "unit b\nimport a (A)\nhandle B end unit";
+    let decl = "unit b handle B end unit";
+    issue(a, b) == "two.lawspec:2:8: import cycle through a"
+        && issue(a, "unit x handle B end unit") == "one.lawspec:2:8: missing unit b"
+        && issue(a, "unit b handle C end unit") == "one.lawspec:2:11: unknown import B from b"
+        && issue(decl, decl) == "two.lawspec:1:6: duplicate unit b also in one.lawspec"
+}
+
+fn diamond() -> Bool
+{
+    let a = "unit a handle A end unit";
+    let b = "unit b import a (A) handle B end unit";
+    let c = "unit c import a (A) handle C end unit";
+    let d =
+        "unit d import b (B) import c (C)\nlaw \"|yes| is definition: true end definition end law end unit";
+    let files = Names_push(Names_push(pair("d", "c"), "b"), "a");
+    let sources = Names_push(Names_push(pair(d, c), b), a);
+    let result = resolve(files, sources, "d");
+    let single = resolve(files, sources, "b");
+    listing(result) == "4 units, 4 imports\na\nb\nc\nd\n"
+        && listing(single) == "2 units, 1 import\na\nb\n"
+        && diagnostic(result, "5:4: bad law") == "d:2:4: bad law" && accepts(Bundle_code(result))
+}
+
 fn main() -> Int
 {
     let malformed = rejects(unit("1 = true")) && rejects(unit("42")) && rejects(unit("bad () = 42"))
@@ -85,7 +129,8 @@ fn main() -> Int
     let closed = accepts(p) && rejects("unit a handle T end unit unit b import a (Y) end unit")
         && rejects(text_concat(unit("true"), " junk"));
     let samples = accepts(unit("for all (x of type UInt8) => x > 2 implies x >= 1 end for all"));
-    if rules() && libraries() && exact() && malformed && invalid && closed && samples
+    if diagnostics() && diamond() && rules() && libraries() && exact() && malformed && invalid
+        && closed && samples
     {
         42
     }

@@ -37,8 +37,10 @@ import LawUnit (
     kind,
     signature,
     path,
+    unitName,
     hasName,
     readData,
+    includeType,
     readType,
     checkedName,
     member,
@@ -73,6 +75,8 @@ import LawEmit (
 export
     Program,
     compileUnit,
+    browserUnit,
+    counted,
     generateUnit,
     extended,
     namesText
@@ -114,7 +118,8 @@ struct State
     generated: Text,
     seed: Int,
     count: Int,
-    quantified: Int
+    quantified: Int,
+    browser: Bool
 }
 
 struct Parameters
@@ -139,15 +144,20 @@ fn extended(source: Text) -> Bool
 
 fn compileUnit(source: Text, seed: Int, count: Int) -> Program
 {
-    process(source, seed, count, "")
+    process(source, seed, count, "", false)
+}
+
+fn browserUnit(source: Text, seed: Int, count: Int) -> Program
+{
+    process(source, seed, count, "", true)
 }
 
 fn generateUnit(source: Text, moduleName: Text) -> Program
 {
-    process(source, 0, 0, moduleName)
+    process(source, 0, 0, moduleName, false)
 }
 
-fn process(source: Text, seed: Int, count: Int, moduleName: Text) -> Program
+fn process(source: Text, seed: Int, count: Int, moduleName: Text, browser: Bool) -> Program
 {
     let c = want(start(source), "unit");
     let state = State(
@@ -161,7 +171,8 @@ fn process(source: Text, seed: Int, count: Int, moduleName: Text) -> Program
         "",
         seed,
         count,
-        0
+        0,
+        browser
     );
     declarations(path(c), state)
 }
@@ -266,7 +277,7 @@ fn declared(s: State, d: Declaration) -> Program
 fn external(c: Cursor, s: State, n: Text) -> Program
 {
     let pos = annotation(checkedName(c));
-    if hasName(State_scope(s), n) || contains(State_bindings(s), n, 0)
+    if hasName(State_scope(s), n)
     {
         error(c, cat("duplicate declaration ", n))
     }
@@ -327,17 +338,38 @@ fn arrow(s: State, n: Text, fs: Fields, t: ReadType) -> Program
     }
 }
 
+// Each external belongs to its declaring unit. Keep the familiar short
+// spelling when unambiguous, and never merge distinct implementations.
+fn freshBinding(prior: Names, n: Text, i: Int) -> Text
+{
+    let candidate = join("u", decimal(i), cat("_", n));
+    if contains(prior, candidate, 0)
+    {
+        freshBinding(prior, n, i + 1)
+    }
+    else
+    {
+        candidate
+    }
+}
+
 fn register(s: State, n: Text, fs: Fields, t: ReadType) -> Program
 {
-    let target = cat("bind_", n);
+    let prior = State_bindings(s);
+    let binding = if contains(prior, n, 0)
+    {
+        freshBinding(prior, n, Units_len(State_previous(s)))
+    }
+    else
+    {
+        n
+    };
+    let target = cat("bind_", binding);
     let u = addFunction(State_scope(s), Signature(n, fs, ReadType_ty(t), target));
     let imports = Names_push(Scope_imports(u), target);
     let scope = with_Scope_imports(u, imports);
     let c = touchFields(touchType(ReadType_rest(t), ReadType_ty(t)), fs, 0);
-    declarations(
-        c,
-        with_State_bindings(with_State_scope(s, scope), Names_push(State_bindings(s), n))
-    )
+    declarations(c, with_State_bindings(with_State_scope(s, scope), Names_push(prior, binding)))
 }
 
 fn touchFields(c: Cursor, fs: Fields, i: Int) -> Cursor
@@ -543,6 +575,18 @@ fn generators(c: Cursor, fs: Fields, i: Int) -> Cursor
 
 fn generator(c: Cursor, fs: Fields, i: Int, t: Text) -> Cursor
 {
+    if prefix(t, "Maybe_")
+    {
+        generator(support(c, t, ""), fs, i, inner(t))
+    }
+    else
+    {
+        scalarGenerator(c, fs, i, t)
+    }
+}
+
+fn scalarGenerator(c: Cursor, fs: Fields, i: Int, t: Text) -> Cursor
+{
     if t == "Bool" || t == "Float64" || t == "Text" || spec_integral(t)
     {
         generators(
@@ -746,6 +790,26 @@ fn sample(fs: Fields, i: Int, field: Field) -> Text
 
 fn drawCode(t: Text, seed: Text) -> Text
 {
+    if prefix(t, "Maybe_")
+    {
+        optionalDraw(inner(t), seed)
+    }
+    else
+    {
+        scalarDraw(t, seed)
+    }
+}
+
+fn optionalDraw(t: Text, seed: Text) -> Text
+{
+    let empty = call(cat("Absent_", t), "");
+    let present = call(cat("Present_", t), drawCode(t, call("advance", seed)));
+    let condition = join("if i == 8 || (i > 8 && ", seed, " % 4 == 0) { ");
+    join(condition, empty, join(" } else { ", present, " }"))
+}
+
+fn scalarDraw(t: Text, seed: Text) -> Text
+{
     let draw = join(join("draw(Plan(1,1,", rangeOf(t), "),i,"), seed, ")");
     if t == "Text"
     {
@@ -904,8 +968,27 @@ fn finish(c: Cursor, s: State) -> Program
             }
             else
             {
-                complete(c, s, contains(Cursor_helpers(c), "Float64", 0))
+                complete(c, s, State_browser(s) || contains(Cursor_helpers(c), "Float64", 0))
             }
+        }
+    }
+}
+
+fn importedHelper(key: Text, out: Text) -> Text
+{
+    if prefix(key, "binding:")
+    {
+        comma(out, text_slice(key, 8, text_len(key)))
+    }
+    else
+    {
+        if inner(key) != "" || binary(key)
+        {
+            comma(out, key)
+        }
+        else
+        {
+            out
         }
     }
 }
@@ -918,18 +1001,7 @@ fn collections(xs: Names, i: Int, out: Text) -> Text
     }
     else
     {
-        collections(
-            xs,
-            i + 1,
-            if inner(Names_get(xs, i)) != "" || binary(Names_get(xs, i))
-            {
-                comma(out, Names_get(xs, i))
-            }
-            else
-            {
-                out
-            }
-        )
+        collections(xs, i + 1, importedHelper(Names_get(xs, i), out))
     }
 }
 
@@ -1144,18 +1216,6 @@ fn wideSupport(c: Cursor) -> Cursor
     support(c, "lawWide", generated("lawWide", "i:Int,x:Int", "Int", cat(edges, value)))
 }
 
-fn unitName(c: Cursor) -> Text
-{
-    if ok(c) && at(c, 1) == "."
-    {
-        join(next(c), ".", unitName(take(c, 2)))
-    }
-    else
-    {
-        next(c)
-    }
-}
-
 fn findUnit(units: Units, n: Text, i: Int) -> Int
 {
     if i >= Units_len(units)
@@ -1236,7 +1296,7 @@ fn includeName(scope: Scope, d: TypeDef, f: Signature) -> Scope
     }
     else
     {
-        with_Scope_types(scope, Types_push(Scope_types(scope), d))
+        includeType(scope, d)
     };
     if Signature_name(f) == ""
     {

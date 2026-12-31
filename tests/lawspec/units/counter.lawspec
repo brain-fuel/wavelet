@@ -17,4 +17,9 @@ law "|An increment is read back| is
     end for all
   end definition
 end law
+law "|Only a zero step preserves the starting counter| is
+  definition:
+    step 0 (start ()) = start () and step 1 (start ()) != start ()
+  end definition
+end law
 end unit

@@ -122,7 +122,7 @@ fn generated(n: Text, args: Text, result: Text, body: Text) -> Text
 fn equality(c: Cursor, u: Scope, t: Text) -> Cursor
 {
     let key = eqName(t);
-    if !ok(c) || contains(Cursor_helpers(c), key, 0)
+    if t == "" || !ok(c) || contains(Cursor_helpers(c), key, 0)
     {
         c
     }
@@ -166,7 +166,11 @@ fn complex(c: Cursor, u: Scope, t: Text, key: Text, d: TypeDef) -> Cursor
     {
         if TypeDef_shape(d) == "enum"
         {
-            support(c, key, generated(key, args, "Bool", join("cases(x", casesEqual(fs, 0), ")")))
+            support(
+                fieldChecks(c, u, fs, 0),
+                key,
+                generated(key, args, "Bool", join("cases(x", casesEqual(fs, 0), ")"))
+            )
         }
         else
         {
@@ -190,7 +194,14 @@ fn complex(c: Cursor, u: Scope, t: Text, key: Text, d: TypeDef) -> Cursor
                 }
                 else
                 {
-                    fail(c, cat("cannot compare opaque type ", t))
+                    if TypeDef_shape(d) == "handle"
+                    {
+                        support(c, cat("binding:", key), "")
+                    }
+                    else
+                    {
+                        fail(c, cat("no equality for ", t))
+                    }
                 }
             }
         }
@@ -232,7 +243,20 @@ fn casesEqual(fs: Fields, i: Int) -> Text
     }
     else
     {
-        caseEqual(join("Tag_", Field_name(Fields_get(fs, i)), "()"), casesEqual(fs, i + 1))
+        tagEqual(Fields_get(fs, i), casesEqual(fs, i + 1))
+    }
+}
+
+fn tagEqual(tag: Field, rest: Text) -> Text
+{
+    let name = cat("Tag_", Field_name(tag));
+    if Field_ty(tag) == ""
+    {
+        caseEqual(cat(name, "()"), rest)
+    }
+    else
+    {
+        join(",", arm(name, Field_ty(tag)), rest)
     }
 }
 
@@ -358,7 +382,14 @@ fn members(fs: Fields, i: Int, record: Bool) -> Text
     }
     else
     {
-        cat("Tag_", key)
+        if Field_ty(f) == ""
+        {
+            cat("Tag_", key)
+        }
+        else
+        {
+            call(cat("Tag_", key), cat("value:", native(Field_ty(f))))
+        }
     };
     if i + 1 == Fields_len(fs)
     {

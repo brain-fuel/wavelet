@@ -1,10 +1,10 @@
 # Wavelet
 
-Wavelet is a programming language with six syntax views. The **0.25.0-beta.2** compiler runs structured Wavelet programs, builds browser pages and checks specifications with LawSpec. Files ending in `.rs.wvl` use Wavelet’s Rust-like syntax.
+Wavelet is a programming language with six syntax views. The **0.25.0-beta.3** compiler runs structured Wavelet programs, builds browser pages and checks specifications with LawSpec. Files ending in `.rs.wvl` use Wavelet’s Rust-like syntax.
 
 ## Run your first program
 
-Use Node 26 and npm. The [public beta](https://github.com/brain-fuel/wavelet/releases/tag/v0.25.0-beta.2) was tested on Apple Silicon with macOS. Install [Wavelet from npm](https://www.npmjs.com/package/@goforgedev/wavelet) in a POSIX shell.
+Use Node 26 and npm. The [public beta](https://github.com/brain-fuel/wavelet/releases/tag/v0.25.0-beta.3) was tested on Apple Silicon with macOS. Install [Wavelet from npm](https://www.npmjs.com/package/@goforgedev/wavelet) in a POSIX shell.
 
 ```sh
 npm install --global @goforgedev/wavelet
@@ -20,7 +20,7 @@ To keep Wavelet local to an npm project, run `npm install --save-dev @goforgedev
 
 ## Explore the examples
 
-Download [Wavelet-0.25.0-beta.2.zip](https://github.com/brain-fuel/wavelet/releases/download/v0.25.0-beta.2/Wavelet-0.25.0-beta.2.zip) for the compiler, sources and two ready-to-open browser demos in `previews/`. Extract the ZIP and enter the extracted directory. Node 26 is required for the compiler. Z3 is optional until the proof step.
+Download [Wavelet-0.25.0-beta.3.zip](https://github.com/brain-fuel/wavelet/releases/download/v0.25.0-beta.3/Wavelet-0.25.0-beta.3.zip) for the compiler, sources and two ready-to-open browser demos in `previews/`. Extract the ZIP and enter the extracted directory. Node 26 is required for the compiler. Z3 is optional until the proof step.
 
 ```sh
 shasum -a 256 -c SHA256SUMS
@@ -46,7 +46,7 @@ wvl run --entry GrammarChecks.main tests/grammar/*.rs.wvl
 wvl project . runner
 ```
 
-The development runner can follow a call across all six syntax views. Try the six-file example from the repository root. Both commands print `42`.
+The runner can follow a call across all six syntax views. Try the six-file example from the repository root. Both commands print `42`.
 
 ```sh
 wvl run examples/armboot/six.rs.wvl
@@ -54,8 +54,6 @@ wvl run examples/armboot
 ```
 
 For a single flat file, `wvl run` follows calls from the selected file to sibling functions. Pass several files explicitly to restrict the search. Passing a directory selects all its immediate Wavelet source files in sorted order. Use `wvl project . runner` for a named target in a project manifest. Arguments after `--` and additional target profiles use the optional reference toolchain.
-
-The compiler shipped with the [beta.2 release](https://github.com/brain-fuel/wavelet/releases/tag/v0.25.0-beta.2) predates this change. It needs the reference toolchain and the explicit file list `wvl run examples/armboot/*.wvl` for this example.
 
 Run `wvl format` on a directory tree or pass one file. Run `wvl format --install-hook` in a Git checkout to format staged Wavelet sources before every commit. Use `wvl format --check` in automation.
 
@@ -66,7 +64,10 @@ Run `wvl format` on a directory tree or pass one file. Run `wvl format --install
 [LawSpec](docs/lawspec.md) belongs to the standard library. The ZIP kit’s `lawspec` command points to the Wavelet compiler. Both commands use the same reader, example checks, property generator and verification obligations.
 
 ```sh
-lawspec generate compiler/lawspec/rules.lawspec --target wavelet --module LawRules
+wvl spec graph tests/lawspec/project
+wvl spec test tests/lawspec/project/application.lawspec --units tests/lawspec/project
+wvl spec test tests/lawspec/units/divider.lawspec --target browser --bindings tests/lawspec/units/divider.rs.wvl
+wvl spec generate compiler/lawspec/rules.lawspec --target wavelet --module LawRules
 wvl spec check examples/lawspec/model.rs.wvl
 wvl spec test examples/lawspec/model.rs.wvl --seed 42 --count 100
 wvl spec prove examples/lawspec/model.rs.wvl

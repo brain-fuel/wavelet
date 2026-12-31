@@ -47,12 +47,14 @@ export
     number,
     prefix,
     path,
+    unitName,
     readType,
     kind,
     functionAt,
     fieldAt,
     addFunction,
     readData,
+    includeType,
     comma,
     native,
     inner,
@@ -387,7 +389,15 @@ fn kind(u: Scope, n: Text) -> TypeDef
 
 fn fieldAt(u: Scope, t: Text, n: Text) -> Text
 {
-    member(TypeDef_fields(kind(u, t)), n)
+    let d = kind(u, t);
+    if TypeDef_shape(d) == "record"
+    {
+        member(TypeDef_fields(d), n)
+    }
+    else
+    {
+        ""
+    }
 }
 
 fn functionAt(fs: Functions, n: Text, i: Int) -> Signature
@@ -642,14 +652,62 @@ fn constructors(u: Scope, c: Cursor, n: Text, fs: Fields) -> Declaration
             }
             else
             {
-                constructors(
-                    addFunction(u, Signature(key, Fields_empty(), n, cat("Tag_", key))),
-                    checkedName(c),
-                    n,
-                    Fields_push(fs, Field(key, n))
-                )
+                constructor(u, checkedName(c), n, fs, key)
             }
         }
+    }
+}
+
+fn constructor(u: Scope, c: Cursor, n: Text, fs: Fields, key: Text) -> Declaration
+{
+    let value = if next(c) == "of"
+    {
+        readType(u, want(take(c, 1), "type"))
+    }
+    else
+    {
+        ReadType(c, "")
+    };
+    let field = Field(key, ReadType_ty(value));
+    constructors(addTag(u, n, field), ReadType_rest(value), n, Fields_push(fs, field))
+}
+
+fn addTag(u: Scope, ty: Text, tag: Field) -> Scope
+{
+    let key = Field_name(tag);
+    let args = if Field_ty(tag) == ""
+    {
+        Fields_empty()
+    }
+    else
+    {
+        Fields_push(Fields_empty(), Field("", Field_ty(tag)))
+    };
+    addFunction(u, Signature(key, args, ty, cat("Tag_", key)))
+}
+
+fn includeType(u: Scope, d: TypeDef) -> Scope
+{
+    let more = with_Scope_types(u, Types_push(Scope_types(u), d));
+    if TypeDef_shape(d) == "enum"
+    {
+        includeTags(more, TypeDef_name(d), TypeDef_fields(d), 0)
+    }
+    else
+    {
+        more
+    }
+}
+
+fn includeTags(u: Scope, ty: Text, tags: Fields, i: Int) -> Scope
+{
+    if i == Fields_len(tags)
+    {
+        u
+    }
+    else
+    {
+        includeTags(addTag(u, ty, Fields_get(tags, i)), ty, tags, i + 1)
     }
 }
 
@@ -669,4 +727,16 @@ fn declare(u: Scope, c: Cursor, t: TypeDef) -> Declaration
             imported
         }
     )
+}
+
+fn unitName(c: Cursor) -> Text
+{
+    if ok(c) && at(c, 1) == "."
+    {
+        join(next(c), ".", unitName(take(c, 2)))
+    }
+    else
+    {
+        next(c)
+    }
 }

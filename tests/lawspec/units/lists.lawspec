@@ -14,4 +14,9 @@ law "|Collections preserve order| is
     end let and (let value = "x" in value ++ "y" = "xy" end let)
   end definition
 end law
+law "|Emptiness observes the supplied values| is
+  definition:
+    prelude.isEmpty "" and not (prelude.isEmpty [""])
+  end definition
+end law
 end unit

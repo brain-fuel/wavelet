@@ -4,7 +4,8 @@ export
     Data_Counter,
     bind_start,
     bind_step,
-    bind_read
+    bind_read,
+    lawEqual_Counter
 
 struct Data_Counter
 {
@@ -24,4 +25,9 @@ fn bind_step(amount: Int, c: Data_Counter) -> Data_Counter
 fn bind_read(c: Data_Counter) -> Int
 {
     Data_Counter_value(c)
+}
+
+fn lawEqual_Counter(a: Data_Counter, b: Data_Counter) -> Bool
+{
+    bind_read(a) == bind_read(b)
 }
