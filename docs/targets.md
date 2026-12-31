@@ -44,7 +44,14 @@ each move before erasing the wrapper. Helpers can also take immutable
 `borrow Int` and `borrow ResourceId` inputs. A borrowed view cannot
 be returned, stored or captured. The underlying scalar can be copied
 after reading. Entry points refuse borrowed and linear interfaces. The [transfer tests](../tests/resources/portable/README.md)
-include positive traces and invalid builds. General linear closures, maps
+include positive traces and invalid builds.
+
+All nine targets accept a nominal record containing a single plain Int
+or ResourceId in a helper signature. The entire record can be a value,
+a linear owner or a borrowed input. Direct construction and field reads
+lower to the scalar payload after type checking. Generated record updates,
+nested records and multiple fields remain outside this portable subset.
+General linear closures, maps
 and the full pool still require richer targets.
 
 The current source extends the beta.7 profile. **Every target** supports Char literals, scalar equality, function parameters, internal return values, `char_code` and checked `char_of`. **JS, TS, Go, BEAM, JVM and CLR** additionally support Text, the text operations below and printing Char as an entry result.

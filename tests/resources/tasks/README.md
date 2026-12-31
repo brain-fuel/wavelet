@@ -9,6 +9,7 @@ Run these checks from a Wavelet checkout with a rebuilt compiler.
 ```sh
 bash tests/resources/tasks/check.sh "$WVL"
 bash tests/resources/failure/check.sh "$WVL"
+bash tests/resources/deadlines/check.sh "$WVL"
 bash tests/property/check.sh "$WVL"
 ```
 
@@ -42,9 +43,31 @@ deliberately sends old and foreign completions against the latest owner.
 The tested runtime refuses them. No guarantee covers a forged host state,
 a lost supervisor or a worker that never responds.
 
+## Timed work
+
+Use `claimUntil(owner, deadline, worker)` to claim a grant with a positive
+absolute deadline. Supply nonnegative Int ticks from one monotonic clock.
+Retain the original lease for timer notifications. Keep the one-use task
+with the supervisor until the worker has finished or been stopped.
+
+- Send the latest owner, lease and time to `checkDeadline`. Before the
+  deadline it reports `pending`. At the deadline, after it, or on a
+  backwards sample it latches `expired`. A stale timer cannot affect a
+  later grant. A timer never returns a connection to the queue.
+- Stop and join a stalled worker before settling. Call
+  `completeAt(owner, task, clean, now)` with a fresh clock reading even
+  when the timer has yet to run. Only a clean, unexpired result permits
+  handoff. Calling `complete` without a time on a timed task retires the
+  slot. Untimed tasks keep their existing behavior.
+- If a commit may have occurred, reconcile durable state before any retry.
+  The [SQLite test](../deadlines/run.mjs) stalls a child and delays a
+  supervisor. It verifies the lock, subsequent cleanup and durable rows.
+  Scheduling, clock delivery and joining the worker belong to the host.
+  The pool cannot recover the supervisor's state after process loss.
+
 ## Evidence
 
-The [three laws](completion.lawspec) exercise the actual scalar completion
+The [seven laws](completion.lawspec) exercise the actual scalar completion
 and handoff decisions. The property suite runs them through Hegel. The
 direct LawSpec check also requires a broken assignment guard to fail.
 The compiler must reject double consumption, abandonment, inconsistent

@@ -151,6 +151,13 @@ under a captured name also carries that authority into its result.
 Branch-local captures stay within that branch. Capturing a mutable grant
 or an escaping borrow is rejected.
 
+A factory may return a known operation, including a private operation
+from another module. For a single known target the checker follows
+forwarding helpers, explicit invocations and one bound Text, Int or Bool
+argument. A revocation takes effect on invocation. A returned reader
+keeps its known authority name. Multiple captures, computed prefixes
+and ambiguous targets fall back to the unknown case.
+
 An unknown callback may invalidate a matching grant argument if its
 declared effects permit revocation. The checker rejects unresolved
 effectful callbacks returning grants. These restrictions can reject valid
@@ -245,6 +252,11 @@ To transfer responsibility to a worker, [claim the grant](../tests/resources/tas
 before processing another event. The worker receives a one-use task.
 A copied receipt can no longer settle it. Uncertain completion removes
 that slot from service while other holders keep their leases.
+
+For timed work use `claimUntil`, `checkDeadline` and `completeAt`
+as described in the [deadline contract](../tests/resources/tasks/README.md#timed-work).
+Expiry keeps the slot held until the supervisor has stopped the worker.
+Completion then retires it.
 
 Use `inspectState` to run a stateful continuation with the next owner
 and report. The [SQLite example](../tests/resources/transactions/README.md)

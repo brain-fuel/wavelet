@@ -43,12 +43,14 @@ bash tests/resources/queue/check.sh "$WVL"
 bash tests/resources/race/check.sh "$WVL"
 bash tests/resources/tasks/check.sh "$WVL"
 bash tests/resources/failure/check.sh "$WVL"
+bash tests/resources/deadlines/check.sh "$WVL"
 bash tests/resources/portable/check.sh "$WVL"
 bash tests/property/check.sh "$WVL"
 ```
 
 An optional [pool proof](../tests/resources/pool/proof/README.md) checks
-27 transition and invariant claims over the generated web code with Z3. It uses
+31 scalar claims and seven map and queue obligations over the generated
+web code with Z3. It uses
 npm to install Acorn in a temporary directory and replays a solver witness
 against a weakened guard. Its premises include valid capacity counts.
 It does not establish reachability, fairness or backend equivalence.
@@ -84,7 +86,8 @@ This rule can reject correlated branches that never overlap at runtime.
 The [grant checker](resources.md#grant-identity-and-lifetime) also tracks
 literal authority names and dynamically compares the grants passed to one
 JavaScript function. Summaries carry close and revoke effects through
-helpers, imports, recursion and known function values. An opaque callback
+helpers, imports, recursion and known function values, including returned
+operations with one known scalar prefix. An opaque callback
 can conservatively invalidate its grant arguments. In a JavaScript grant
 application, a nested function closes streams it opened unless it returns
 one successfully. Descriptor tests check cancellation, timeout, explicit
@@ -127,9 +130,11 @@ a single live slot against a competing database connection. The
 [worker test](../tests/resources/queue/README.md) also checks cancellation
 on either side of handoff, loss of a commit acknowledgement and shutdown.
 The [recovery test](../tests/resources/failure/run.mjs) retires an uncertain
-slot after an unexpected worker exit. Host code still decides when to
-report completion. Handling a stalled worker safely needs a deadline and
-evidence that no previous operation can resume on a reused connection.
+slot after an unexpected worker exit. The [deadline test](../tests/resources/deadlines/run.mjs)
+stops and joins a stalled child before settling its task. The supervisor
+checks time again on completion so a delayed timer cannot authorize reuse.
+A surviving supervisor and a reliable clock are still required. Recovering
+after loss of the supervisor needs durable evidence of the write outcome.
 
 ## Dependency order for the remaining work
 

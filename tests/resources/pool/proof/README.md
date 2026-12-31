@@ -68,7 +68,18 @@ These conclusions assume the supervisor uses the current owner, pushes at
 the tail, filters in order and selects the head, as exercised by the
 [queue tests](../../queue/README.md).
 
-These are conditional claims about generated scalar code. They do not
+The 31 scalar checks include monotone deadline samples, irreversible
+expiry and the requirement for a timely clean acknowledgement.
+[Collection checks](collections.cjs) add seven obligations. The checker
+recognizes selected map writes, vector operations, queue filtering and
+handoff in the generated ResourcePool module. It models the collections
+as arrays and checks the updated key, preservation of other keys, the
+empty prefix, length and termination, stable order, selection of the
+head and the rank change for a surviving waiter. The queue argument
+assumes unique request numbers, a bounded queue and a successful handoff.
+A rank decrease on handoff gives no bound on time until handoff.
+
+These are conditional claims about the recognized code fragments. They do not
 verify map or vector implementations, scheduling code or all possible
 source-level calls. They do not verify owner linearity, real
 resource release, concurrent execution, fairness or equivalence of code
@@ -80,7 +91,8 @@ The script weakens the real stamp comparison in a temporary source file.
 It requires a satisfiable stale-receipt violation and replays that witness
 on both the original and mutated web modules. Further mutations bypass
 task assignment, reuse a request number and omit a retirement increment.
-The checker must find a violation for each. It also tests rejection of
+The checker must find a violation for each. Other controls change the
+deadline guard, reverse queue order or mutate the original map in place. It also tests rejection of
 missing preconditions, an unsupported operation and a solver reporting
 `unknown`. Timeouts, solver errors and inconsistent premises fail the run.
 
