@@ -30,6 +30,7 @@ bash tests/resources/check.sh "$wvl"
 WVL="$wvl" bash tests/resources/aliases/check.sh
 bash tests/resources/identity/check.sh "$wvl"
 bash tests/resources/callees/check.sh "$wvl"
+bash tests/resources/callbacks/check.sh "$wvl"
 bash tests/resources/returns/check.sh "$wvl"
 bash tests/resources/exits/check.sh "$wvl"
 bash tests/resources/contention/check.sh "$wvl"
