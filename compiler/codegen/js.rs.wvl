@@ -13,12 +13,14 @@ import IRData (
 import TypeData (
     Args,
     Ty,
+    contains,
     Names
 )
 
 export
     Links,
     grantGuards,
+    streamScopes,
     emit
 
 // The adapter supplies trusted references for imported declarations and
@@ -31,7 +33,8 @@ struct Context
     code: Ops,
     symbols: Links,
     literals: Links,
-    guard: Text
+    guard: Text,
+    scoped: Bool
 }
 
 struct Pattern
@@ -475,7 +478,18 @@ fn statements(c: Context, roots: Roots, i: Int, out: Text) -> Text
 {
     if i == Roots_len(roots)
     {
-        cat(out, "return $result;\n};")
+        if Context_scoped(c)
+        {
+            join(
+                out,
+                "$handoff=$result; $ok=true; return $result;\n",
+                "}finally{$leave($ok,$handoff)}\n};"
+            )
+        }
+        else
+        {
+            cat(out, "return $result;\n};")
+        }
     }
     else
     {
@@ -628,9 +642,53 @@ fn right(params: Names, types: Args, i: Int, xs: Text, count: Int, kind: Text)
     }
 }
 
-fn emit(b: Block, globals: Links, literals: Links, types: Args) -> Text
+fn emit(b: Block, globals: Links, literals: Links, sig: Ty, enabled: Bool) ->
+    Text
 {
-    let guard = rights(Block_params(b), types, 0, "", 0);
-    let c = Context(Block_code(b), globals, literals, guard);
+    let scoped = enabled && contains(Ty_needs(sig), "Streams", 0);
+    let checks = rights(Block_params(b), Ty_args(sig), 0, "", 0);
+    let guard = if scoped
+    {
+        cat(checks, "$enter();let $ok=false,$handoff;try{\n")
+    }
+    else
+    {
+        checks
+    };
+    let c = Context(Block_code(b), globals, literals, guard, scoped);
     parameters(c, b, 0, cat(lookup(c, Block_name(b)), "=("))
+}
+
+// The existing invocation guard owns the outermost frame. Nested
+// functions own only the streams opened while they are running.
+// Returning a stream transfers it one frame up after postconditions.
+// Explicit closes and revocation remove the stream from its owner,
+// including when the borrower is several calls below that owner.
+fn streamScopes() -> Text
+{
+    let header = join(
+        "\nconst $frames=[],$owners=new WeakMap();\n",
+        "function $enter(){$frames.push(new Set())}\n",
+        "G.didOpen=s=>{if($frames.length>1){"
+    );
+    let opened = join(
+        header,
+        "const f=$frames.at(-1);f.add(s);$owners.set(s,f)}};\n",
+        "G.didClose=s=>{$owners.get(s)?.delete(s);$owners.delete(s)};\n"
+    );
+    let begin = join(
+        opened,
+        "function $leave(ok,pass){const f=$frames.pop();let error;\n",
+        "if(ok&&f.delete(pass)){$owners.delete(pass);G.didOpen(pass)}\n"
+    );
+    let cleanup = join(
+        begin,
+        "for(const s of [...f].reverse()){try{",
+        "if(s.right.kind==='writers')G.close_writer(s);"
+    );
+    join(
+        cleanup,
+        "else G.close_reader(s)}catch(e){error??=e}}\n",
+        "if(ok&&error)throw error}\n"
+    )
 }

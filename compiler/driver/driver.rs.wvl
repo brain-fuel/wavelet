@@ -68,6 +68,8 @@ import IRValidate (
     validate
 )
 import JSCodegen (
+    grantGuards,
+    streamScopes,
     emit
 )
 import WasmProfile (
@@ -109,6 +111,7 @@ struct Output
     found: Bool,
     error: Text,
     collecting: Bool,
+    scoped: Bool,
     procedures: Procedures
 }
 
@@ -208,6 +211,7 @@ fn compile_project(
         false,
         "",
         false,
+        mode == "build" && Graph_granted(g),
         Procedures_empty()
     );
     if Project_error(project) != ""
@@ -348,12 +352,11 @@ fn lowered(m: ModuleInput, n: Node, out: Output, block: Block) -> Output
                         block,
                         Interface_globals(iface),
                         Interface_literals(iface),
-                        Ty_args(
-                            Globals_get(
-                                World_globals(Interface_world(iface)),
-                                Node_value(n)
-                            )
-                        )
+                        Globals_get(
+                            World_globals(Interface_world(iface)),
+                            Node_value(n)
+                        ),
+                        Output_scoped(out)
                     )
                 )
             )
@@ -402,7 +405,7 @@ fn application(rt: Runtime, granted: Bool, out: Output) -> Text
 {
     let head = if granted
     {
-        Runtime_grant_header(rt)
+        join(Runtime_grant_header(rt), grantGuards(), streamScopes())
     }
     else
     {
@@ -480,6 +483,7 @@ fn collect(files: Files, project: Project, entry: Text) -> Output
         false,
         Project_error(project),
         true,
+        false,
         Procedures_empty()
     );
     if Project_error(project) == ""

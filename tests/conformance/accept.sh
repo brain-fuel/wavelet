@@ -31,6 +31,7 @@ WVL="$wvl" bash tests/resources/aliases/check.sh
 bash tests/resources/identity/check.sh "$wvl"
 bash tests/resources/callees/check.sh "$wvl"
 bash tests/resources/exits/check.sh "$wvl"
+bash tests/resources/contention/check.sh "$wvl"
 bash tests/resources/inventory/check.sh "$wvl"
 bash tests/resources/pool/check.sh "$wvl"
 bash tests/property/check.sh "$wvl"

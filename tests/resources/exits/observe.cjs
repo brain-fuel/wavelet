@@ -5,6 +5,7 @@ const path = require('node:path')
 const open = fs.openSync
 const close = fs.closeSync
 const live = new Map()
+let peak = 0
 const opened = []
 const closed = []
 const names = new Set(['input', 'part', 'next', 'out'])
@@ -15,6 +16,7 @@ fs.openSync = function(file, ...args) {
   if (names.has(name)) {
     live.set(fd, opened.length)
     opened.push(name)
+    peak = Math.max(peak, live.size)
   }
   return fd
 }
@@ -33,5 +35,5 @@ fs.closeSync = function(fd) {
 }
 process.once('exit', code => {
   // Runs before the OS tears down the process, including on a caught error.
-  fs.writeSync(3, JSON.stringify({code, opened, closed, live: live.size}))
+  fs.writeSync(3, JSON.stringify({code, opened, closed, live: live.size, peak}))
 })

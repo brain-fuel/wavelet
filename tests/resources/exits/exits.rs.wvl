@@ -8,7 +8,24 @@ export
     decode,
     rejected,
     revoked,
-    overlap
+    overlap,
+    repeated,
+    consumeHandoff,
+    releaseCaller,
+    scopedPost,
+    expired,
+    cancelled,
+    publish,
+    timeout,
+    discardSources
+
+enum Decision
+{
+    Continue,
+    Cancel
+}
+
+type Check = fn(Bytes) -> Decision
 
 // Ownership crosses a return. Closing this stream in the helper would
 // invalidate a caller's legitimate read.
@@ -97,4 +114,153 @@ fn overlap() -> Int needs { Streams }
     let a = handoff();
     let b = reader(text_concat("in", "put"));
     forbidden(a, b)
+}
+
+// Each invocation owns its cursor until return. Recursion happens in the
+// caller so that a leak would keep all 96 descriptors open together.
+fn take() -> Int needs { Streams }
+{
+    let stream = reader("input");
+    byte_len(read_some(stream, 1))
+}
+
+fn repeat(n: Int) -> Int needs { Streams }
+{
+    if n == 0
+    {
+        0
+    }
+    else
+    {
+        take() + repeat(n - 1)
+    }
+}
+
+fn repeated() -> Int needs { Streams }
+{
+    repeat(96)
+}
+
+fn forward() -> Reader needs { Streams }
+{
+    let keep = handoff();
+    let discard = reader("input");
+    keep
+}
+
+fn consumeHandoff() -> Int needs { Streams }
+{
+    let result = forward();
+    let prefix = take();
+    prefix + byte_len(read_all_bytes(result))
+}
+
+fn end(r: Reader) -> Unit needs { Streams }
+{
+    close_reader(r)
+}
+
+fn lend() -> Int needs { Streams }
+{
+    let input = handoff();
+    let finished = end(input);
+    42
+}
+
+fn releaseCaller() -> Int needs { Streams }
+{
+    lend()
+}
+
+fn broken() -> Reader needs { Streams }
+    ensures
+    {
+        false
+    }
+{
+    handoff()
+}
+
+fn scopedPost() -> Int needs { Streams }
+{
+    byte_len(read_all_bytes(broken()))
+}
+
+fn decide(input: Bytes) -> Decision
+{
+    if byte_len(input) > 0
+    {
+        Cancel()
+    }
+    else
+    {
+        Continue()
+    }
+}
+
+// A client can decline the rest of a transfer or hit a deadline without
+// executing a manually paired close on every path.
+fn transfer(check: Check, deadline: Int) -> Int needs { Streams, Clock }
+{
+    let input = reader("input");
+    if now() >= deadline
+    {
+        -1
+    }
+    else
+    {
+        cases(
+            check(read_some(input, 1)),
+            Cancel(), -2,
+            Continue(), byte_len(read_all_bytes(input))
+        )
+    }
+}
+
+fn expired() -> Int needs { Streams, Clock }
+{
+    transfer(decide, 0)
+}
+
+fn cancelled() -> Int needs { Streams, Clock }
+{
+    transfer(decide, 9223372036854775807)
+}
+
+fn produce() -> Int needs { Streams }
+{
+    let out = writer("out");
+    write_all(out, utf8("ok"))
+}
+
+fn publish() -> Int needs { Streams }
+{
+    let n = produce();
+    n + byte_len(read_all_bytes(reader("published")))
+}
+
+fn waitForChild() -> Int needs { Streams, Process }
+{
+    let input = reader("input");
+    let out = writer("out");
+    child_status(launch(tool("wait"), arguments(), read_all_bytes(input)))
+}
+
+fn timeout() -> Int needs { Streams, Process }
+{
+    waitForChild()
+}
+
+fn revokeTree() -> Int needs { Files, Streams }
+{
+    let tree = directory("tree");
+    let a = open_source(tree, "part");
+    let b = open_source(tree, "next");
+    let done = revoke_directory(tree);
+    42
+}
+
+fn discardSources() -> Int needs { Files, Streams }
+{
+    revokeTree()
 }
