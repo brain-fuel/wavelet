@@ -1,17 +1,37 @@
 # Wavelet
 
-Use [Hegel](docs/hegel.md) for property testing. Run `lawspec hegel FILE -o DIR` to
-generate a project, then run `npm install --ignore-scripts` and `npm test`
-inside it. For direct execution, install `@hegeldev/hegel@0.6.11` locally
-and run `lawspec hegel FILE`. Use `lawspec test` for standalone sampling.
+**Compiled for Correctness**
 
-Wavelet is a programming language with seven syntax views. The **0.25.0-beta.11** compiler runs structured Wavelet programs, builds browser pages and checks specifications with LawSpec. Files ending in `.rs.wvl` use Wavelet’s Rust-like syntax.
+Wavelet is a correctness-oriented programming language for high-assurance
+software development. It lets you declare which effects a function needs,
+check how it uses a resource and write executable laws for its behavior.
+
+| Classification | Wavelet |
+| --- | --- |
+| Academic classification (design goal) | Resource-sensitive dependently typed programming language with refinement types and capability-based effects. |
+| Market category | Correctness-oriented programming language. |
+| Enterprise category | High-assurance software development. |
+
+The **0.25.0-beta.11** compiler runs structured programs, builds browser
+pages and checks specifications with LawSpec. It supports seven syntax
+views. Files ending in `.rs.wvl` use Wavelet’s Rust-like syntax.
+
+For example, the compiler rejects reuse of a reader after a helper transfers
+it to a new binding. General dependent types, static refinements and
+cancellation-safe handling of shared resources remain in development.
+See [what the compiler checks today](docs/guarantees.md) for the passing
+tests, proof boundaries and open work.
 
 The [acceptance tests](docs/conformance.md) specify the language and standard
 library behavior checked by this tree. See [writing laws in seven views](docs/lawspec.md#write-laws-in-any-wavelet-view)
 and [distributing programs](docs/distribution.md).
 
 ## LawSpec and Wavelet
+
+Use [Hegel](docs/hegel.md) for property testing. Run `lawspec hegel FILE -o DIR` to
+generate a project, then run `npm install --ignore-scripts` and `npm test`
+inside it. For direct execution, install `@hegeldev/hegel@0.6.11` locally
+and run `lawspec hegel FILE`. Use `lawspec test` for standalone sampling.
 
 This release includes [standalone LawSpec project checks](docs/lawspec.md#run-the-compiler-as-a-project), [typed property targets](docs/projects.md#run-a-property), [nine execution profiles](docs/targets.md), and [foreign calls and browser dependency bundling](docs/interop.md). Start with the [bootstrap from beta.7](docs/format.md#bootstrap-from-the-previous-npm-release). Read the [library coverage review](docs/library.md) for the Go baseline, evidence limits and remaining gaps. After publication, install both GoForge packages together to use the matching standalone LawSpec command. The older unscoped lawspec package uses a separate CLI.
 
