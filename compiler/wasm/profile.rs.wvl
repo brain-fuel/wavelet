@@ -3,6 +3,7 @@ module WasmProfile
 import TypeData (
     Ty,
     Names,
+    contains,
     FlagsByName,
     NamesByOp
 )
@@ -23,6 +24,8 @@ export
     inspect,
     inspectHosted,
     inspectBinary,
+    inspectIdentities,
+    has_identities,
     has_console,
     targets,
     operator,
@@ -75,6 +78,25 @@ fn call_op(k: Text) -> Bool
 }
 
 fn operator(k: Text) -> Int
+{
+    if k == "==ResourceId"
+    {
+        81
+    }
+    else
+    {
+        if k == "!=ResourceId"
+        {
+            82
+        }
+        else
+        {
+            scalarOperator(k)
+        }
+    }
+}
+
+fn scalarOperator(k: Text) -> Int
 {
     if k == "/"
     {
@@ -141,7 +163,7 @@ fn known(k: Text) -> Bool
     k == "var" || k == "const.Int" || k == "const.Bool" || k == "inc"
         || k == "dec" || k == "zero" || k == "nonzero" || k == "not"
         || k == "neg" || k == "if" || k == "and" || k == "or" || k == "+"
-        || k == "-" || k == "*" || operator(k) > 0
+        || k == "-" || k == "*" || scalarOperator(k) > 0
 }
 
 fn linked(p: Procedure, name: Text) -> Text
@@ -245,6 +267,17 @@ fn instructions(
     }
 }
 
+// Binary targets use an internal carrier for ResourceId. Never let the
+// host inject or extract the carrier through an exported function.
+fn exposesIdentity(p: Procedure) -> Bool
+{
+    Procedure_visible(p)
+        && (
+        Procedure_output(p) == "ResourceId"
+            || contains(Procedure_signature(p), "ResourceId", 0)
+    )
+}
+
 fn check_proc(p: Procedure, table: FlagsByName, mode: Support) -> Text
 {
     let b = Procedure_block(p);
@@ -255,7 +288,7 @@ fn check_proc(p: Procedure, table: FlagsByName, mode: Support) -> Text
     }
     else
     {
-        if !scalar(Procedure_output(p), mode)
+        if exposesIdentity(p) || !scalar(Procedure_output(p), mode)
             || Names_len(args) != Names_len(Block_params(b))
             || !supported(args, 0, mode)
         {
@@ -282,6 +315,11 @@ fn inspect(fs: Procedures, table: FlagsByName, i: Int) -> Text
 fn inspectBinary(fs: Procedures, table: FlagsByName) -> Text
 {
     inspectProfile(fs, table, 0, Support(true, false, false), NamesByOp_empty())
+}
+
+fn inspectIdentities(fs: Procedures, table: FlagsByName) -> Text
+{
+    inspectProfile(fs, table, 0, Support(true, false, true), NamesByOp_empty())
 }
 
 // A Go binding has an independently checked signature and its body is
@@ -337,23 +375,31 @@ fn next_proc(
     }
 }
 
-fn uses_print(ops: Ops, i: Int) -> Bool
+fn uses_call(ops: Ops, i: Int, name: Text) -> Bool
 {
     i < Ops_len(ops)
         && (
-        (
-            call_op(Op_code(Ops_get(ops, i)))
-                && Op_value(Ops_get(ops, i)) == "print"
-        ) || uses_print(ops, i + 1)
+        (call_op(Op_code(Ops_get(ops, i))) && Op_value(Ops_get(ops, i)) == name)
+            || uses_call(ops, i + 1, name)
     )
 }
 
 fn has_console(fs: Procedures, i: Int) -> Bool
 {
+    has_call(fs, i, "print")
+}
+
+fn has_identities(fs: Procedures, i: Int) -> Bool
+{
+    has_call(fs, i, "fresh_resource")
+}
+
+fn has_call(fs: Procedures, i: Int, name: Text) -> Bool
+{
     i < Procedures_len(fs)
         && (
-        uses_print(Block_code(Procedure_block(Procedures_get(fs, i))), 0)
-            || has_console(fs, i + 1)
+        uses_call(Block_code(Procedure_block(Procedures_get(fs, i))), 0, name)
+            || has_call(fs, i + 1, name)
     )
 }
 

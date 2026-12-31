@@ -35,7 +35,7 @@ reject_hosted() {
     grep -Fq "$expected" "$work/log" || { cat "$work/log" >&2; exit 1; }
     test ! -e "$work/token"
 }
-for target in ts go beam jvm clr; do
+for target in ts go beam jvm clr wasm; do
     test "$("$wvl" run --target "$target" "$d/token.rs.wvl")" = 42
     test "$("$wvl" run --target "$target" "$d/identity.rs.wvl")" = 42
     reject_hosted "$target" "expected ResourceId" "$d/invalid/cast.rs.wvl"
@@ -55,7 +55,48 @@ for target in ts go beam jvm clr; do
     printf 'module Expose\nexport main\nfn main() -> Unit needs { State, Console } { print(fresh_resource()) }\n' > "$work/op.rs.wvl"
     reject_hosted "$target" "expected Int" "$work/op.rs.wvl"
 done
-for target in wasm arm64-macos x86_64-linux; do
+# With Console imported, the private addition helper moves by one index.
+cat > "$work/console.rs.wvl" <<'EOF'
+module IdentityIO
+export main
+fn main() -> Int needs { State, Console } {
+    let one = fresh_resource();
+    let output = print(31);
+    if one == fresh_resource() { 0 } else { 42 }
+}
+EOF
+test "$("$wvl" run --target wasm "$work/console.rs.wvl")" = $'31\n42'
+"$wvl" build --target wasm "$d/token.rs.wvl" -o "$work/token.wasm"
+node --input-type=module - "$work/token.wasm" <<'JS'
+import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
+const bytes = readFileSync(process.argv[2])
+const program = new WebAssembly.Module(bytes)
+assert.deepEqual(WebAssembly.Module.imports(program), [])
+assert.deepEqual(WebAssembly.Module.exports(program),
+    [{name: 'Token.main', kind: 'function'}])
+const entry = module => new WebAssembly.Instance(module).exports['Token.main']
+const main = entry(program)
+for (let i = 0; i < 512; i++) assert.equal(main(), 42n)
+
+// Change only this fixture's global initializer to MAX_I64 - 2. Token.main
+// draws twice. A second call must trap before writing a wrapped value.
+const init = Buffer.from([6, 6, 1, 126, 1, 66, 0, 11])
+const offset = bytes.indexOf(init)
+assert.ok(offset >= 8)
+assert.equal(offset, bytes.lastIndexOf(init))
+const value = [0xfd, ...Array(8).fill(0xff), 0] // signed LEB128
+const near = Buffer.from([6, 5 + value.length, 1, 126, 1, 66, ...value, 11])
+const testModule = new WebAssembly.Module(Buffer.concat([
+    bytes.subarray(0, offset), near, bytes.subarray(offset + init.length)
+]))
+const first = entry(testModule)
+assert.equal(first(), 42n)
+assert.throws(first, WebAssembly.RuntimeError)
+assert.throws(first, WebAssembly.RuntimeError)
+assert.equal(entry(testModule)(), 42n)
+JS
+for target in arm64-macos x86_64-linux; do
     if "$wvl" build --target "$target" "$d/token.rs.wvl" -o "$work/token" >"$work/log" 2>&1; then
         echo "Unexpectedly lowered ResourceId for $target" >&2
         exit 1

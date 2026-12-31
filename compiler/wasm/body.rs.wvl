@@ -97,12 +97,28 @@ fn builtin(out: Buffer, p: Procedure, key: Text) -> Buffer needs { State }
     }
 }
 
+// global.get 0, checked add, global.set 0, global.get 0. Overflow traps
+// inside the existing arithmetic helper before the counter can change.
+// A Console import shifts the checked addition index by one.
+fn fresh(out: Buffer, base: Int) -> Buffer needs { State }
+{
+    let next = call_index(constant(duo(out, 35, 0), 1), base);
+    duo(duo(next, 36, 0), 35, 0)
+}
+
 fn runtime_call(out: Buffer, frame: Frame, key: Text) -> Buffer needs { State }
 {
     let label = linked(Frame_procedure(frame), key);
     if label == ""
     {
-        builtin(out, Frame_procedure(frame), key)
+        if key == "fresh_resource"
+        {
+            fresh(out, Frame_base(frame))
+        }
+        else
+        {
+            builtin(out, Frame_procedure(frame), key)
+        }
     }
     else
     {
@@ -338,7 +354,7 @@ fn guard(out: Buffer, ty: Text, i: Int) -> Buffer needs { State }
     {
         0
     };
-    if ty == "Int"
+    if ty == "Int" || ty == "ResourceId"
     {
         out
     }
