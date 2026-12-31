@@ -49,6 +49,8 @@ fi
 for target do
     test "$("$compiler" run --target "$target" "$base/token.rs.wvl")" = 42
     test "$("$compiler" run --target "$target" "$base/identity.rs.wvl")" = 42
+    test "$("$compiler" run --target "$target" --entry PoolTrace.main \
+        "$root/stdlib/resources/pool_protocol.rs.wvl" "$base/protocol.rs.wvl")" = 42
     reject 'expected ResourceId' "$base/invalid/cast.rs.wvl"
     reject 'expected an exported nullary entry' \
         --entry IdentityTrace.allocate "$base/identity.rs.wvl"
@@ -81,5 +83,5 @@ WVL
         fi
         grep -Fq 'Wavelet trap 5' "$work/log" || { cat "$work/log"; exit 1; }
     fi
-    echo "$target ResourceId checks passed"
+    echo "$target ResourceId and pool protocol checks passed"
 done

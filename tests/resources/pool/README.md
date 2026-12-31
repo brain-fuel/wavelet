@@ -29,6 +29,32 @@ This model serializes logical operations. It does not schedule tasks, handle
 cancellation or close a physical connection. Callers still need to manage
 the underlying resources and mediate access through `probe`.
 
+## Shared slot protocol
+
+Include [PoolProtocol](../../../stdlib/resources/pool_protocol.rs.wvl)
+alongside ResourcePool in explicit input lists. From the checkout you can
+run the owner example or the standalone slot trace with
+
+```sh
+pool=stdlib/resources/pool.rs.wvl
+protocol=stdlib/resources/pool_protocol.rs.wvl
+"$WVL" exec PoolSmoke.main "$protocol" "$pool" tests/resources/pool/main.rs.wvl
+"$WVL" run --target wasm --entry PoolTrace.main "$protocol" tests/resources/pool/protocol.rs.wvl
+```
+
+PoolProtocol computes the decisions and counts used by the live pool and
+the replay model. Zero means the slot has never been used. A positive
+stamp is the current generation. Returning the lease negates the stamp,
+so the next successful checkout advances to a new generation. Returning
+generation 9223372036854775807 permanently retires that slot. Remaining
+capacity excludes both held and retired slots and drops to zero during
+shutdown. Callers can still return leases until the pool drains.
+
+The protocol operates on scalar values supplied by the owning layer. It
+cannot mint a lease or update a pool. ResourcePool retains the slot map,
+checks the private receipt scope and label, and threads the linear owner
+through each operation.
+
 ## Tests and replay
 
 The [laws](pool.lawspec) describe deterministic plans. Each observation
@@ -43,12 +69,15 @@ identity comparison or stale-generation detection breaks the relevant
 test. Invalid callers cover duplication, abandonment, forgery, missing
 effects, integer conversion and premature shutdown.
 
-The [scalar identity suite](identities.sh) runs the same two positive
-programs and thirteen rejection cases on all nine targets. It checks
-allocation through calls and branches, 512 recursive steps, copying,
-equality and the effect boundary. The full pool also requires closures,
-linear values and collections. Scalar identity coverage alone does not
-establish support for that API.
+The [scalar suite](identities.sh) runs two identity programs, the
+[slot trace](protocol.rs.wvl) and thirteen rejection cases on all nine
+targets. The trace tests bounds, busy slots, wrong identities, lease
+aliases, stale generations, retirement, remaining capacity and shutdown.
+It starts at the penultimate generation for the exhaustion case. The
+[owner boundary test](exhaustion.rs.wvl) seeds a temporary copy of the
+pool map at that same point and checks that a second slot remains usable.
+The full owner API requires closures, linear values and collections and
+is exercised on JavaScript and web.
 
 ```sh
 bash tests/resources/pool/identities.sh "$WVL"

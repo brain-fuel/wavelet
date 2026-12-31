@@ -1,5 +1,27 @@
 module ResourcePool
 
+import PoolProtocol (
+    sameIdentity,
+    checkoutDecision,
+    receiptDecision,
+    shutdownDecision,
+    nextHeld,
+    nextRetired,
+    nextStamp,
+    mayFinish,
+    granted,
+    returned,
+    live,
+    closed,
+    draining,
+    invalidSlot,
+    busy,
+    exhausted,
+    wrongPool,
+    returnedAlready,
+    stale
+)
+
 export
     Owner,
     Lease,
@@ -56,6 +78,7 @@ struct State
 {
     id: Key,
     capacity: Int,
+    retired: Int,
     stamps: Stamps,
     last: Report
 }
@@ -79,7 +102,7 @@ fn sameScope(a: Scope, b: Scope) -> Bool
     cases(
         a,
         Replay(), cases(b, Replay(), true, Live(_), false),
-        Live(x), cases(b, Replay(), false, Live(y), x == y)
+        Live(x), cases(b, Replay(), false, Live(y), sameIdentity(x, y))
     )
 }
 
@@ -150,7 +173,13 @@ fn start(id: Key, capacity: Int) -> Owner
     }
 {
     seal(
-        State(id, capacity, Stamps_empty(), Report("ready", 0, false, blank()))
+        State(
+            id,
+            capacity,
+            0,
+            Stamps_empty(),
+            Report("ready", 0, false, blank())
+        )
     )
 }
 
@@ -178,116 +207,167 @@ fn note(s: State, status: Text) -> Owner
     )
 }
 
-fn change(s: State, t: Lease, delta: Int, status: Text) -> Owner
-{
-    let r = State_last(s);
-    let updated = Stamps_put(State_stamps(s), slotOf(t), delta * generation(t));
-    let result = Report(status, Report_held(r) + delta, Report_stopped(r), t);
-    seal(State(State_id(s), State_capacity(s), updated, result))
-}
-
-fn checkout(owner: Owner, slot: Int) -> Owner
-{
-    let s = invoke(owner, Resume());
-    let n = stamp(s, slot);
-    if Report_stopped(State_last(s))
+// Decisions and stamp arithmetic are shared with all scalar targets.
+// This layer owns the map, the lease evidence and the text report.
+fn refusal(code: Int) -> Text
+    requires
     {
-        note(s, "closed")
+        code == closed() || code == invalidSlot() || code == busy()
+            || code == exhausted() || code == wrongPool()
+            || code == returnedAlready() || code == stale()
+    }
+{
+    if code == closed()
+    {
+        "closed"
     }
     else
     {
-        if slot < 0 || slot >= State_capacity(s)
-        {
-            note(s, "invalid")
-        }
-        else
-        {
-            if n > 0
-            {
-                note(s, "busy")
-            }
-            else
-            {
-                if n == -9223372036854775807
-                {
-                    note(s, "exhausted")
-                }
-                else
-                {
-                    change(s, issue(State_id(s), slot, 1 - n), 1, "granted")
-                }
-            }
-        }
-    }
-}
-
-fn validate(s: State, t: Lease) -> Text
-{
-    let i = slotOf(t);
-    let n = stamp(s, i);
-    let g = generation(t);
-    if !samePool(State_id(s), Proof_pool(t(Resume())))
-    {
-        "wrongPool"
-    }
-    else
-    {
-        if i < 0 || i >= State_capacity(s) || g <= 0
+        if code == invalidSlot()
         {
             "invalid"
         }
         else
         {
-            if n == g
+            if code == busy()
             {
-                "live"
+                "busy"
             }
             else
             {
-                if n == -g
+                if code == exhausted()
                 {
-                    "returnedAlready"
+                    "exhausted"
                 }
                 else
                 {
-                    "stale"
+                    receiptRefusal(code)
                 }
             }
         }
     }
 }
 
-fn release(owner: Owner, t: Lease) -> Owner
+fn receiptRefusal(code: Int) -> Text
 {
-    let s = invoke(owner, Resume());
-    let status = validate(s, t);
-    if status == "live"
+    if code == wrongPool()
     {
-        change(s, t, -1, "returned")
+        "wrongPool"
     }
     else
     {
-        note(s, status)
+        if code == returnedAlready()
+        {
+            "returnedAlready"
+        }
+        else
+        {
+            "stale"
+        }
+    }
+}
+
+fn change(s: State, t: Lease, code: Int, value: Int) -> Owner
+{
+    let r = State_last(s);
+    let updated = Stamps_put(State_stamps(s), slotOf(t), value);
+    let status = if code == granted()
+    {
+        "granted"
+    }
+    else
+    {
+        "returned"
+    };
+    let result = Report(
+        status,
+        nextHeld(Report_held(r), code),
+        Report_stopped(r),
+        t
+    );
+    let retired = nextRetired(State_retired(s), code, generation(t));
+    seal(State(State_id(s), State_capacity(s), retired, updated, result))
+}
+
+fn checkout(owner: Owner, slot: Int) -> Owner
+{
+    let s = invoke(owner, Resume());
+    let r = State_last(s);
+    let n = stamp(s, slot);
+    let code = checkoutDecision(
+        State_capacity(s),
+        Report_held(r),
+        State_retired(s),
+        Report_stopped(r),
+        slot,
+        n
+    );
+    let value = nextStamp(n, code);
+    if code == granted()
+    {
+        change(s, issue(State_id(s), slot, value), code, value)
+    }
+    else
+    {
+        note(s, refusal(code))
+    }
+}
+
+fn validate(s: State, t: Lease, n: Int, returning: Bool) -> Int
+{
+    receiptDecision(
+        samePool(State_id(s), Proof_pool(t(Resume()))),
+        State_capacity(s),
+        slotOf(t),
+        n,
+        generation(t),
+        returning
+    )
+}
+
+fn release(owner: Owner, t: Lease) -> Owner
+{
+    let s = invoke(owner, Resume());
+    let n = stamp(s, slotOf(t));
+    let code = validate(s, t, n, true);
+    if code == returned()
+    {
+        change(s, t, code, nextStamp(n, code))
+    }
+    else
+    {
+        note(s, refusal(code))
     }
 }
 
 fn probe(owner: Owner, t: Lease) -> Owner
 {
     let s = invoke(owner, Resume());
-    note(s, validate(s, t))
+    let code = validate(s, t, stamp(s, slotOf(t)), false);
+    note(
+        s,
+        if code == live()
+        {
+            "live"
+        }
+        else
+        {
+            refusal(code)
+        }
+    )
 }
 
 fn shutdown(owner: Owner) -> Owner
 {
     let s = invoke(owner, Resume());
     let held = Report_held(State_last(s));
-    let status = if held == 0
+    let status = if shutdownDecision(held) == draining()
     {
-        "closed"
+        "draining"
     }
     else
     {
-        "draining"
+        "closed"
     };
     seal(with_State_last(s, Report(status, held, true, blank())))
 }
@@ -310,8 +390,10 @@ fn inspectOnce(owner: Owner, next: OnceReceiver) -> Int
 fn finalReport(s: State) -> Report
     requires
     {
-        Report_held(State_last(s)) == 0
-            || cases(Key_scope(State_id(s)), Replay(), true, Live(_), false)
+        mayFinish(
+            Report_held(State_last(s)),
+            cases(Key_scope(State_id(s)), Replay(), true, Live(_), false)
+        )
     }
 {
     State_last(s)

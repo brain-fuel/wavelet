@@ -6,13 +6,14 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 export WVL_REFERENCE="$work/disabled"
 pool=stdlib/resources/pool.rs.wvl
+protocol=stdlib/resources/pool_protocol.rs.wvl
 d=tests/resources/pool
-"$wvl" format --check "$pool" "$d"
+"$wvl" format --check "$pool" "$protocol" "$d"
 "$wvl" spec check "$d/pool.lawspec"
 "$wvl" spec generate "$d/pool.lawspec" --target wavelet -o "$work/model.rs.wvl"
-test "$("$wvl" exec PoolSmoke.main "$pool" "$d/main.rs.wvl")" = 42
-test "$("$wvl" exec Incarnation.main "$pool" "$d/incarnation.rs.wvl")" = 42
-"$wvl" web Incarnation "$pool" "$d/incarnation.rs.wvl" -o "$work/live.mjs"
+test "$("$wvl" exec PoolSmoke.main "$protocol" "$pool" "$d/main.rs.wvl")" = 42
+test "$("$wvl" exec Incarnation.main "$protocol" "$pool" "$d/incarnation.rs.wvl")" = 42
+"$wvl" web Incarnation "$protocol" "$pool" "$d/incarnation.rs.wvl" -o "$work/live.mjs"
 node --input-type=module - "$work/live.mjs" <<'JS'
 const pool = await import(process.argv[2])
 for (let i = 0; i < 512; i++) {
@@ -20,8 +21,13 @@ for (let i = 0; i < 512; i++) {
 }
 JS
 # A regression to caller-assigned labels would accept a foreign lease.
-sed 's/Live(y), x == y/Live(y), true/' "$pool" > "$work/reused.rs.wvl"
-test "$("$wvl" exec Incarnation.main "$work/reused.rs.wvl" "$d/incarnation.rs.wvl")" = 0
+sed 's/a == b/true/' "$protocol" > "$work/reused.rs.wvl"
+test "$("$wvl" exec Incarnation.main "$work/reused.rs.wvl" "$pool" "$d/incarnation.rs.wvl")" = 0
+# Seed only a temporary map so the final usable generation is reachable.
+sed 's/Stamps_empty()/Stamps_put(Stamps_empty(), 0, -9223372036854775806)/' \
+    "$pool" > "$work/near.rs.wvl"
+test "$("$wvl" exec PoolExhaustion.main "$protocol" "$work/near.rs.wvl" \
+    "$d/exhaustion.rs.wvl")" = 42
 # Use the same positive and negative programs for every scalar target.
 bash "$d/identities.sh" "$wvl"
 # With Console imported, the private addition helper moves by one index.
@@ -67,14 +73,14 @@ assert.equal(entry(testModule)(), 42n)
 JS
 sample() {
     "$wvl" spec test "$d/pool.lawspec" --bindings "$d/bindings.rs.wvl" \
-        --bindings "$1" --count 512 --seed 42
+        --bindings "$1" --bindings "$pool" --count 512 --seed 42
 }
-sample "$pool"
+sample "$protocol"
 reject() {
     local input="$d/invalid/$1.rs.wvl"
     local module
     module=$(awk 'NR==1 {print $2}' "$input")
-    if "$wvl" exec "$module.main" "$pool" "$input" > "$work/log" 2>&1; then
+    if "$wvl" exec "$module.main" "$protocol" "$pool" "$input" > "$work/log" 2>&1; then
         echo "Unexpectedly accepted $input" >&2
         exit 1
     fi
@@ -88,7 +94,7 @@ reject forged "unknown value"
 reject ambient "undeclared effects"
 reject cast "expected ResourceId"
 reject premature "requires failed"
-sed 's/if n == g/if n > 0/' "$pool" > "$work/mutant.rs.wvl"
+sed 's/if stamp == generation/if stamp > 0/' "$protocol" > "$work/mutant.rs.wvl"
 if sample "$work/mutant.rs.wvl" > "$work/log" 2>&1; then
     echo "Generation mutant passed" >&2
     exit 1

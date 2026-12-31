@@ -1,0 +1,137 @@
+module PoolTrace
+
+import PoolProtocol (
+    sameIdentity,
+    checkoutDecision,
+    receiptDecision,
+    shutdownDecision,
+    remaining,
+    nextStamp,
+    nextHeld,
+    nextRetired,
+    mayFinish,
+    granted,
+    returned,
+    live,
+    closed,
+    draining,
+    invalidSlot,
+    busy,
+    exhausted,
+    wrongPool,
+    returnedAlready,
+    stale
+)
+
+export
+    main
+
+// Refusals must leave both the slot and the pool's count untouched.
+fn unchanged(decision: Int, expected: Int, stamp: Int, held: Int) -> Bool
+{
+    decision == expected && nextStamp(stamp, decision) == stamp
+        && nextHeld(held, decision) == held
+}
+
+fn boundary() -> Bool
+{
+    let previous = -9223372036854775806;
+    let last = checkoutDecision(1, 0, 0, false, 0, previous);
+    let issued = nextStamp(previous, last);
+    let done = receiptDecision(true, 1, 0, issued, issued, true);
+    let retired = nextStamp(issued, done);
+    let retiredCount = nextRetired(0, done, issued);
+    let refused = checkoutDecision(1, 0, retiredCount, false, 0, retired);
+    nextRetired(0, last, issued) == 0 && retiredCount == 1
+        && nextRetired(retiredCount, refused, issued) == 1
+        && remaining(1, 0, retiredCount, false) == 0
+        && remaining(2, 0, retiredCount, false) == 1
+        && checkoutDecision(2, 0, retiredCount, false, 1, 0) == granted()
+        && last == granted() && issued == 9223372036854775807
+        && done == returned() && retired == -9223372036854775807
+        && unchanged(refused, exhausted(), retired, 0)
+}
+
+fn drain(id: ResourceId, slot0: Int, held: Int) -> Bool
+{
+    let second = checkoutDecision(2, held, 0, false, 1, 0);
+    let slot1 = nextStamp(0, second);
+    let full = nextHeld(held, second);
+    let stop = shutdownDecision(full);
+    let mine = sameIdentity(id, id);
+    let first = receiptDecision(mine, 2, 0, slot0, slot0, true);
+    let left = nextHeld(full, first);
+    let free = nextStamp(slot0, first);
+    let blocked = checkoutDecision(2, left, 0, true, 0, free);
+    let last = receiptDecision(mine, 2, 1, slot1, slot1, true);
+    let empty = nextHeld(left, last);
+    second == granted() && full == 2 && remaining(2, full, 0, false) == 0
+        && stop == draining() && !mayFinish(full, false)
+        && mayFinish(full, true) && first == returned() && left == 1
+        && !mayFinish(left, false) && remaining(2, left, 0, true) == 0
+        && shutdownDecision(left) == draining()
+        && unchanged(blocked, closed(), free, left) && last == returned()
+        && empty == 0 && mayFinish(empty, false)
+        && shutdownDecision(empty) == closed()
+        && remaining(2, empty, 0, true) == 0
+        && checkoutDecision(2, empty, 0, true, 0, free) == closed()
+}
+
+fn reuse(id: ResourceId, stamp: Int, count: Int) -> Bool
+{
+    let alias = id;
+    let same = sameIdentity(id, alias);
+    let ok = receiptDecision(same, 2, 0, stamp, stamp, true);
+    let freed = nextStamp(stamp, ok);
+    let zero = nextHeld(count, ok);
+    let twice = receiptDecision(same, 2, 0, freed, stamp, true);
+    let again = checkoutDecision(2, zero, 0, false, 0, freed);
+    let current = nextStamp(freed, again);
+    let held = nextHeld(zero, again);
+    let outdated = receiptDecision(same, 2, 0, current, stamp, true);
+    ok == returned() && freed == -1 && zero == 0
+        && remaining(2, zero, 0, false) == 2
+        && unchanged(twice, returnedAlready(), freed, zero)
+        && again == granted() && current == 2 && held == 1
+        && unchanged(outdated, stale(), current, held)
+        && drain(id, current, held)
+}
+
+fn schedule(id: ResourceId, other: ResourceId) -> Bool
+{
+    let first = checkoutDecision(2, 0, 0, false, 0, 0);
+    let n = nextStamp(0, first);
+    let held = nextHeld(0, first);
+    let rival = checkoutDecision(2, held, 0, false, 0, n);
+    let foreign = receiptDecision(sameIdentity(id, other), 2, 0, n, n, true);
+    let readable = receiptDecision(sameIdentity(id, id), 2, 0, n, n, false);
+    first == granted() && n == 1 && held == 1
+        && remaining(2, held, 0, false) == 1
+        && unchanged(rival, busy(), n, held)
+        && unchanged(foreign, wrongPool(), n, held)
+        && unchanged(readable, live(), n, held) && reuse(id, n, held)
+}
+
+fn limits() -> Bool
+{
+    remaining(0, 0, 0, false) == 0
+        && checkoutDecision(0, 0, 0, false, 0, 0) == invalidSlot()
+        && checkoutDecision(1, 0, 0, false, -1, 0) == invalidSlot()
+        && checkoutDecision(1, 0, 0, false, 1, 0) == invalidSlot()
+        && receiptDecision(true, 1, 1, 1, 1, true) == invalidSlot()
+        && receiptDecision(true, 1, 0, 0, 0, true) == invalidSlot()
+        && receiptDecision(false, 0, 1, 0, 0, true) == wrongPool()
+        && checkoutDecision(0, 0, 0, true, 1, 0) == closed()
+}
+
+fn main() -> Int needs { State }
+{
+    if schedule(fresh_resource(), fresh_resource()) && limits() && boundary()
+    {
+        42
+    }
+    else
+    {
+        0
+    }
+}

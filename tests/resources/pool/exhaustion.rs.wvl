@@ -1,0 +1,67 @@
+module PoolExhaustion
+
+import ResourcePool (
+    Owner,
+    Report,
+    generation,
+    slotOf,
+    openPool,
+    checkout,
+    release,
+    inspect,
+    shutdown,
+    finish
+)
+
+export
+    main
+
+// check.sh seeds only slot zero of a temporary pool at MAX_I64 - 1.
+fn verifyOther(p: Owner, report: Report) -> Int
+{
+    let ticket = Report_ticket(report);
+    let end = finish(shutdown(release(p, ticket)));
+    if Report_status(report) == "granted" && slotOf(ticket) == 1
+        && generation(ticket) == 1 && Report_held(report) == 1
+        && Report_status(end) == "closed"
+    {
+        42
+    }
+    else
+    {
+        0
+    }
+}
+
+fn verifyRefusal(p: Owner, report: Report) -> Int
+{
+    let answer = inspect(checkout(p, 1), verifyOther);
+    if Report_status(report) == "exhausted" && Report_held(report) == 0
+    {
+        answer
+    }
+    else
+    {
+        0
+    }
+}
+
+fn giveBack(p: Owner, report: Report) -> Int
+{
+    let ticket = Report_ticket(report);
+    let answer = inspect(checkout(release(p, ticket), 0), verifyRefusal);
+    if Report_status(report) == "granted"
+        && generation(ticket) == 9223372036854775807 && Report_held(report) == 1
+    {
+        answer
+    }
+    else
+    {
+        0
+    }
+}
+
+fn main() -> Int needs { State }
+{
+    inspect(checkout(openPool(41, 2), 0), giveBack)
+}

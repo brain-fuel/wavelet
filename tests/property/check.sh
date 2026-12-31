@@ -40,6 +40,7 @@ spec hegel cases/library.lawspec --bindings cases/library.rs.wvl \
 test "$(grep -c '^Hegel passed' report)" = 7
 cp -R "$base/tests/resources/pool" pool
 spec hegel pool/pool.lawspec --bindings pool/bindings.rs.wvl \
+    --bindings "$base/stdlib/resources/pool_protocol.rs.wvl" \
     --bindings "$base/stdlib/resources/pool.rs.wvl" --count 512 >report
 test "$(grep -c '^Hegel passed' report)" = 5
 spec hegel project/application.lawspec --units project --count 64

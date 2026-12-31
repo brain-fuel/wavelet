@@ -1,0 +1,277 @@
+module PoolProtocol
+
+export
+    sameIdentity,
+    checkoutDecision,
+    receiptDecision,
+    shutdownDecision,
+    remaining,
+    nextStamp,
+    nextHeld,
+    nextRetired,
+    mayFinish,
+    granted,
+    returned,
+    live,
+    closed,
+    draining,
+    invalidSlot,
+    busy,
+    exhausted,
+    wrongPool,
+    returnedAlready,
+    stale
+
+// The binary targets use scalar values. Keep the numeric representation
+// private to these names. A decision grants no authority by itself.
+fn granted() -> Int
+{
+    1
+}
+
+fn returned() -> Int
+{
+    2
+}
+
+fn live() -> Int
+{
+    3
+}
+
+fn closed() -> Int
+{
+    4
+}
+
+fn draining() -> Int
+{
+    5
+}
+
+fn invalidSlot() -> Int
+{
+    6
+}
+
+fn busy() -> Int
+{
+    7
+}
+
+fn exhausted() -> Int
+{
+    8
+}
+
+fn wrongPool() -> Int
+{
+    9
+}
+
+fn returnedAlready() -> Int
+{
+    10
+}
+
+fn stale() -> Int
+{
+    11
+}
+
+fn sameIdentity(a: ResourceId, b: ResourceId) -> Bool
+{
+    a == b
+}
+
+// Retired slots count against capacity even after their last return.
+fn nextRetired(retired: Int, decision: Int, generation: Int) -> Int
+    requires
+    {
+        retired >= 0
+    }
+{
+    if decision == returned() && generation == 9223372036854775807
+    {
+        retired + 1
+    }
+    else
+    {
+        retired
+    }
+}
+
+fn remaining(capacity: Int, held: Int, retired: Int, stopped: Bool) -> Int
+    requires
+    {
+        held >= 0 && held <= capacity && retired >= 0
+            && retired <= capacity - held
+    }
+{
+    if stopped
+    {
+        0
+    }
+    else
+    {
+        capacity - held - retired
+    }
+}
+
+// Zero means never used. Positive stamps identify the present holder.
+// On return we keep the negative stamp so duplicate and stale differ.
+fn checkoutDecision(
+    capacity: Int,
+    held: Int,
+    retired: Int,
+    stopped: Bool,
+    slot: Int,
+    stamp: Int
+) -> Int
+{
+    if stopped
+    {
+        closed()
+    }
+    else
+    {
+        if slot < 0 || slot >= capacity
+        {
+            invalidSlot()
+        }
+        else
+        {
+            if stamp <= -9223372036854775807
+            {
+                exhausted()
+            }
+            else
+            {
+                if stamp > 0 || remaining(capacity, held, retired, stopped) == 0
+                {
+                    busy()
+                }
+                else
+                {
+                    granted()
+                }
+            }
+        }
+    }
+}
+
+// The owning layer derives samePool from private receipt evidence.
+// A check or a return must still match both the slot and generation.
+fn receiptDecision(
+    samePool: Bool,
+    capacity: Int,
+    slot: Int,
+    stamp: Int,
+    generation: Int,
+    returning: Bool
+) -> Int
+{
+    if !samePool
+    {
+        wrongPool()
+    }
+    else
+    {
+        if slot < 0 || slot >= capacity || generation <= 0
+        {
+            invalidSlot()
+        }
+        else
+        {
+            if stamp == generation
+            {
+                if returning
+                {
+                    returned()
+                }
+                else
+                {
+                    live()
+                }
+            }
+            else
+            {
+                if stamp == -generation
+                {
+                    returnedAlready()
+                }
+                else
+                {
+                    stale()
+                }
+            }
+        }
+    }
+}
+
+fn nextStamp(stamp: Int, decision: Int) -> Int
+    requires
+    {
+        decision != granted() || (stamp <= 0 && stamp > -9223372036854775807)
+    }
+    requires
+    {
+        decision != returned() || stamp > 0
+    }
+{
+    if decision == granted()
+    {
+        1 - stamp
+    }
+    else
+    {
+        if decision == returned()
+        {
+            -stamp
+        }
+        else
+        {
+            stamp
+        }
+    }
+}
+
+fn nextHeld(held: Int, decision: Int) -> Int
+    requires
+    {
+        held >= 0 && (decision != returned() || held > 0)
+    }
+{
+    if decision == granted()
+    {
+        held + 1
+    }
+    else
+    {
+        if decision == returned()
+        {
+            held - 1
+        }
+        else
+        {
+            held
+        }
+    }
+}
+
+fn shutdownDecision(held: Int) -> Int
+{
+    if held == 0
+    {
+        closed()
+    }
+    else
+    {
+        draining()
+    }
+}
+
+fn mayFinish(held: Int, replay: Bool) -> Bool
+{
+    held == 0 || replay
+}
