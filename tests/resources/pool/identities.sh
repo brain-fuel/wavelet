@@ -6,7 +6,7 @@ compiler=$(command -v "$1")
 case "$compiler" in /*) ;; *) compiler="$PWD/$compiler";; esac
 shift
 if (( $# == 0 )); then
-    set -- arm64-macos x86_64-linux
+    set -- js ts go beam jvm clr wasm arm64-macos x86_64-linux
 fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -72,7 +72,7 @@ export main
 fn main() -> Unit needs { State, Console } { print(fresh_resource()) }
 WVL
     reject 'expected Int' "$work/print.rs.wvl"
-    if [[ -x "$work/limit" ]]; then
+    if [[ -x "$work/limit" && ( $target == arm64-macos || $target == x86_64-linux ) ]]; then
         test "$("$work/limit" run --target "$target" "$work/last.rs.wvl")" = 42
         if "$work/limit" run --target "$target" "$base/token.rs.wvl" \
             >"$work/log" 2>&1; then

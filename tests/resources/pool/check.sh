@@ -11,7 +11,6 @@ d=tests/resources/pool
 "$wvl" spec check "$d/pool.lawspec"
 "$wvl" spec generate "$d/pool.lawspec" --target wavelet -o "$work/model.rs.wvl"
 test "$("$wvl" exec PoolSmoke.main "$pool" "$d/main.rs.wvl")" = 42
-test "$("$wvl" run "$d/token.rs.wvl")" = 42
 test "$("$wvl" exec Incarnation.main "$pool" "$d/incarnation.rs.wvl")" = 42
 "$wvl" web Incarnation "$pool" "$d/incarnation.rs.wvl" -o "$work/live.mjs"
 node --input-type=module - "$work/live.mjs" <<'JS'
@@ -23,38 +22,8 @@ JS
 # A regression to caller-assigned labels would accept a foreign lease.
 sed 's/Live(y), x == y/Live(y), true/' "$pool" > "$work/reused.rs.wvl"
 test "$("$wvl" exec Incarnation.main "$work/reused.rs.wvl" "$d/incarnation.rs.wvl")" = 0
-# Hosted identities are opaque. Both the declaration and the operation
-# must pass the checker before any target source may be written.
-reject_hosted() {
-    local target=$1 expected=$2
-    shift 2
-    if "$wvl" build --target "$target" "$@" -o "$work/token" >"$work/log" 2>&1; then
-        echo "Unexpectedly accepted $* on $target" >&2
-        exit 1
-    fi
-    grep -Fq "$expected" "$work/log" || { cat "$work/log" >&2; exit 1; }
-    test ! -e "$work/token"
-}
-for target in ts go beam jvm clr wasm; do
-    test "$("$wvl" run --target "$target" "$d/token.rs.wvl")" = 42
-    test "$("$wvl" run --target "$target" "$d/identity.rs.wvl")" = 42
-    reject_hosted "$target" "expected ResourceId" "$d/invalid/cast.rs.wvl"
-    reject_hosted "$target" "expected an exported nullary entry" \
-        --entry IdentityTrace.allocate "$d/identity.rs.wvl"
-    printf 'module Unmarked\nexport main\nfn main() -> Bool { fresh_resource() == fresh_resource() }\n' > "$work/op.rs.wvl"
-    reject_hosted "$target" "undeclared effects" "$work/op.rs.wvl"
-    for op in '<' '<=' '>' '>=' '+' '-' '*' '/' '%'; do
-        case "$op" in
-            '<'|'<='|'>'|'>=') result=Bool ;;
-            *) result=Int ;;
-        esac
-        printf 'module BadOp\nexport main\nfn main() -> %s needs { State } { fresh_resource() %s fresh_resource() }\n' \
-            "$result" "$op" > "$work/op.rs.wvl"
-        reject_hosted "$target" "expected Int" "$work/op.rs.wvl"
-    done
-    printf 'module Expose\nexport main\nfn main() -> Unit needs { State, Console } { print(fresh_resource()) }\n' > "$work/op.rs.wvl"
-    reject_hosted "$target" "expected Int" "$work/op.rs.wvl"
-done
+# Use the same positive and negative programs for every scalar target.
+bash "$d/identities.sh" "$wvl"
 # With Console imported, the private addition helper moves by one index.
 cat > "$work/console.rs.wvl" <<'EOF'
 module IdentityIO
@@ -96,7 +65,6 @@ assert.throws(first, WebAssembly.RuntimeError)
 assert.throws(first, WebAssembly.RuntimeError)
 assert.equal(entry(testModule)(), 42n)
 JS
-bash "$d/native.sh" "$wvl"
 sample() {
     "$wvl" spec test "$d/pool.lawspec" --bindings "$d/bindings.rs.wvl" \
         --bindings "$1" --count 512 --seed 42

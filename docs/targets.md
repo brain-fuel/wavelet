@@ -35,6 +35,12 @@ See [distribution and release checks](distribution.md) for platform commands, ru
 
 All nine targets support signed 64-bit Int, Bool, Unit, Unicode Char values, checked arithmetic, bindings, direct calls, recursion, short-circuiting, conditionals, contracts and integer Console output. Supply a public entry with no arguments or a flat main. Use explicit files to constrain sibling discovery. Every selected function must fit the target profile. The native emitter allows six parameters and 510 total frame slots per function. Stack limits vary by runtime.
 
+The development compiler after beta.11 supports [opaque ResourceId
+values](resources.md#fresh-identities) on all nine application targets.
+Run `bash tests/resources/pool/identities.sh "$WVL"` to check them with
+a rebuilt compiler. This does not enable general linear closures, maps
+or the full resource pool on scalar backends.
+
 The current source extends the beta.7 profile. **Every target** supports Char literals, scalar equality, function parameters, internal return values, `char_code` and checked `char_of`. **JS, TS, Go, BEAM, JVM and CLR** additionally support Text, the text operations below and printing Char as an entry result.
 
 | Operation | Semantics |

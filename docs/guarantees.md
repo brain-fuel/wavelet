@@ -17,7 +17,7 @@ parts currently enforced from the remaining work.
 | Dependent types | The [kernel test](../tests/resources/kernel.rs.wvl) accepts a length-zero vector, rejects the same constructor at length one, and checks Boolean equality by dependent elimination. | This test constructs kernel terms explicitly. General elaboration of value-indexed application types in the seven source views remains open. |
 | Proofs | The kernel checks terms and rejects tampered replay metadata, false terms and exhausted fuel. Z3 discharges the volume model and identifies inconsistent or unsafe obligations in unary tests. | Structured LawSpec solver proofs, interactive proof authoring and end-to-end verification of emitted code are open. See [the trust inventory](../compiler/verify/replay.rs.wvl). |
 | SQL | [SqlRows](../stdlib/node/rows.rs.wvl) keeps a linear owner and lends an opaque result to a callback. Tests reject returning, storing and capturing the borrow. Eighty successive queries exceed the host's limit of 64 simultaneously live results and still pass, including nested reads. | This is a scoped API for the synchronous SQLite host. Raw SqlHost calls can bypass it. Aborting the whole request relies on the host's cleanup. |
-| Pools | The [pool laws](../tests/resources/pool/pool.lawspec) exercise capacity, generations, double return, wrong-pool return and draining. Each live opening has a fresh identity. The owner is single-use. A runtime precondition prevents finishing a live pool while occupied. | Identity allocation currently supports structured JavaScript and web modules. Production connectors, atomic handoff, cancellation, fairness and deadlock control remain open. |
+| Pools | The [pool laws](../tests/resources/pool/pool.lawspec) exercise capacity, generations, double return, wrong-pool return and draining. Each live opening has a fresh identity. The owner is single-use. A runtime precondition prevents finishing a live pool while occupied. | All nine scalar targets allocate fresh identities. The full linear pool runs on structured JavaScript and web. Production connectors, atomic handoff, cancellation, fairness and deadlock control remain open. |
 
 Run the following in the checkout with the rebuilt compiler. These commands
 disable the reference fallback. The solver tests require Z3. The resource
@@ -29,6 +29,8 @@ bash tests/resources/check.sh "$WVL"
 bash tests/resources/aliases/check.sh
 bash tests/resources/inventory/check.sh "$WVL"
 bash tests/resources/identity/check.sh "$WVL"
+bash tests/resources/callees/check.sh "$WVL"
+bash tests/resources/exits/check.sh "$WVL"
 bash tests/resources/pool/check.sh "$WVL"
 bash tests/property/check.sh "$WVL"
 ```
@@ -59,10 +61,11 @@ distinct handles and a scalar read from either are [allowed](../tests/resources/
 This rule can reject correlated branches that never overlap at runtime.
 The [grant checker](resources.md#grant-identity-and-lifetime) also tracks
 literal authority names and dynamically compares the grants passed to one
-JavaScript function. It does not infer arbitrary callee effects or unify
-different authorities pointing at one underlying host resource.
-An explicit ownership signature and identity tracked across calls are still
-needed.
+JavaScript function. Summaries carry close and revoke effects through
+helpers, imports, recursion and known function values. An opaque callback
+can conservatively invalidate its grant arguments. Distinct authorities on
+one host file, precise returned identities and cross-task ownership remain
+open. The exit tests check invocation cleanup against OS descriptors.
 
 ## Required resource semantics
 

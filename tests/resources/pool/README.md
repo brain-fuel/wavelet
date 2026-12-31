@@ -41,5 +41,23 @@ The regression suite exercises live identities in the structured JavaScript
 runner and runs the compiled web module 512 times. It checks that disabling
 identity comparison or stale-generation detection breaks the relevant
 test. Invalid callers cover duplication, abandonment, forgery, missing
-effects, integer conversion and premature shutdown. The remaining eight
-scalar backends must reject the identity fixture before writing an artifact.
+effects, integer conversion and premature shutdown.
+
+The [scalar identity suite](identities.sh) runs the same two positive
+programs and thirteen rejection cases on all nine targets. It checks
+allocation through calls and branches, 512 recursive steps, copying,
+equality and the effect boundary. The full pool also requires closures,
+linear values and collections. Scalar identity coverage alone does not
+establish support for that API.
+
+```sh
+bash tests/resources/pool/identities.sh "$WVL"
+bash tests/resources/pool/identities.sh "$WVL" ts go wasm
+WVL_CHECK_BOUNDARY=1 bash tests/resources/pool/check.sh "$WVL"
+```
+
+The full suite checks Wasm exhaustion in a disposable module. Enabling
+`WVL_CHECK_BOUNDARY` additionally rebuilds an isolated native test
+compiler with one identity left. Each native target must allocate that
+identity and trap on the next request. The installed compiler is unchanged.
+See [target setup](../../../docs/targets.md) for Linux emulation.

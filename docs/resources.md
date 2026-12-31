@@ -78,14 +78,16 @@ grant for both. Directory source streams share a parent that can revoke
 them, but their cursors are independent.
 
 The checker rejects the following operations when the relevant identities
-are visible in the current function.
+are visible to the checker.
 
 - Pass two handles for the same named grant to one call, including a handle
   forwarded through a helper or selected by a conditional expression.
 - Use a closed cursor, use or reacquire a revoked grant, or use a known
   child reader after revoking its parent directory.
-- Leave different sets of closed or revoked resources across an `if` or
-  `cases` expression. A direct close in both arms is valid.
+- Close or revoke different held handles across an `if` or `cases`
+  expression. Both arms may close the same cursor. A helper may acquire
+  and revoke a private grant in just one arm. That grant is then considered
+  revoked after the join, so neither acquisition nor use is safe there.
 
 For computed names, functions in the JavaScript grants profile compare the
 actual rights at entry. Two arguments cannot share a revocable grant. Passing
@@ -93,13 +95,60 @@ a directory and its child together also fails. Separate source cursors can
 be passed together. This guard runs after evaluating arguments and before
 the function body, so it cannot undo effects in argument expressions.
 
-The checks cover direct close and revoke primitives. They do not infer
-the lifetime effects of arbitrary callees or indirect calls. The compiler
-can conservatively reject an overlap based on possible sources. Runtime
-checks still enforce revocation and stream liveness. Separate policy names
-are separate authorities, even if the policy maps them to the same file.
-A named grant alone does not provide a filesystem lock or guarantee
-cleanup on every exit.
+### How a helper affects its caller
+
+The compiler tracks each grant parameter by position. It computes which
+parameters a function closes or revokes, which literal grants it requires,
+and which named authorities it revokes. It repeats this analysis until the
+set stops growing, then checks each function against those summaries.
+Declaration order is immaterial. The analysis follows imports, recursion,
+local transfers, ordinary function references and explicit `invoke` calls.
+It also checks whether evaluating a later argument closed an earlier one.
+
+For example, the following call invalidates `first`. The second cursor
+remains usable. Replacing `close_reader` with `revoke_reader` invalidates
+both cursors and makes the final read a compile-time error.
+
+```wavelet
+module Example
+grants
+export main
+
+fn stop(r: Reader) -> Unit needs { Streams }
+{
+    close_reader(r)
+}
+
+fn main() -> Int needs { Streams }
+{
+    let first = reader("input");
+    let second = reader("input");
+    let done = stop(first);
+    byte_len(read_all_bytes(second))
+}
+```
+
+When a callback's implementation is unknown, the checker assumes that it
+may revoke a grant argument if its declared effects permit that operation.
+This can reject a callback that only reads. Summaries do not describe
+every possible return identity, captured authority or foreign operation.
+Computed names still need runtime checks. Different policy names remain
+distinct authorities even if they resolve to the same file.
+
+Run the [helper checks](../tests/resources/callees/check.sh) and
+[exit checks](../tests/resources/exits/check.sh) with the rebuilt compiler.
+
+```sh
+bash tests/resources/callees/check.sh "$WVL"
+bash tests/resources/exits/check.sh "$WVL"
+```
+
+The JavaScript grant runner closes remaining streams on return or a caught
+failure. The exit tests observe actual descriptor closures separately from
+the runner's audit counters. They cover policy failure, revocation, a failed
+postcondition, malformed input, failed process launch and a nonzero child
+exit. Cleanup at invocation exit does not ensure prompt lexical release,
+cancellation safety, or cleanup after forced process termination.
 
 ## Fresh identities
 
@@ -109,12 +158,25 @@ equality. Two separate allocations compare unequal. A number cannot stand
 in for an identity. This primitive allocates an identifier only. Access to
 a resource requires its owner or grant.
 
-The structured JavaScript and web compilers use a fresh JavaScript Symbol
-per allocation. This identity is local to the running program. It is
-unsuitable as a persistent identifier or a credential for another process.
-The other eight targets reject the identity fixture. The
-[pool tests](../tests/resources/pool/README.md) cover this restriction and
-distinguish live instances from deterministic LawSpec replays.
+The nine application targets can allocate, pass, return internally and
+compare identities. The primitive is local to a running program. Do not
+persist it, expose it as a credential or compare it between processes.
+
+| Target | Identity representation |
+| --- | --- |
+| JavaScript, web and TypeScript | Fresh JavaScript symbol |
+| Go | Pointer to a fresh nonempty private struct |
+| BEAM | Fresh Erlang reference |
+| JVM and CLR | Object of a private reference type |
+| Wasm | Private checked counter in each module instance |
+| arm64 macOS and x86-64 Linux | Checked atomic counter in each executable process |
+
+Both counter implementations trap before wraparound. The scalar tests check
+freshness through repeated calls, equality across aliases, rejected casts,
+missing effects, arithmetic, ordering, printing and invalid entry results.
+See the [identity tests](../tests/resources/pool/identities.sh). The full
+[pool tests](../tests/resources/pool/README.md) use richer types and run on
+the structured JavaScript and web paths.
 
 Run `bash tests/resources/identity/check.sh /path/to/wvl`. The
 [fixtures](../tests/resources/identity/) check literal and computed names,
