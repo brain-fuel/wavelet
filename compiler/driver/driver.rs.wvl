@@ -43,6 +43,8 @@ import TypeData (
     NamesByOp,
     World,
     Globals,
+    Layouts,
+    named,
     result_type
 )
 import TypeState (
@@ -61,6 +63,12 @@ import Interfaces (
 )
 import IRData (
     Block,
+    Op,
+    Ops,
+    Regs,
+    Tests,
+    Root,
+    Roots,
     Environment
 )
 import IRLower (
@@ -118,7 +126,15 @@ struct Output
     collecting: Bool,
     scoped: Bool,
     procedures: Procedures,
-    records: Records
+    records: Records,
+    updates: NameSet
+}
+
+struct Updates
+{
+    links: NamesByOp,
+    procedures: Procedures,
+    emitted: NameSet
 }
 
 struct ModuleInput
@@ -219,7 +235,8 @@ fn compile_project(
         false,
         mode == "build" && Graph_granted(g),
         Procedures_empty(),
-        noRecords()
+        noRecords(),
+        NameSet_empty()
     );
     if Project_error(project) != ""
     {
@@ -476,14 +493,14 @@ fn moduleInput(src: Source, iface: Interface, collecting: Bool, ends: Endings)
 }
 
 // Index the actual struct declarations, using resolved field types.
-// A similarly shaped enum, nested record or ordinary helper cannot
+// A similarly shaped enum, cycle or ordinary helper cannot
 // introduce a carrier by matching a spelling or an arity.
 fn scalarRecord(src: Source, w: World, n: Node, r: Records) -> Records
 {
     let key = Node_value(n);
     let sig = Globals_get(World_globals(w), key);
     let path = join(unit_name(src), ".", key);
-    let carrier = scalarPayload(Args_get(Ty_args(sig), 0));
+    let carrier = scalarPayload(recordValue(r, Args_get(Ty_args(sig), 0)));
     if carrier != "" && Ty_name(result_type(sig)) == path
     {
         Records(
@@ -544,6 +561,24 @@ fn projectRecords(files: Files, units: Units, i: Int, r: Records) -> Records
                 r
             )
         )
+    }
+}
+
+// Compute the least fixed point. Each successful pass adds a nominal
+// type whose field already has a carrier. Forward and imported members
+// work in either declaration order. Cycles cannot supply a base case.
+fn resolvedRecords(files: Files, units: Units, before: Records) -> Records
+{
+    let after = projectRecords(files, units, 0, before);
+    if NamesByOp_len(Records_carriers(before)) == NamesByOp_len(
+        Records_carriers(after)
+    )
+    {
+        after
+    }
+    else
+    {
+        resolvedRecords(files, units, after)
     }
 }
 
@@ -612,7 +647,8 @@ fn collect(files: Files, project: Project, entry: Text) -> Output
         true,
         false,
         Procedures_empty(),
-        noRecords()
+        noRecords(),
+        NameSet_empty()
     );
     if Project_error(project) != ""
     {
@@ -631,15 +667,101 @@ fn collect(files: Files, project: Project, entry: Text) -> Output
                 Project_units(project),
                 with_Output_records(
                     start,
-                    projectRecords(
-                        files,
-                        Project_units(project),
-                        0,
-                        noRecords()
-                    )
+                    resolvedRecords(files, Project_units(project), noRecords())
                 )
             )
         }
+    }
+}
+
+// A generated update evaluates its receiver before the replacement,
+// even when the receiver fails or has an effect. A normal strict call
+// retains both operand subtrees in their original order. Each carrier
+// needs at most one private helper returning its second parameter.
+fn updateProcedure(label: Text, carrier: Text) -> Procedure
+{
+    let args = Names_push(Names_push(Names_empty(), "old"), "value");
+    let types = Names_push(Names_push(Names_empty(), carrier), carrier);
+    let op = Op(
+        "var",
+        "value",
+        Regs_empty(),
+        Tests_empty(),
+        named(carrier),
+        0,
+        1,
+        1
+    );
+    let body = Roots_push(Roots_empty(), Root("body", "", 0));
+    let block = Block(label, args, Ops_push(Ops_empty(), op), body);
+    Procedure(block, label, types, carrier, false, NamesByOp_empty())
+}
+
+fn linkUpdate(s: Updates, key: Text, carrier: Text) -> Updates
+{
+    let label = cat("@update.", carrier);
+    let links = NamesByOp_put(Updates_links(s), key, label);
+    if NameSet_has(Updates_emitted(s), label)
+    {
+        with_Updates_links(s, links)
+    }
+    else
+    {
+        Updates(
+            links,
+            Procedures_push(
+                Updates_procedures(s),
+                updateProcedure(label, carrier)
+            ),
+            NameSet_insert(Updates_emitted(s), label)
+        )
+    }
+}
+
+fn generatedUpdate(w: World, r: Records, s: Updates, key: Text, sig: Ty) ->
+    Updates
+{
+    let path = Ty_name(result_type(sig));
+    let getters = Records_getters(r);
+    if Args_len(Ty_args(sig)) == 2 && Layouts_has(World_layouts(w), path)
+        && NamesByOp_has(getters, path)
+        && key == cat("with_", NamesByOp_get(getters, path))
+        && Ty_name(Args_get(Ty_args(sig), 0)) == path
+        && scalarPayload(recordValue(r, Args_get(Ty_args(sig), 1))) ==
+        NamesByOp_get(Records_carriers(r), path)
+    {
+        linkUpdate(s, key, NamesByOp_get(Records_carriers(r), path))
+    }
+    else
+    {
+        s
+    }
+}
+
+fn updateAt(w: World, r: Records, s: Updates, op: Op) -> Updates
+{
+    let key = Op_value(op);
+    let globals = World_globals(w);
+    if Op_code(op) == "call2" && !NamesByOp_has(Updates_links(s), key)
+        && Globals_has(globals, key)
+    {
+        generatedUpdate(w, r, s, key, Globals_get(globals, key))
+    }
+    else
+    {
+        s
+    }
+}
+
+fn updateLinks(w: World, r: Records, s: Updates, ops: Ops, i: Int) -> Updates
+{
+    if i == Ops_len(ops) || NamesByOp_len(Records_carriers(r)) == 0
+    {
+        s
+    }
+    else
+    {
+        updateLinks(w, r, updateAt(w, r, s, Ops_get(ops, i)), ops, i + 1)
     }
 }
 
@@ -652,17 +774,32 @@ fn appendBlock(m: ModuleInput, n: Node, block: Block, out: Output, found: Bool)
     let sig = Globals_get(World_globals(Interface_world(iface)), key);
     let name = join(unit_name(src), ".", key);
     let entry = name == Output_entry(out);
+    let initial = Updates(
+        ModuleInput_links(m),
+        Output_procedures(out),
+        Output_updates(out)
+    );
+    let linked = updateLinks(
+        Interface_world(iface),
+        Output_records(out),
+        initial,
+        Block_code(block),
+        0
+    );
     let proc = Procedure(
         block,
         name,
         parameters(Output_records(out), Ty_args(sig), 0, Names_empty(), entry),
         scalarCarrier(Output_records(out), result_type(sig), entry, false),
         entry,
-        ModuleInput_links(m)
+        Updates_links(linked)
     );
     with_Output_procedures(
-        with_Output_found(out, found),
-        Procedures_push(Output_procedures(out), proc)
+        with_Output_updates(
+            with_Output_found(out, found),
+            Updates_emitted(linked)
+        ),
+        Procedures_push(Updates_procedures(linked), proc)
     )
 }
 

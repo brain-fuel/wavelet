@@ -1,0 +1,80 @@
+module UpdateTrace
+
+import Wrappers (
+    Stamp,
+    Key
+)
+
+export
+    main,
+    receiverFault
+
+// Forward references force resolution independently of declaration order.
+struct Slot
+{
+    serial: Counter
+}
+
+struct Counter
+{
+    stamp: Stamp
+}
+
+struct Pool
+{
+    owner: Key
+}
+
+type Owned = linear Slot
+type View = borrow Slot
+
+fn trace(n: Int) -> Int needs { Console }
+{
+    let event = print(n);
+    n
+}
+
+fn replace(owned: Owned, stamp: Stamp) -> Owned
+{
+    let old = consume(owned);
+    let updated = with_Counter_stamp(Slot_serial(old), stamp);
+    linear(with_Slot_serial(old, updated))
+}
+
+fn inspect(view: View) -> Int
+{
+    Stamp_value(Counter_stamp(Slot_serial(read(view))))
+}
+
+fn record(n: Int) -> Slot
+{
+    Slot(Counter(Stamp(n)))
+}
+
+fn receiverFault() -> Int needs { Console }
+{
+    let failed = with_Stamp_value(Stamp(1 / 0), trace(66));
+    Stamp_value(failed)
+}
+
+fn main() -> Int needs { Console, State }
+{
+    let base = record(1);
+    let next = with_Slot_serial(record(trace(11)), Counter(Stamp(trace(22))));
+    let change = with_Stamp_value(Stamp(trace(33)), trace(42));
+    let changed = consume(replace(linear(next), change));
+    let first = fresh_resource();
+    let second = fresh_resource();
+    let pool = Pool(Key(first));
+    let other = with_Pool_owner(pool, with_Key_id(Key(first), second));
+    if inspect(borrow(base)) == 1 && inspect(borrow(next)) == 22
+        && Key_id(Pool_owner(pool)) == first
+        && Key_id(Pool_owner(other)) == second && first != second
+    {
+        inspect(borrow(changed))
+    }
+    else
+    {
+        0
+    }
+}

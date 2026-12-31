@@ -88,7 +88,6 @@ fixture viewMismatch 'type Ref=borrow Int
 fn inspect(r:Ref)->Int{read(r)}
 fn main()->Int needs {State}{inspect(borrow(fresh_resource()))}'
 
-
 # Nominal and ownership checks must precede representation changes.
 fixture ownerUse 'struct Stamp{value:Int}
 type Owned=linear Stamp
@@ -107,12 +106,32 @@ fn main()->A{A(42)}'
 fixture linearRecord 'struct A{v:Int}
 type Owned=linear A
 fn main()->Owned{linear(A(42))}'
-fixture noSetter 'struct A{v:Int}
-fn main()->Int{A_v(with_A_v(A(2),42))}'
-fixture nestedStruct 'struct A{v:Int}
+fixture updateRaw 'struct A{v:Int}
+struct B{member:A}
+fn main()->Int{A_v(B_member(with_B_member(B(A(0)),42)))}'
+fixture updateIdentity 'struct A{v:ResourceId}
+fn main()->Int needs {State}{let x=with_A_v(A(fresh_resource()),42);42}'
+fixture updateMoved 'struct A{v:Int}
+struct B{member:A}
+fn main()->Int{let p=linear(B(A(2)));let v=with_B_member(consume(p),A(42));A_v(B_member(consume(p)))}'
+fixture updateDropped 'struct A{v:Int}
+struct B{member:A}
+fn main()->Int{let p=linear(B(A(2)));let v=linear(with_B_member(consume(p),A(42)));42}'
+fixture nestedStruct 'struct A{v:Int, other:Int}
 struct B{a:A}
 fn nested(r:B)->Int{A_v(B_a(r))}
-fn main()->Int{nested(B(A(42)))}'
+fn main()->Int{nested(B(A(42,1)))}'
+fixture cyclic 'struct A{other:B}
+struct B{other:A}
+fn unused(a:A)->Int{42}
+fn main()->Int{42}'
+fixture updateMismatch 'struct A{v:Int}
+struct B{v:Int}
+struct C{a:A}
+fn main()->Int{A_v(C_a(with_C_a(C(A(2)),B(42))))}'
+fixture updateEntry 'struct A{v:Int}
+struct B{a:A}
+fn main()->B{with_B_a(B(A(1)),A(42))}'
 fixture variant 'enum V{Just(value:Int)}
 fn get(v:V)->Int{42}
 fn main()->Int{get(Just(42))}'
@@ -164,10 +183,27 @@ for target do
         echo "$target record transfer returned $answer" >&2
         exit 1
     fi
-    for id in duplicate moved twice sameCall ownerUse; do
+    trace=("$base/wrappers.rs.wvl" "$base/updates.rs.wvl")
+    printf '11\n22\n33\n42\n42\n' >"$work/expected"
+    "$compiler" run --target "$target" --entry UpdateTrace.main \
+        "${trace[@]}" >"$work/out"
+    diff -u "$work/expected" "$work/out"
+    # The receiver must run first, even though only the replacement is kept.
+    if "$compiler" run --target "$target" --entry UpdateTrace.receiverFault \
+        "${trace[@]}" >"$work/out" 2>"$work/err"; then
+        echo "$target discarded the failing receiver" >&2
+        exit 1
+    fi
+    trapPattern='Wavelet[ _]trap|division by zero|divide by zero|/ by zero'
+    if grep -Fxq 66 "$work/out" "$work/err" || ! grep -Eiq \
+        "$trapPattern|badarith|DivideByZero" "$work/out" "$work/err"; then
+        cat "$work/out" "$work/err" >&2
+        exit 1
+    fi
+    for id in duplicate moved twice sameCall ownerUse updateMoved; do
         reject "$id" 'duplicate linear use'
     done
-    for id in abandoned lostTicket dropped ownerLoss; do
+    for id in abandoned lostTicket dropped ownerLoss updateDropped; do
         reject "$id" 'unconsumed linear values'
     done
     reject branch 'branches consume different linear values'
@@ -191,19 +227,21 @@ for target do
     reject borrowCollection 'invalid collection element'
     reject rawView ': expected'
     reject viewMismatch ': expected'
+    reject updateRaw 'expected Reject.A'
+    reject updateMismatch 'expected Reject.A'
+    reject updateIdentity 'expected ResourceId'
     reject nominal 'expected Reject.A'
     reject fieldAccess 'expected Reject.A'
     reject keyRaw 'expected ResourceId'
     reject ownerEscape 'invalid or cyclic signature leak'
     for id in output tokenOutput input tokenInput borrowInput keyInput \
-        recordOutput linearRecord; do
+        recordOutput linearRecord updateEntry; do
         reject "$id" 'expected an exported nullary entry'
     done
     if [[ "$target" != js ]]; then
-        reject noSetter 'unsupported call with_A_v'
-        for id in borrowed once record nestedStruct variant; do
+        for id in borrowed once record nestedStruct cyclic variant; do
             reject "$id" 'unsupported signature'
         done
     fi
-    echo "$target linear transfer, scalar views, record wrappers and rejection checks passed"
+    echo "$target linear transfer, scalar views, record updates and rejection checks passed"
 done

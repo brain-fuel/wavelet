@@ -22,6 +22,14 @@ for the pool identity and the slot stamp. It passes an owned key across
 owned stamp leaves the original value unchanged. An immutable view
 reads the new stamp twice.
 
+The [update trace](updates.rs.wvl) wraps an imported stamp inside a
+counter and a slot. It updates both integer and identity wrappers,
+consumes one slot owner, then reads a view of the updated slot. The
+printed values `11`, `22`, `33`, `42` show that the receiver and new
+value each run once, in source order. The last `42` is the result.
+A second entry divides by zero in the receiver. The compiler must
+preserve this fault and skip the replacement's `66` marker.
+
 From the checkout, run the suite with a compiler rebuilt from this tree.
 Omit the target names to include all nine targets. The native targets
 require the [platform tools](../../../docs/targets.md).
@@ -36,6 +44,8 @@ bash tests/resources/portable/check.sh "$WVL" go wasm
     tests/resources/portable/receipt.rs.wvl tests/resources/portable/borrow.rs.wvl
 "$WVL" run --target wasm --entry RecordTrace.main \
     tests/resources/portable/wrappers.rs.wvl tests/resources/portable/records.rs.wvl
+"$WVL" run --target wasm --entry UpdateTrace.main \
+    tests/resources/portable/wrappers.rs.wvl tests/resources/portable/updates.rs.wvl
 ```
 
 ## What is enforced
@@ -52,9 +62,13 @@ checker forbids returning a view, capturing one in a closure, storing
 it in a collection or record, or borrowing a linear owner directly.
 Entry points require an ordinary supported result and no parameters.
 
-A struct with exactly one plain `Int` or `ResourceId` field can cross
-checked helper boundaries as a value, a linear owner or a borrowed
-input. The scalar targets lower a direct constructor or generated
+A struct with exactly one field can cross checked helper boundaries
+as a value, a linear owner or a borrowed input when following its
+single-field wrappers ends at an `Int` or `ResourceId`. The compiler
+resolves forward and imported types until no new wrappers qualify.
+Cyclic types and multi-field records have no scalar representation.
+
+The scalar targets lower a direct constructor or generated
 getter to its one operand. They preserve the operand's evaluation and
 effects. The compiler indexes actual struct declarations by qualified
 type. It checks the nominal types and ownership rules before lowering,
@@ -62,19 +76,24 @@ so equal representations do not make two structs interchangeable.
 The linear wrapper surrounds the whole record. Storing a linear or
 borrowed field inside a record remains invalid.
 
-The script requires all three traces to return 42 on each target. It checks
+The generated `with_…` function for each supported field uses a
+private helper that receives two values and returns the second.
+Keeping the receiver as an ordinary call argument preserves effects
+and faults. The compiler shares at most one helper per scalar type.
+User-written functions keep their usual call targets.
+
+The script requires all four traces to return 42 on each target. It checks
 that compilation fails for escaped borrows, invalid reads, duplicate
 use, abandoned values, mismatched paths, raw values in place of owners,
 wrong payload types, nested owners, direct comparisons, missing effects,
 and invalid entry interfaces. It checks for a diagnostic and the absence
 of an output file. The eight scalar backends must also reject helper
-signatures involving nested and multi-field structs, enum payloads or
-one-use closures. The generated record update function (`with_…`)
-remains unsupported on these targets.
+signatures involving cyclic and multi-field structs, enum payloads or
+one-use closures.
 
 This is static ownership of checked Wavelet bindings. A raw integer or
 identity can be copied before wrapping, after consumption or by
-reading an immutable view. This trace covers scalar pool decisions.
-It does not run the full stateful pool on these targets. The generated
+reading an immutable view. These traces cover scalar pool decisions.
+They do not run the full stateful pool on these targets. The generated
 representation adds no runtime tracking for foreign callers,
 and it provides no scheduling, physical cleanup or synchronization.
