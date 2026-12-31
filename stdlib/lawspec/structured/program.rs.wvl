@@ -170,6 +170,14 @@ struct Parameters
     args: Fields
 }
 
+struct Domain
+{
+    rest: Cursor,
+    args: Fields,
+    constraint: Text,
+    depth: Int
+}
+
 struct Claim
 {
     rest: Cursor,
@@ -867,12 +875,7 @@ fn template(s: State, title: Text, p: Parameters) -> Progress
     );
     if next(pos) == "for"
     {
-        quantifiedTemplate(
-            s,
-            title,
-            fs,
-            parameters(u, want(take(pos, 1), "all"), fs)
-        )
+        quantifiedTemplate(s, title, fs, domain(u, pos, fs, "true", 0))
     }
     else
     {
@@ -880,27 +883,150 @@ fn template(s: State, title: Text, p: Parameters) -> Progress
     }
 }
 
-fn quantifiedTemplate(s: State, title: Text, args: Fields, p: Parameters) ->
+fn constrained(a: Text, b: Text) -> Text
+{
+    if a == "true"
+    {
+        b
+    }
+    else
+    {
+        if b == "true"
+        {
+            a
+        }
+        else
+        {
+            join("(", a, join(") && (", b, ")"))
+        }
+    }
+}
+
+fn domain(u: Scope, c: Cursor, fs: Fields, condition: Text, depth: Int) ->
+    Domain
+{
+    let first = want(want(c, "for"), "all");
+    if !ok(first) || next(first) != "("
+    {
+        Domain(
+            fail(first, "expected a quantified argument"),
+            fs,
+            condition,
+            depth
+        )
+    }
+    else
+    {
+        bindDomain(u, Domain(first, fs, condition, depth + 1))
+    }
+}
+
+fn bindDomain(u: Scope, d: Domain) -> Domain
+{
+    let c = Domain_rest(d);
+    let fs = Domain_args(d);
+    let n = at(c, 1);
+    if !ok(c)
+    {
+        d
+    }
+    else
+    {
+        if next(c) == "("
+        {
+            if member(fs, n) != ""
+            {
+                with_Domain_rest(d, fail(c, "duplicate quantified parameter"))
+            }
+            else
+            {
+                bindValue(
+                    u,
+                    d,
+                    n,
+                    readType(u, annotation(checkedName(take(c, 1))))
+                )
+            }
+        }
+        else
+        {
+            afterArrow(u, d, want(c, "=>"))
+        }
+    }
+}
+
+fn bindValue(u: Scope, d: Domain, n: Text, ty: ReadType) -> Domain
+{
+    let c = ReadType_rest(ty);
+    let fs = Fields_push(Domain_args(d), Field(n, ReadType_ty(ty)));
+    let restriction = if ok(c) && next(c) == "where"
+    {
+        requireType(bodyHint(context(u, fs), take(c, 1), "Bool"), "Bool")
+    }
+    else
+    {
+        Term(c, "Bool", "true")
+    };
+    let condition = constrained(Domain_constraint(d), Term_code(restriction));
+    bindDomain(
+        u,
+        Domain(
+            want(Term_rest(restriction), ")"),
+            fs,
+            condition,
+            Domain_depth(d)
+        )
+    )
+}
+
+fn afterArrow(u: Scope, d: Domain, c: Cursor) -> Domain
+{
+    if ok(c) && next(c) == "for"
+    {
+        domain(u, c, Domain_args(d), Domain_constraint(d), Domain_depth(d))
+    }
+    else
+    {
+        with_Domain_rest(d, c)
+    }
+}
+
+fn closeDomain(c: Cursor, n: Int) -> Cursor
+{
+    if n <= 0 || !ok(c)
+    {
+        c
+    }
+    else
+    {
+        closeDomain(want(want(want(c, "end"), "for"), "all"), n - 1)
+    }
+}
+
+fn domainClaim(d: Domain, q: Claim) -> Claim
+{
+    Claim(
+        closeDomain(Claim_rest(q), Domain_depth(d)),
+        Claim_test(q),
+        constrained(Domain_constraint(d), Claim_guard(q))
+    )
+}
+
+fn endLaw(rest: Cursor) -> Cursor
+{
+    let after = description(want(want(rest, "end"), "definition"));
+    want(want(after, "end"), "law")
+}
+
+fn quantifiedTemplate(s: State, title: Text, args: Fields, d: Domain) ->
     Progress
 {
-    let all = Parameters_args(p);
+    let all = Domain_args(d);
     let u = State_scope(s);
-    let pos = want(Parameters_rest(p), "=>");
+    let pos = Domain_rest(d);
     let inputs = tailFields(all, Fields_len(args), Fields_empty());
-    let q = claim(context(u, all), pos);
-    let end = want(
-        want(
-            want(
-                want(
-                    want(want(want(Claim_rest(q), "end"), "for"), "all"),
-                    "end"
-                ),
-                "definition"
-            ),
-            "end"
-        ),
-        "law"
-    );
+    let q = domainClaim(d, claim(context(u, all), pos));
+    let end = endLaw(Claim_rest(q));
     let key = cat("lawForall", decimal(Cursor_index(pos)));
     let params = argsText(all, 0, "");
     let guard = generated(cat(key, "Guard"), params, "Bool", Claim_guard(q));
@@ -940,10 +1066,7 @@ fn plainTemplate(s: State, title: Text, u: Scope, fs: Fields, pos: Cursor) ->
     Progress
 {
     let x = requireType(body(context(u, fs), pos), "Bool");
-    let end = want(
-        want(want(want(Term_rest(x), "end"), "definition"), "end"),
-        "law"
-    );
+    let end = endLaw(Term_rest(x));
     let key = cat("lawTemplate", decimal(Cursor_index(pos)));
     let code = generated(key, argsText(fs, 0, ""), "Bool", Term_code(x));
     let more = with_State_scope(
@@ -985,15 +1108,7 @@ fn namedLaw(c: Cursor, s: State, n: Text) -> Progress
     {
         if next(c) == "for"
         {
-            quantify(
-                s,
-                n,
-                parameters(
-                    State_scope(s),
-                    want(take(c, 1), "all"),
-                    Fields_empty()
-                )
-            )
+            quantify(s, n, domain(State_scope(s), c, Fields_empty(), "true", 0))
         }
         else
         {
@@ -1103,19 +1218,25 @@ fn prepareInputs(s: State, fs: Fields, c: Cursor) -> Cursor
     }
 }
 
-fn quantify(s: State, n: Text, p: Parameters) -> Progress
+fn quantify(s: State, n: Text, d: Domain) -> Progress
 {
-    let fs = Parameters_args(p);
-    let rest = want(Parameters_rest(p), "=>");
-    let prepared = prepareInputs(s, fs, rest);
-    if Fields_len(fs) == 0
+    let fs = Domain_args(d);
+    let c = Domain_rest(d);
+    if !ok(c) || Fields_len(fs) == 0
     {
-        error(rest, "expected quantified parameters")
+        error(c, "expected quantified parameters")
     }
     else
     {
-        assertion(s, n, fs, claim(context(State_scope(s), fs), prepared))
+        quantifiedClaim(s, n, d, prepareInputs(s, fs, c))
     }
+}
+
+fn quantifiedClaim(s: State, n: Text, d: Domain, c: Cursor) -> Progress
+{
+    let fs = Domain_args(d);
+    let q = domainClaim(d, claim(context(State_scope(s), fs), c));
+    finishAssertion(s, n, fs, q, Claim_rest(q))
 }
 
 fn generators(u: Scope, c: Cursor, fs: Fields, i: Int) -> Cursor
@@ -1389,7 +1510,7 @@ fn finishAssertion(s: State, n: Text, fs: Fields, q: Claim, rest: Cursor) ->
     Progress
 {
     let many = Fields_len(fs) > 0;
-    let c = want(want(want(want(rest, "end"), "definition"), "end"), "law");
+    let c = endLaw(rest);
     let id = decimal(Names_len(State_laws(s)) + 1);
     let key = cat("lawCase", id);
     if !many && Claim_guard(q) != "true"

@@ -1,0 +1,7 @@
+unit reject.noWitness
+law "|Impossible inputs cannot pass a property| is
+  definition:
+    for all (x of type UInt8 where x > 0 and x = 0) => true end for all
+  end definition
+end law
+end unit

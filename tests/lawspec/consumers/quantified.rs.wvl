@@ -1,0 +1,34 @@
+module UseRanges
+
+import Ranges (
+    LawVerdict,
+    lawCase1,
+    lawCase2
+)
+
+export
+    main
+
+fn holds(value: LawVerdict) -> Bool
+{
+    cases(value, LawHolds(), true, _, false)
+}
+
+fn skipped(value: LawVerdict) -> Bool
+{
+    cases(value, LawDiscarded(), true, _, false)
+}
+
+fn main() -> Int
+{
+    if holds(lawCase1(4, 10)) && skipped(lawCase1(5, 10))
+        && skipped(lawCase1(4, 11)) && holds(lawCase2(8, true))
+        && skipped(lawCase2(9, true)) && skipped(lawCase2(8, false))
+    {
+        42
+    }
+    else
+    {
+        1
+    }
+}

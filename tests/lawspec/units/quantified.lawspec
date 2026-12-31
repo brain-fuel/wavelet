@@ -1,0 +1,29 @@
+unit sample.quantified
+
+law "|Each bound constrains its own variable| is
+  definition:
+    for all (index of type UInt8 where index <= 4) =>
+      for all (other of type UInt8 where other <= 10) =>
+        index < 5 and other < 11
+      end for all
+    end for all
+  end definition
+  description: "Every selected pair stays inside both declared domains."
+  end description
+end law
+
+law "|A restrained argument| (limit of type UInt8) is
+  definition:
+    for all (value of type UInt8 where value <= limit) =>
+      for all (flag of type Bool) =>
+        flag implies value <= limit
+      end for all
+    end for all
+  end definition
+end law
+
+law "|Applying the template keeps both binders and its guard| is
+  definition: apply law "|A restrained argument| 8 end definition
+end law
+
+end unit

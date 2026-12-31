@@ -423,6 +423,25 @@ fn comments() -> Bool
         "one.lawspec:2:11: unknown import B from b"
 }
 
+fn constraints() -> Bool
+{
+    let scoped =
+        "for all (a of type UInt8) => for all (b of type UInt8 where b <= a) =>\
+| b <= a end for all end for all";
+    let nonBool = "for all (a of type UInt8 where a) => true end for all";
+    let forward =
+        "for all (a of type UInt8 where a <= later) (later of type UInt8) =>\
+| true end for all";
+    let shadow =
+        "for all (a of type Bool) => for all (a of type Bool) => true end for\
+| all end for all";
+    let partial =
+        "for all (a of type Bool) => for all (b of type Bool) => true end for\
+| all";
+    accepts(unit(scoped)) && rejects(unit(nonBool)) && rejects(unit(forward))
+        && rejects(unit(shadow)) && rejects(unit(partial))
+}
+
 fn main() -> Int
 {
     let malformed = rejects(unit("1 = true")) && rejects(unit("42"))
@@ -440,11 +459,11 @@ fn main() -> Int
     let samples = accepts(
         unit("for all (x of type UInt8) => x > 2 implies x >= 1 end for all")
     );
-    if comments() && fixedDescent() && optionSafety() && imports()
-        && recursion() && textAndCases() && scaffold() && adapters()
-        && malformedTerms() && scopedTypes() && typedLaws() && diagnostics()
-        && diamond() && rules() && libraries() && exact() && malformed
-        && invalid && closed && samples
+    if constraints() && comments() && fixedDescent() && optionSafety()
+        && imports() && recursion() && textAndCases() && scaffold()
+        && adapters() && malformedTerms() && scopedTypes() && typedLaws()
+        && diagnostics() && diamond() && rules() && libraries() && exact()
+        && malformed && invalid && closed && samples
     {
         42
     }

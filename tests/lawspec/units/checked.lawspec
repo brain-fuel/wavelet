@@ -23,4 +23,12 @@ law "|All byte inputs have a representable neighbour| is
     end for all
   end definition
 end law
+law "|Wide expressions can leave and re-enter a bounded range| is
+  definition:
+    for all (x of type UInt8) =>
+      x + 1 > x and (x + 1) - 1 = x and
+      (x = 255 implies x + 1 = 256)
+    end for all
+  end definition
+end law
 end unit

@@ -208,6 +208,33 @@ fn unsigned(t: Text) -> Bool
 fn requireType(x: Term, t: Text) -> Term
 {
     let ty = Term_ty(x);
+    if ty == "integer" && spec_integral(t)
+    {
+        checkedArithmetic(Term_rest(x), t, Term_code(x))
+    }
+    else
+    {
+        if ty == "Integer" && t == "UInt64"
+        {
+            Term(Term_rest(x), t, call("checkedWord", Term_code(x)))
+        }
+        else
+        {
+            if ty == "UInt64" && t == "Integer"
+            {
+                with_Term_ty(x, t)
+            }
+            else
+            {
+                requireValueType(x, t)
+            }
+        }
+    }
+}
+
+fn requireValueType(x: Term, t: Text) -> Term
+{
+    let ty = Term_ty(x);
     if ty == "Int32" && (t == "UInt8" || t == "UInt16")
     {
         narrowTo(x, t, false)
@@ -614,27 +641,40 @@ fn asExact(x: Term, t: Text) -> Term
 
 fn infix(env: Context, x: Term, op: Text, y: Term) -> Term
 {
-    if prefix(Term_ty(x), "Either_") && pendingSide(Term_ty(y))
+    if spec_exactKind(Term_ty(x)) && spec_exactKind(Term_ty(y))
+        && Term_ty(x) != Term_ty(y)
     {
-        typedInfix(env, x, op, requireType(y, Term_ty(x)))
+        typedInfix(
+            env,
+            with_Term_ty(x, "Integer"),
+            op,
+            with_Term_ty(y, "Integer")
+        )
     }
     else
     {
-        if spec_exactKind(Term_ty(x))
-            && (countType(Term_ty(y)) == "integer" || Term_ty(y) == "@word")
+        if prefix(Term_ty(x), "Either_") && pendingSide(Term_ty(y))
         {
             typedInfix(env, x, op, requireType(y, Term_ty(x)))
         }
         else
         {
-            if (countType(Term_ty(x)) == "integer" || Term_ty(x) == "@word")
-                && spec_exactKind(Term_ty(y))
+            if spec_exactKind(Term_ty(x))
+                && (countType(Term_ty(y)) == "integer" || Term_ty(y) == "@word")
             {
-                typedInfix(env, requireType(x, Term_ty(y)), op, y)
+                typedInfix(env, x, op, requireType(y, Term_ty(x)))
             }
             else
             {
-                typedInfix(env, normalize(x), op, normalize(y))
+                if (countType(Term_ty(x)) == "integer" || Term_ty(x) == "@word")
+                    && spec_exactKind(Term_ty(y))
+                {
+                    typedInfix(env, requireType(x, Term_ty(y)), op, y)
+                }
+                else
+                {
+                    typedInfix(env, normalize(x), op, normalize(y))
+                }
             }
         }
     }
@@ -785,14 +825,7 @@ fn exactArithmetic(c: Cursor, t: Text, op: Text, a: Text, b: Text) -> Term
     {
         if t == "UInt64" && (op == "+" || op == "-" || op == "*")
         {
-            Term(
-                c,
-                t,
-                call(
-                    "checkedWord",
-                    Term_code(exactArithmetic(c, "Integer", op, a, b))
-                )
-            )
+            exactArithmetic(c, "Integer", op, a, b)
         }
         else
         {
@@ -859,7 +892,18 @@ fn smallArithmetic(c: Cursor, t: Text, op: Text, a: Text, b: Text, result: Text)
     }
     else
     {
-        checkedArithmetic(c, result, group(join(a, join(" ", op, " "), b)))
+        Term(
+            c,
+            if spec_integral(result)
+            {
+                "integer"
+            }
+            else
+            {
+                result
+            },
+            group(join(a, join(" ", op, " "), b))
+        )
     }
 }
 
@@ -1343,7 +1387,7 @@ fn narrowLiteral(c: Cursor, sign: Text, first: Text, hint: Text) -> Term
     {
         "integer"
     };
-    if t == "Int64" || inRange(spec_literalType(t), value)
+    if t == "Int64" || hint == "integer" || inRange(spec_literalType(t), value)
     {
         Term(c, t, cat(sign, decimal(n)))
     }

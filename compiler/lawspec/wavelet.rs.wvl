@@ -161,5 +161,12 @@ fn main() -> Text
         Sources_empty()
     );
     let sequence = Targets_push(Targets_push(more, patterns), descent);
-    manifest(Project("", "", Targets_push(Targets_push(sequence, docs), words)))
+    let ranges = specTest(
+        "quantified",
+        "../../tests/lawspec/units/quantified.lawspec",
+        "js",
+        Sources_empty()
+    );
+    let declarations = Targets_push(Targets_push(sequence, docs), words);
+    manifest(Project("", "", Targets_push(declarations, ranges)))
 }
