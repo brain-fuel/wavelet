@@ -61,7 +61,8 @@ The [probe](../tests/resources/inventory/access.rs.wvl) traverses a real
 directory, copies bytes through a child, appends named input and creates
 `abcde` with one-byte transfers. It checks `--audit-grants` for three opened
 and closed streams, seven reads, five writes, one launch and zero active
-handles. It also verifies denial without grants, a disallowed argument vector,
+handles. Removing the `Process` effect must fail compilation.
+The probe also verifies denial without grants, a disallowed argument vector,
 use after revocation, ambient input, and overwriting an existing file. The
 same source must fail Wasm compilation without creating an artifact.
 

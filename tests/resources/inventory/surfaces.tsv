@@ -1,47 +1,47 @@
-browser	State	buffer_append
-browser	State	buffer_freeze
-browser	State	buffer_new
-browser	State	buffer_push
-browser	host	byte_at
-browser	host	byte_len
-browser	host	byte_slice
-browser	host	char_code
-browser	host	char_of
-browser	host	char_text
-browser	host	decode_utf8
-browser	host	host_acos
-browser	host	host_add
-browser	host	host_asin
-browser	host	host_asinh
-browser	host	host_atan2
-browser	host	host_cos
-browser	host	host_div
-browser	host	host_f
-browser	host	host_f64Get
-browser	host	host_f64Len
-browser	host	host_f64New
-browser	host	host_f64Set
-browser	host	host_floor
-browser	host	host_floorInt
-browser	host	host_le
-browser	host	host_lt
-browser	host	host_mul
-browser	host	host_pi
-browser	host	host_pow
-browser	host	host_roundInt
-browser	host	host_sin
-browser	host	host_sqrt
-browser	host	host_sub
-browser	host	host_tan
-browser	host	host_u8Get
-browser	host	host_u8Len
-browser	host	host_u8New
-browser	host	host_u8Set
-browser	host	text_at
-browser	host	text_concat
-browser	host	text_len
-browser	host	text_slice
-browser	host	utf8
+browser	State	buffer_append	b("Buffer","Bytes"),"Buffer",state
+browser	State	buffer_freeze	a("Buffer"),"Bytes",state
+browser	State	buffer_new	Args_empty(),"Buffer",state
+browser	State	buffer_push	b("Buffer","Int"),"Buffer",state
+browser	host	byte_at	b("Bytes","Int"),"Int"
+browser	host	byte_len	a("Bytes"),"Int"
+browser	host	byte_slice	c("Bytes","Int","Int"),"Bytes"
+browser	host	char_code	a("Char"),"Int"
+browser	host	char_of	a("Int"),"Char"
+browser	host	char_text	a("Char"),"Text"
+browser	host	decode_utf8	a("Bytes"),"Text"
+browser	host	host_acos	a("Browser.Float64"),"Browser.Float64"
+browser	host	host_add	b("Browser.Float64","Browser.Float64"),"Browser.Float64"
+browser	host	host_asin	a("Browser.Float64"),"Browser.Float64"
+browser	host	host_asinh	a("Browser.Float64"),"Browser.Float64"
+browser	host	host_atan2	b("Browser.Float64","Browser.Float64"),"Browser.Float64"
+browser	host	host_cos	a("Browser.Float64"),"Browser.Float64"
+browser	host	host_div	b("Browser.Float64","Browser.Float64"),"Browser.Float64"
+browser	host	host_f	a("Int"),"Browser.Float64"
+browser	host	host_f64Get	b("Browser.F64Buffer","Int"),"Browser.Float64"
+browser	host	host_f64Len	a("Browser.F64Buffer"),"Int"
+browser	host	host_f64New	a("Int"),"Browser.F64Buffer"
+browser	host	host_f64Set	c("Browser.F64Buffer","Int","Browser.Float64"),"Unit"
+browser	host	host_floor	a("Browser.Float64"),"Browser.Float64"
+browser	host	host_floorInt	a("Browser.Float64"),"Int"
+browser	host	host_le	b("Browser.Float64","Browser.Float64"),"Bool"
+browser	host	host_lt	b("Browser.Float64","Browser.Float64"),"Bool"
+browser	host	host_mul	b("Browser.Float64","Browser.Float64"),"Browser.Float64"
+browser	host	host_pi	Args_empty(),"Browser.Float64"
+browser	host	host_pow	b("Browser.Float64","Browser.Float64"),"Browser.Float64"
+browser	host	host_roundInt	a("Browser.Float64"),"Int"
+browser	host	host_sin	a("Browser.Float64"),"Browser.Float64"
+browser	host	host_sqrt	a("Browser.Float64"),"Browser.Float64"
+browser	host	host_sub	b("Browser.Float64","Browser.Float64"),"Browser.Float64"
+browser	host	host_tan	a("Browser.Float64"),"Browser.Float64"
+browser	host	host_u8Get	b("Browser.U8Buffer","Int"),"Int"
+browser	host	host_u8Len	a("Browser.U8Buffer"),"Int"
+browser	host	host_u8New	a("Int"),"Browser.U8Buffer"
+browser	host	host_u8Set	c("Browser.U8Buffer","Int","Int"),"Unit"
+browser	host	text_at	b("Text","Int"),"Char"
+browser	host	text_concat	b("Text","Text"),"Text"
+browser	host	text_len	a("Text"),"Int"
+browser	host	text_slice	c("Text","Int","Int"),"Text"
+browser	host	utf8	a("Text"),"Bytes"
 compiler	node-module	child_process
 compiler	node-module	crypto
 compiler	node-module	fs

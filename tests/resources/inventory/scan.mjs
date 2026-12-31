@@ -59,8 +59,18 @@ for (const name of readdirSync(library, {recursive: true})) {
   }
 }
 const browser = file(root + '/compiler/browser/profile.rs.wvl')
-for (const [, kind, member] of browser.matchAll(/\b(register|primitive)\(\s*p\d+,\s*"([^"]+)"/g))
-  add('browser', kind === 'primitive' ? 'State' : 'host', member)
+const standard = browser.split('fn standard() -> Profile')[1]
+const entries = standard.matchAll(/\b(register|primitive)\(\s*\w+,\s*"([^"]+)",\s*([^;]+)\);/g)
+let count = 0
+for (const [, kind, member, signature] of entries) {
+  const sig = signature.replace(/\s/g, '')
+  const effect = kind === 'register' ? 'host' : sig.endsWith(',state') ? 'State' : null
+  if (!effect) throw Error('Unclassified browser effect on ' + member)
+  add('browser', effect, member, sig)
+  count++
+}
+if (count !== [...standard.matchAll(/\b(register|primitive)\s*\(/g)].length)
+  throw Error('Unclassified browser registration')
 const ffi = file(root + '/compiler/browser/foreign.rs.wvl')
 for (const [, scheme] of ffi.matchAll(/begins\(pkg,\s*"([a-z]+:)"\)/g))
   add('foreign', 'ambient', scheme)

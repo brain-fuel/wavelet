@@ -32,6 +32,11 @@ reject() {
     if "$@" >"$work/out" 2>"$work/err"; then echo "Expected $message" >&2; exit 1; fi
     grep -Fq "$message" "$work/err" || { cat "$work/err" >&2; exit 1; }
 }
+sed 's/needs { Files, Streams, Process }/needs { Files, Streams }/' \
+    "$work/access.rs.wvl" >"$work/missing.rs.wvl"
+reject 'undeclared effects' "$compiler" build --target js --entry Authority.main \
+    "$work/missing.rs.wvl" -o "$work/rejected.cjs"
+test ! -e "$work/rejected.cjs"
 for action in main afterRevoke ambient; do
     "$compiler" build --target js --entry Authority.$action "$work/access.rs.wvl" \
         -o "$work/$action.cjs"
