@@ -42,8 +42,13 @@ its claim in [check.cjs](check.cjs).
   occupancy and retires the slot exactly at the final generation.
 - Remaining capacity accounts for retirement and shutdown. The drain and
   finish predicates distinguish a live holder from replay.
+- For a validated receipt and a nonnegative queue length, retirement
+  and generation exhaustion preclude handoff. Shutdown or an empty queue
+  leaves an ordinary return. With an eligible waiter the composed return
+  and reissue preserve the held count, increment the generation and reject
+  the previous receipt.
 
-These are implications for individual transitions. They do not establish
+These are conditional implications for scalar transitions. They do not establish
 that arbitrary maps reflect the counts or that all call sequences preserve
 every representation invariant. They do not verify owner linearity, real
 resource release, concurrent execution, fairness or equivalence of code

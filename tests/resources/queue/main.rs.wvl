@@ -1,0 +1,53 @@
+module LiveQueue
+
+import ResourcePool (
+    Owner,
+    Lease,
+    Dispatch,
+    generation,
+    openQueue,
+    submit,
+    cancel,
+    settle,
+    inspectQueue,
+    stopQueue,
+    finishQueue
+)
+
+export
+    main
+
+// A callback receives the one successor owner. Check both sides of
+// the handoff, then drain even if a reported observation is wrong.
+fn second(old: Lease, owner: Owner, e: Dispatch) -> Int needs { State }
+{
+    let t = Dispatch_ticket(e);
+    let s = settle(owner, old, true);
+    let last = finishQueue(stopQueue(settle(s, t, false)));
+    if Dispatch_status(e) == "granted" && Dispatch_id(e) == 3
+        && Dispatch_held(e) == 1 && Dispatch_waiting(e) == 0
+        && generation(t) == generation(old) + 1
+        && Dispatch_status(last) == "closed" && Dispatch_held(last) == 0
+    {
+        42
+    }
+    else
+    {
+        0
+    }
+}
+
+fn first(owner: Owner, e: Dispatch) -> Int needs { State }
+{
+    let t = Dispatch_ticket(e);
+    let busy = submit(submit(owner, 2), 3);
+    let waiting = cancel(busy, 2);
+    let next = settle(waiting, t, false);
+    inspectQueue(next, second(t))
+}
+
+fn main() -> Int needs { State }
+{
+    let pool = openQueue(7, 1, 2);
+    inspectQueue(submit(pool, 1), first)
+}

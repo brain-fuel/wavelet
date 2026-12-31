@@ -136,6 +136,14 @@ not move either input. A reader returned from a directory still depends on
 the directory grant. The checker also substitutes literal names passed
 through text parameters, including across imports.
 
+The [callback tests](../tests/resources/callbacks/check.sh) pass read,
+close and revoke operations through wrappers. When the callback and
+forwarded arguments are known, the checker applies the selected operation
+to the correct argument positions. A read can advance a cursor and leave
+it usable. A close invalidates that cursor. Revoking its authority also
+invalidates other cursors under the same grant. The tests cover recursive
+wrappers, imports, reordered arguments and literal names.
+
 An unknown callback may invalidate a matching grant argument if its
 declared effects permit revocation. The checker rejects unresolved
 effectful callbacks returning grants. These restrictions can reject valid
@@ -185,6 +193,7 @@ Run these checks with a compiler rebuilt from this checkout.
 
 ```sh
 bash tests/resources/callees/check.sh "$WVL"
+bash tests/resources/callbacks/check.sh "$WVL"
 bash tests/resources/returns/check.sh "$WVL"
 bash tests/resources/contention/check.sh "$WVL"
 bash tests/resources/exits/check.sh "$WVL"
@@ -219,6 +228,11 @@ used by the live pool. That covers checkout, release, capacity, retirement
 and draining. The [full pool](../tests/resources/pool/README.md) also needs
 linear closures and maps and runs on the structured JavaScript and web paths.
 Include both `pool_protocol.rs.wvl` and `pool.rs.wvl` in explicit input lists.
+
+For bounded waiting, [open a queued pool](../tests/resources/queue/README.md).
+An accepted return can assign the freed slot to the oldest remaining waiter
+in the same operation. A retired slot stays unavailable for the lifetime
+of that pool.
 
 Use `inspectState` to run a stateful continuation with the next owner
 and report. The [SQLite example](../tests/resources/transactions/README.md)

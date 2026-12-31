@@ -18,7 +18,8 @@ parts currently enforced from the remaining work.
 | Proofs | The kernel checks terms and rejects tampered replay metadata, false terms and exhausted fuel. Z3 discharges the volume model and identifies inconsistent or unsafe obligations in unary tests. | Structured LawSpec solver proofs, interactive proof authoring and end-to-end verification of emitted code are open. See [the trust inventory](../compiler/verify/replay.rs.wvl). |
 | SQL | [SqlRows](../stdlib/node/rows.rs.wvl) keeps a linear owner and lends an opaque result to a callback. Tests reject returning, storing and capturing the borrow. Eighty successive queries exceed the host's limit of 64 simultaneously live results and still pass, including nested reads. | This is a scoped API for the synchronous SQLite host. Raw SqlHost calls can bypass it. Aborting the whole request relies on the host's cleanup. |
 | Transactions | [ScopedTransaction](../stdlib/resources/transaction.rs.wvl) lends a view and consumes the owner at completion. Two SQLite connections exercise rollback, contention, retirement and reuse through a live lease. | The driver is trusted. This synchronous test adapter samples cancellation and relies on host cleanup after a trap. It supplies no distributed commit guarantee. |
-| Pools | The [pool laws](../tests/resources/pool/pool.lawspec) exercise capacity, generations, double return, wrong-pool return and draining. Each live opening has a fresh identity. The owner is single-use. A runtime precondition prevents finishing a live pool while occupied. | All nine scalar targets allocate fresh identities and run the same slot decisions. The full linear pool runs on structured JavaScript and web. Production connectors, atomic handoff, cancellation, fairness and deadlock control remain open. |
+| Pools | The [pool laws](../tests/resources/pool/pool.lawspec) exercise capacity, generations, double return, wrong-pool return and draining. Each live opening has a fresh identity. The owner is single-use. A runtime precondition prevents finishing a live pool while occupied. | All nine scalar targets allocate fresh identities and run the same slot decisions. The full linear pool runs on structured JavaScript and web. Production connectors and general task cancellation remain open. |
+| Queued checkout | [Queue laws](../tests/resources/queue/queue.lawspec) exercise FIFO admission, bounded waiting, cancellation and shutdown. Two SQLite workers check stale receipts, uncertain commits and continued use of a healthy connection. | One serialized owner orders transitions. The test host coordinates workers. This does not establish liveness, eliminate deadlocks or provide crash recovery. |
 
 Run the following in the checkout with the rebuilt compiler. These commands
 disable the reference fallback. The solver tests require Z3. The resource
@@ -31,16 +32,20 @@ bash tests/resources/aliases/check.sh
 bash tests/resources/inventory/check.sh "$WVL"
 bash tests/resources/identity/check.sh "$WVL"
 bash tests/resources/callees/check.sh "$WVL"
+bash tests/resources/callbacks/check.sh "$WVL"
 bash tests/resources/returns/check.sh "$WVL"
 bash tests/resources/contention/check.sh "$WVL"
 bash tests/resources/exits/check.sh "$WVL"
 bash tests/resources/transactions/check.sh "$WVL"
 bash tests/resources/pool/check.sh "$WVL"
+bash tests/resources/queue/check.sh "$WVL"
+bash tests/resources/race/check.sh "$WVL"
+bash tests/resources/portable/check.sh "$WVL"
 bash tests/property/check.sh "$WVL"
 ```
 
 An optional [pool proof](../tests/resources/pool/proof/README.md) checks
-16 single-transition claims over the generated web code with Z3. It uses
+18 transition claims over the generated web code with Z3. It uses
 npm to install Acorn in a temporary directory and replays a solver witness
 against a weakened guard. Its premises include valid capacity counts.
 It does not establish reachability, fairness or backend equivalence.
@@ -115,10 +120,11 @@ values and identities. Treat these dimensions independently.
 The basis for the state transitions is Wilshaw and Hutton's
 [Flow Typing](https://zeramorphic.uk/research/2026-flow-typing.pdf).
 The [SQLite check](../tests/resources/transactions/README.md) exercises
-a single live slot against a competing database connection. Next, queue
-multiple callers for a bounded pool, cancel one during checkout and check
-that every successful handoff still yields one clean lease. Test shutdown
-with waiters and an uncertain commit in flight.
+a single live slot against a competing database connection. The
+[worker test](../tests/resources/queue/README.md) also checks cancellation
+on either side of handoff, loss of a commit acknowledgement and shutdown.
+The next step is to attach release obligations to tasks across suspension
+and failure, including an unexpected worker exit with waiters still queued.
 
 ## Dependency order for the remaining work
 

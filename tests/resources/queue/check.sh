@@ -9,6 +9,8 @@ export WVL_REFERENCE="$work/disabled" WVL_STDLIB="$PWD/stdlib"
 d=tests/resources/queue
 protocol=stdlib/resources/pool_protocol.rs.wvl
 pool=stdlib/resources/pool.rs.wvl
+"$wvl" format --check "$d"
+test "$("$wvl" exec LiveQueue.main "$protocol" "$pool" "$d/main.rs.wvl")" = 42
 "$wvl" spec fmt --check "$d/queue.lawspec"
 "$wvl" spec check "$d/queue.lawspec"
 "$wvl" spec generate "$d/queue.lawspec" --target wavelet -o "$work/model.rs.wvl"
