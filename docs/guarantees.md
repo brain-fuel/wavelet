@@ -1,0 +1,101 @@
+# What a valid Wavelet program guarantees
+
+Every I/O operation needs a declared source of authority. Every contended
+resource also needs a protocol describing its valid states and which holder
+can change each state. These are language goals. The table distinguishes the
+parts currently enforced from the remaining work.
+
+## Evidence in this tree
+
+| Area | Passing checks | Remaining boundary |
+| --- | --- | --- |
+| Linear use | The checker rejects duplicate use, abandonment, inconsistent branches and short-circuit consumption. A one-use function can carry private state. | An explicit linear wrapper around an ordinary value alone cannot prevent copying that value before wrapping or after extraction. |
+| Affine use | Direct aliases of mutable handles and grants are rejected. Read-only borrows can be copied. | No general zero-or-one-use type. Calls and conditional expressions can still return aliases. There is no general proof of exclusivity across tasks. |
+| Authority | Effects are declared on functions. Grant checks cover named reads, exclusive creation, argument lists and revocation. The [inventory](resources.md) tracks host operations. | Effects such as State identify a class of operations. They do not identify the particular resource instance. Raw host imports remain a trust boundary. |
+| Flow | The internal checker validates stack indices, equal branch exits, exclusive arena loans, matching owners and release. | The installed structured runner does not elaborate arbitrary source-level flow declarations. General lenses over paths, joins, suspension and cancellation are open. |
+| Refinements | Contracts check preconditions and postconditions at runtime. Structured LawSpec checks narrowing at declared integer boundaries. | General predicate types, subtyping by implication and static discharge of arbitrary caller obligations are open. |
+| Dependent types | The [kernel test](../tests/resources/kernel.rs.wvl) accepts a length-zero vector, rejects the same constructor at length one, and checks Boolean equality by dependent elimination. | This test constructs kernel terms explicitly. General elaboration of value-indexed application types in the seven source views remains open. |
+| Proofs | The kernel checks terms and rejects tampered replay metadata, false terms and exhausted fuel. Z3 discharges the volume model and identifies inconsistent or unsafe obligations in unary tests. | Structured LawSpec solver proofs, interactive proof authoring and end-to-end verification of emitted code are open. See [the trust inventory](../compiler/verify/replay.rs.wvl). |
+| SQL | [SqlRows](../stdlib/node/rows.rs.wvl) keeps a linear owner and lends an opaque result to a callback. Tests reject returning, storing and capturing the borrow. Eighty successive queries exceed the host's limit of 64 simultaneously live results and still pass, including nested reads. | This is a scoped API for the synchronous SQLite host. Raw SqlHost calls can bypass it. Aborting the whole request relies on the host's cleanup. |
+| Pools | The [pool laws](../tests/resources/pool/pool.lawspec) exercise capacity, generations, double return, wrong-pool return and draining. The owner is single-use. | A sequential state machine with caller-assigned unique pool identities. Production connectors, atomic handoff, cancellation, fairness and deadlock control remain open. |
+
+Run the following in the checkout with the rebuilt compiler. These commands
+disable the reference fallback. The solver tests require Z3. The resource
+inventory also checks the compiler's embedded ABI.
+
+```sh
+export WVL="$work/wvl"
+bash tests/resources/check.sh "$WVL"
+bash tests/resources/aliases/check.sh
+bash tests/resources/inventory/check.sh "$WVL"
+bash tests/resources/pool/check.sh "$WVL"
+bash tests/property/check.sh "$WVL"
+```
+
+A passing Hegel run is sampled evidence. A proof requires a specific
+proposition, its assumptions, a checker or trusted solver and a successful
+check. A proof of a model must also be connected to the implementation.
+Replay of the kernel examples uses fixed test identities. A real artifact
+verifier must recompute those identities from its inputs. No current result
+establishes total correctness of arbitrary programs.
+
+## Required resource semantics
+
+A capability answers who can act on which resource. A usage rule answers
+whether it may be shared, dropped or must be returned. Flow records the
+state before and after an operation. Refinements express the constraints on
+values and identities. Treat these dimensions independently.
+
+* Permit shared immutable observations when the provider can honor them.
+  Permit discarding a handle only when doing so needs no cleanup. Require a
+  linear obligation for a checked-out connection, active transaction, lock,
+  open cursor, pending write or task that must be joined or cancelled.
+* Bind results to the granting authority, resource identity, scope and
+  incarnation. Forbid forging, widening and using revoked authority. A stale
+  lease must stay invalid after a slot is reused. Dynamic revocation, quotas
+  and external failures still need runtime checks.
+* Model each success, denial, failure, timeout and cancellation edge. A failed
+  acquisition must preserve the prior owner. A failed commit must distinguish
+  a known rollback from an unknown outcome. Never silently return a possibly
+  poisoned connection to the idle set.
+* Reject conflicting access to overlapping paths. Allow disjoint updates.
+  Every reachable branch must account for the same obligations or return an
+  explicit state sum. Require an explicit transfer across an async boundary.
+  Check acquisition order and resource budgets separately from single use.
+* Apply the same rules to the standard library, foreign functions and user
+  adapters. An unrestricted FFI escape must remain visible in the trust report.
+  Require a positive test, a failing witness and a cleaned-up failure path per
+  operation and target. Deny a target that cannot enforce the required contract.
+
+The basis for the state transitions is Wilshaw and Hutton's
+[Flow Typing](https://zeramorphic.uk/research/2026-flow-typing.pdf).
+A useful next acceptance test is a transaction through a pool. A well-typed
+program must return a clean lease on success, roll back on failure, and retire
+the connection when its outcome is unknown. Competing checkouts and cancellation
+must be tested against a real driver.
+
+## Dependency order for the remaining work
+
+1. Classify every primitive, host grant, FFI import and library constructor.
+   Record sharing, ownership, revocation, failure modes and release obligations.
+2. Give resource types opaque constructors, generative identities and explicit
+   affine or linear parameters. Track moves through calls, closures and nested
+   values. Add negative tests for forged identities and aliases through helpers.
+3. Elaborate flow into those same obligations in every source view. Cover
+   indexing, branches, loops, recursion, effects, exceptions, tasks and channels.
+   Add scoped cleanup and cancellation-safe structured concurrency.
+4. Connect refinements, dependent families, totality and erasure to public
+   declarations. Verify preconditions, frame conditions, data dependencies and
+   failure paths. Make proof terms and solver receipts replayable independently.
+5. Apply those checks to actual adapters and concurrent systems, then compare
+   generated programs on every backend. Include host denial and failure tests,
+   contention, cancellation, deadlines and bounded resource exhaustion.
+6. Keep the [release graph](roadmap/README.md) open for the other goals.
+   These include content-addressed identity and semantic equivalence, editable
+   views, holes and interactive proofs, history and exchange, reproducible
+   builds, audited bootstrap, native distribution, library portability and
+   complete applications. Historical records require fresh executable evidence.
+
+This list reconciles the available design examples and roadmap with the current
+checkout. Historical proposals for a larger language, old backend counts and
+proof receipts from earlier compilers are separate from these results.

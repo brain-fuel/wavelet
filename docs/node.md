@@ -45,6 +45,15 @@ node "$host" "$out/service.mjs" --db demo="$out/demo.sqlite.zst" \
   --resource title="$out/title.zst" --request GET "$route"
 ```
 
+## Scoped SQL results
+
+Use [SqlRows.withRows](../stdlib/node/rows.rs.wvl) when a query can be
+consumed in one callback. Pass the statement, two parameters, a reader of
+type `fn(RowView) -> Text` and a fallback string. Use `size` and `value` on
+the view. The callback cannot return or store its borrowed view. A failed
+query returns the fallback. The raw API below remains available for
+lower-level integrations. See [the nested query test](../tests/resources/sql.rs.wvl).
+
 ## Write a service
 
 Export `serve(method: Text, path: Text, query: Text) -> Text` from the module selected by `wvl web`. Return JSON text. The path is decoded once. The query is the original search string, including its leading question mark when present. HTTP status defaults to 200 on each request. An invalid JSON response or a thrown handler error returns a generic 500. The one-shot CLI prints the response body and exits unsuccessfully on HTTP errors.

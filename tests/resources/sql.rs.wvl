@@ -1,0 +1,63 @@
+module ScopedRows
+
+import SqlRows (
+    RowView,
+    withRows,
+    size,
+    value
+)
+
+export
+    serve
+
+fn take(rows: RowView) -> Text
+{
+    if size(rows) == 1 && value(rows, 0, 0) == "sample"
+    {
+        value(rows, 0, 0)
+    }
+    else
+    {
+        "wrong contents"
+    }
+}
+
+fn nested(rows: RowView) -> Text
+{
+    let inner = withRows("SELECT ?1", "sample", "", take, "failed");
+    if inner == "sample" && value(rows, 0, 0) == "outer"
+    {
+        "true"
+    }
+    else
+    {
+        "false"
+    }
+}
+
+fn many(n: Int) -> Bool
+{
+    if n == 0
+    {
+        true
+    }
+    else
+    {
+        withRows("SELECT ?1", "sample", "", take, "failed") == "sample"
+            && many(n - 1)
+    }
+}
+
+fn serve(method: Text, path: Text, query: Text) -> Text
+{
+    if many(80)
+        && withRows("SELECT * FROM missing_table", "", "", take, "failed") ==
+        "failed"
+    {
+        withRows("SELECT ?1", "outer", "", nested, "false")
+    }
+    else
+    {
+        "false"
+    }
+}

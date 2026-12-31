@@ -1,0 +1,70 @@
+module SqlRows
+
+import SqlHost (
+    selectRows,
+    rowCount,
+    cell,
+    releaseRows
+)
+
+export
+    RowView,
+    ReaderFn,
+    withRows,
+    size,
+    value
+
+// The callback sees only a borrowed view. This module keeps the owner and
+// the raw handle. A host trap unwinds the entire request and drops its tables.
+struct Ticket
+{
+    handle: Int
+}
+
+type RowView = borrow Ticket
+type ReaderFn = fn(RowView) -> Text
+
+fn size(rows: RowView) -> Int
+{
+    rowCount(Ticket_handle(read(rows)))
+}
+
+fn value(rows: RowView, row: Int, column: Int) -> Text
+{
+    cell(Ticket_handle(read(rows)), row, column)
+}
+
+fn scoped(id: Int, useRows: ReaderFn, failure: Text) -> Text
+{
+    let ticket = Ticket(id);
+    let owner = linear(ticket);
+    let result = useRows(borrow(ticket));
+    let closed = releaseRows(Ticket_handle(consume(owner)));
+    if closed
+    {
+        result
+    }
+    else
+    {
+        failure
+    }
+}
+
+fn withRows(
+    sql: Text,
+    first: Text,
+    second: Text,
+    useRows: ReaderFn,
+    failure: Text
+) -> Text
+{
+    let id = selectRows(sql, first, second);
+    if id > 0
+    {
+        scoped(id, useRows, failure)
+    }
+    else
+    {
+        failure
+    }
+}

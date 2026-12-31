@@ -106,7 +106,17 @@ fn checks(v: Text, full: Bool) -> Steps
             "js seed=42 count=512 passed"
         )
     );
-    let f = add(lib, "run examples/armboot/six.rs.wvl", "42");
+    let proof = add(
+        lib,
+        cat(
+            "exec EvidenceChecks.main compiler/kernel/term.rs.wvl\
+| compiler/kernel/infer.rs.wvl compiler/kernel/replay.rs.wvl ",
+            "compiler/kernel/reduce.rs.wvl compiler/types/flow.rs.wvl\
+| tests/resources/kernel.rs.wvl"
+        ),
+        "42"
+    );
+    let f = add(proof, "run examples/armboot/six.rs.wvl", "42");
     let g = add(f, "run examples/armboot", "42");
     let wasm = add(g, "run --target wasm tests/targets/answer.rs.wvl", "42");
     let changed = add(

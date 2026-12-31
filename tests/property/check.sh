@@ -38,6 +38,10 @@ spec hegel cases/library.lawspec --bindings cases/library.rs.wvl \
     --bindings "$base/stdlib/encoding/json_stream.rs.wvl" \
     --bindings "$base/stdlib/encoding/json_write.rs.wvl" --count 512 > report
 test "$(grep -c '^Hegel passed' report)" = 7
+cp -R "$base/tests/resources/pool" pool
+spec hegel pool/pool.lawspec --bindings pool/bindings.rs.wvl \
+    --bindings "$base/stdlib/resources/pool.rs.wvl" --count 512 >report
+test "$(grep -c '^Hegel passed' report)" = 5
 spec hegel project/application.lawspec --units project --count 64
 for d in rs ml py ex logo lisp law; do
     "$wvl" convert forms.rs.wvl --to "$d" -o "$d"

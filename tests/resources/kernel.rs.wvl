@@ -1,0 +1,111 @@
+module EvidenceChecks
+
+import KernelTerm (
+    Term,
+    atom,
+    variable,
+    one,
+    two
+)
+import Kernel (
+    Answer,
+    check
+)
+import KernelReplay (
+    identity_claim,
+    identity_proof,
+    replay
+)
+import TypeFlow (
+    Report,
+    Action,
+    Block,
+    Event,
+    Events,
+    check_stack,
+    check_trace
+)
+
+export
+    main,
+    proof,
+    flow,
+    arena
+
+fn proof() -> Bool needs { State }
+{
+    let flag = atom("Bool");
+    let id = two("lam", flag, variable(0));
+    let always = two("lam", flag, atom("true"));
+    let theorem = identity_claim(id);
+    let witness = identity_proof(id);
+    let k = "kernel-checked";
+    let nil = one("nil", flag);
+    let zero = atom("zero");
+    let v0 = two("Vec", flag, zero);
+    let v1 = two("Vec", flag, one("succ", zero));
+    Answer_error(check(nil, v0, 4000)) == ""
+        && Answer_error(check(nil, v1, 4000)) != ""
+        && Answer_error(check(witness, theorem, 4000)) == ""
+        && Answer_error(
+        check(identity_proof(always), identity_claim(always), 4000)
+    ) != "" && Answer_error(check(witness, theorem, 1)) != ""
+        && Answer_error(
+        replay(witness, theorem, k, "a", "a", "p", "c", "p", "c", 4000)
+    ) == ""
+        && Answer_error(
+        replay(witness, theorem, k, "a", "b", "p", "c", "p", "c", 4000)
+    ) != ""
+        && Answer_error(
+        replay(atom("true"), theorem, k, "a", "a", "p", "c", "p", "c", 4000)
+    ) != ""
+}
+
+fn
+
+flow() -> Bool
+{
+    let blank = Block_empty();
+    let more = Block_push(blank, Action("push", 7, blank, blank));
+    let balanced = Block_push(more, Action("pop", 0, blank, blank));
+    let bad = Block_push(blank, Action("if", 0, more, blank));
+    let good = Block_push(blank, Action("if", 0, balanced, blank));
+    Report_error(check_stack(0, 0, balanced)) == ""
+        && Report_error(check_stack(0, 0, good)) == ""
+        && Report_error(check_stack(0, 0, bad)) == "incompatible states"
+        && Report_error(check_stack(0, 1, balanced)) == "output stack requires"
+        && Report_error(
+        check_stack(0, 0, Block_push(blank, Action("pop", 0, blank, blank)))
+    ) == "pop requires Stack"
+}
+
+fn arena() -> Bool
+{
+    let start = Events_push(Events_empty(), Event("new", 0, 0, 0, 1));
+    let loan = Events_push(start, Event("write", 1, 0, 0, 2));
+    let restored = Events_push(loan, Event("end", 2, 0, 0, 1));
+    let done = Events_push(restored, Event("release", 1, 0, 0, 0));
+    Report_error(check_trace(done)) == ""
+        && Report_error(check_trace(loan)) == "release every arena"
+        && Report_error(
+        check_trace(Events_push(loan, Event("end", 2, 0, 0, 3)))
+    ) == "wrong owner"
+        && Report_error(
+        check_trace(Events_push(loan, Event("write", 1, 0, 0, 3)))
+    ) == "reserved by a borrow"
+        && Report_error(
+        check_trace(Events_push(done, Event("write", 1, 0, 0, 4)))
+    ) == "stale arena"
+}
+
+fn main() -> Int needs { State }
+{
+    if proof() && flow() && arena()
+    {
+        42
+    }
+    else
+    {
+        0
+    }
+}

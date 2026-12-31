@@ -1,10 +1,12 @@
 # Wavelet release graph
 
+See [current resource, type and proof checks](../guarantees.md) for the executable evidence and open dependencies.
+
 A separate development archive tagged `last-bootstrapped-commit` holds the 0.23 implementation, original graph, test harnesses and evidence. Its 92 recorded completions out of 100 are historical. The Wavelet-only tree must requalify those results. T2 accepts Podman with x86-64 emulation for development. R1 still requires physical Linux x86-64.
 
 ## 0.25 development checks
 
-The [root manifest](../../wavelet.rs.wvl) records twelve focused runner, formatter, binary reader, JSON, finite-domain and browser checks. [Project commands](../projects.md) describe how to repeat them. The compiler rebuilds reproducibly on the current Arm64 host. The external seed still supplies file, process, HTTP and browser transport. The retained application profile targets browser JavaScript.
+The [root manifest](../../wavelet.rs.wvl) records thirteen focused runner, formatter, binary reader, JSON, finite-domain and browser checks. [Project commands](../projects.md) describe how to repeat them. The compiler rebuilds reproducibly on the current Arm64 host. The external seed still supplies file, process, HTTP and browser transport. The retained application profile targets browser JavaScript.
 
 These checks extend the development evidence. The historical release count does not certify the new tree.
 
@@ -15,8 +17,8 @@ These checks extend the development evidence. The historical release count does 
 | W1 | H24 | Rebuild the Node compiler twice offline from Wavelet and compare all bytes on Arm64 and emulated Linux x86-64 | Development check |
 | W2 | W1 | Recreate or audit the external host frame and bring the remaining 0.23 commands into the Wavelet CLI | Open |
 | G1 | W1 | Run direct, indirect and nullable left recursion, actions, failures and a user grammar | Development check |
-| G2 | G1 | Define and regenerate all six syntax views and printers from the language library, preserving identity | Open |
-| L1 | G1 | Read, check, test and prove a Wavelet-authored specification through the standard library | Seven unary templates, six test projections |
+| G2 | G1 | Define and regenerate all seven syntax views and printers from the language library, preserving identity | Open |
+| L1 | G1 | Read, check, test and prove a Wavelet-authored specification through the standard library | Seven syntax views and unary model proofs |
 | L2 | L1 | Run the same generated property program with every target and retain negative cases | Positive and negative checks across nine targets |
 | L3 | L2, G2 | Migrate standalone LawSpec syntax, prelude, effects, integrations, adapters, reporting and regressions before retiring its compiler | Open |
 | B7 | W1 | Build a retained DOM counter and run independent Canvas and WebGL programs against the same browser APIs | Browser JS profile |

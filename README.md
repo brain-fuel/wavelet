@@ -5,7 +5,7 @@ generate a project, then run `npm install --ignore-scripts` and `npm test`
 inside it. For direct execution, install `@hegeldev/hegel@0.6.11` locally
 and run `lawspec hegel FILE`. Use `lawspec test` for standalone sampling.
 
-Wavelet is a programming language with seven syntax views. The **0.25.0-beta.9** compiler runs structured Wavelet programs, builds browser pages and checks specifications with LawSpec. Files ending in `.rs.wvl` use Wavelet’s Rust-like syntax.
+Wavelet is a programming language with seven syntax views. The **0.25.0-beta.10** compiler runs structured Wavelet programs, builds browser pages and checks specifications with LawSpec. Files ending in `.rs.wvl` use Wavelet’s Rust-like syntax.
 
 The [acceptance tests](docs/conformance.md) specify the language and standard
 library behavior checked by this tree. See [writing laws in seven views](docs/lawspec.md#write-laws-in-any-wavelet-view)
@@ -16,7 +16,7 @@ and [distributing programs](docs/distribution.md).
 This release includes [standalone LawSpec project checks](docs/lawspec.md#run-the-compiler-as-a-project), [typed property targets](docs/projects.md#run-a-property), [nine execution profiles](docs/targets.md), and [foreign calls and browser dependency bundling](docs/interop.md). Start with the [bootstrap from beta.7](docs/format.md#bootstrap-from-the-previous-npm-release). Read the [library coverage review](docs/library.md) for the Go baseline, evidence limits and remaining gaps. After publication, install both GoForge packages together to use the matching standalone LawSpec command. The older unscoped lawspec package uses a separate CLI.
 
 ```sh
-npm install --save-dev @goforgedev/wavelet@0.25.0-beta.9 @goforgedev/lawspec@0.25.0-beta.9
+npm install --save-dev @goforgedev/wavelet@0.25.0-beta.10 @goforgedev/lawspec@0.25.0-beta.10
 npx lawspec project --list
 npx lawspec project rules
 ```

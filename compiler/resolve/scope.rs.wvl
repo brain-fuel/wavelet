@@ -125,7 +125,7 @@ fn insert(s: Scope, id: Text, target: Site, point: Site) -> Scope
     }
     else
     {
-        if Table_has(names, id)
+        if Table_has(names, id) && Site_kind(Table_get(names, id)) != "wrapper"
         {
             let_collision(s, target, point, Table_get(names, id))
         }

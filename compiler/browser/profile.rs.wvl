@@ -286,5 +286,11 @@ fn standard() -> Profile
         state
     );
     let p53 = primitive(p52, "buffer_freeze", a("Buffer"), "Bytes", state);
-    forms(p53, 0)
+    // These operators are erased after ownership checking. The ordinary
+    // module namespace has priority, including PackedBuffer's read function.
+    let p54 = site(p53, "v:", "wrapper", "linear");
+    let p55 = site(p54, "v:", "wrapper", "consume");
+    let p56 = site(p55, "v:", "wrapper", "borrow");
+    let p57 = site(p56, "v:", "wrapper", "read");
+    forms(p57, 0)
 }
