@@ -17,6 +17,11 @@ export
     chain,
     partial,
     mapped,
+    peek,
+    revoke,
+    revokeNamed,
+    factory,
+    longer,
     tagged
 
 type Tagged = fn(Int, Reader) -> Unit needs Streams
@@ -123,4 +128,29 @@ fn mapped(action: Action, r: Reader) -> Unit needs { Streams }
 fn tagged(r: Reader, n: Int, action: Tagged) -> Unit needs { Streams }
 {
     action(n, r)
+}
+
+fn peek(ignore: Int, r: Reader) -> Int needs { Streams }
+{
+    byte_len(read_all_bytes(r))
+}
+
+fn revoke(ignore: Int, r: Reader) -> Unit needs { Streams }
+{
+    revoke_reader(r)
+}
+
+fn revokeNamed(name: Text, r: Reader) -> Unit needs { Streams }
+{
+    cancel(name)
+}
+
+fn longer(n: Int, name: Text, r: Reader) -> Unit needs { Streams }
+{
+    cancel(name)
+}
+
+fn factory(name: Text, n: Int) -> Reader needs { Streams }
+{
+    reader(name)
 }

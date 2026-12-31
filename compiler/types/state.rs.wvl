@@ -15,6 +15,11 @@ import TypeData (
     NameIter,
     Endings,
     Calls,
+    BoundValue,
+    Captures,
+    GrantTarget,
+    GrantTargets,
+    GrantBindings,
     NamesByOp,
     World,
     Trace,
@@ -67,7 +72,8 @@ fn start(world: World, effects: Names, calls: Calls) -> Context
     );
     Context(
         calls,
-        Layouts_empty(),
+        GrantBindings_empty(),
+        NamesByOp_empty(),
         NameSet_empty(),
         world,
         Globals_empty(),
@@ -299,7 +305,13 @@ fn resume(c: Context, initial: Context) -> Context
 {
     with_Context_remaining(
         with_Context_stopped(
-            with_Context_locals(c, Context_locals(initial)),
+            with_Context_locals(
+                with_Context_targets(
+                    with_Context_literalNames(c, Context_literalNames(initial)),
+                    Context_targets(initial)
+                ),
+                Context_locals(initial)
+            ),
             Context_stopped(initial)
         ),
         Context_remaining(initial)
@@ -394,9 +406,25 @@ fn rightAt(c: Context, n: Node, kind: Text) -> Text
 {
     let refs = Context_authorities(c);
     let k = Node_value(n);
-    if Node_tag(n) == "literal"
+    let known = Context_literalNames(c);
+    let alias = Node_tag(n) == "var" && NamesByOp_has(known, k)
+        && Globals_has(Context_locals(c), k);
+    if Node_tag(n) == "literal" || alias
     {
-        text_concat(kind, text_concat(":", k))
+        text_concat(
+            kind,
+            text_concat(
+                ":",
+                if alias
+                {
+                    NamesByOp_get(known, k)
+                }
+                else
+                {
+                    k
+                }
+            )
+        )
     }
     else
     {
@@ -839,17 +867,36 @@ fn grantCall(c: Context, n: Node, t: Ty, out: Names, k: Text, offset: Int) ->
     }
 }
 
+fn resultTarget(
+    c: Context,
+    n: Node,
+    t: Ty,
+    out: Names,
+    ref: GrantTarget,
+    offset: Int
+) -> Names
+{
+    if Captures_len(GrantTarget_bound(ref)) == 0
+    {
+        grantCall(c, n, t, out, GrantTarget_key(ref), offset)
+    }
+    else
+    {
+        grantCall(c, combined(n, ref, offset), t, out, GrantTarget_key(ref), 0)
+    }
+}
+
 fn returnOptions(
     c: Context,
     n: Node,
     t: Ty,
     out: Names,
-    choices: Names,
+    choices: GrantTargets,
     i: Int,
     offset: Int
 ) -> Names
 {
-    if i == Names_len(choices)
+    if i == GrantTargets_len(choices)
     {
         out
     }
@@ -859,7 +906,7 @@ fn returnOptions(
             c,
             n,
             t,
-            grantCall(c, n, t, out, Names_get(choices, i), offset),
+            resultTarget(c, n, t, out, GrantTargets_get(choices, i), offset),
             choices,
             i + 1,
             offset
@@ -884,16 +931,16 @@ fn callSources(c: Context, n: Node, t: Ty, names: Names) -> Names
                 n,
                 t,
                 names,
-                targets(c, operand(n, 0), Names_empty()),
+                targets(c, operand(n, 0), GrantTargets_empty()),
                 0,
                 1
             )
         }
         else
         {
-            if Layouts_has(local, k)
+            if GrantBindings_has(local, k)
             {
-                returnOptions(c, n, t, names, Layouts_get(local, k), 0, 0)
+                returnOptions(c, n, t, names, GrantBindings_get(local, k), 0, 0)
             }
             else
             {
@@ -1037,33 +1084,268 @@ fn stop(c: Context, names: Names, i: Int, revoke: Bool) -> Context
     }
 }
 
-// Resolve local function values and explicit invocations back to the
-// declaration. An unknown callback may revoke a matching grant argument.
-fn targets(c: Context, n: Node, out: Names) -> Names
+// Keep unambiguous captured operands with the originating declaration.
+// Full calls which merely return a function have no such guarantee.
+// Never evaluate a prefix again or infer effects at closure creation.
+fn target(k: Text) -> GrantTarget
+{
+    GrantTarget(k, Captures_empty())
+}
+
+fn namedTargets(c: Context, k: Text) -> GrantTargets
+{
+    let refs = Context_targets(c);
+    if GrantBindings_has(refs, k)
+    {
+        GrantBindings_get(refs, k)
+    }
+    else
+    {
+        GrantTargets_push(
+            GrantTargets_empty(),
+            target(
+                if Globals_has(Context_locals(c), k)
+                {
+                    ""
+                }
+                else
+                {
+                    k
+                }
+            )
+        )
+    }
+}
+
+fn appendTargets(out: GrantTargets, entries: GrantTargets, i: Int) ->
+    GrantTargets
+{
+    if i == GrantTargets_len(entries)
+    {
+        out
+    }
+    else
+    {
+        appendTargets(
+            GrantTargets_push(out, GrantTargets_get(entries, i)),
+            entries,
+            i + 1
+        )
+    }
+}
+
+fn targets(c: Context, n: Node, out: GrantTargets) -> GrantTargets
 {
     let k = Node_value(n);
-    let refs = Context_targets(c);
     if Node_tag(n) == "if"
     {
         targets(c, operand(n, 2), targets(c, operand(n, 1), out))
     }
     else
     {
-        if Node_tag(n) == "var" && Layouts_has(refs, k)
+        if Node_tag(n) == "var"
         {
-            appendNames(out, Layouts_get(refs, k), 0)
+            appendTargets(out, namedTargets(c, k), 0)
         }
         else
         {
-            if Node_tag(n) == "var" && !Globals_has(Context_locals(c), k)
+            if Node_tag(n) == "call"
             {
-                Names_push(out, k)
+                partialTargets(c, n, out, k)
             }
             else
             {
-                Names_push(out, "")
+                GrantTargets_push(out, target(""))
             }
         }
+    }
+}
+
+fn partialTargets(c: Context, n: Node, out: GrantTargets, k: Text) ->
+    GrantTargets
+{
+    let bindOp = k == "bind" && Children_len(Node_children(n)) == 2;
+    let choices = if bindOp
+    {
+        targets(c, operand(n, 0), GrantTargets_empty())
+    }
+    else
+    {
+        namedTargets(c, k)
+    };
+    captureEach(
+        c,
+        n,
+        choices,
+        0,
+        if bindOp
+        {
+            1
+        }
+        else
+        {
+            0
+        },
+        out
+    )
+}
+
+fn captureEach(
+    c: Context,
+    n: Node,
+    choices: GrantTargets,
+    i: Int,
+    offset: Int,
+    out: GrantTargets
+) -> GrantTargets
+{
+    if i == GrantTargets_len(choices)
+    {
+        out
+    }
+    else
+    {
+        captureEach(
+            c,
+            n,
+            choices,
+            i + 1,
+            offset,
+            GrantTargets_push(
+                out,
+                partialTarget(c, n, GrantTargets_get(choices, i), offset)
+            )
+        )
+    }
+}
+
+fn partialTarget(c: Context, n: Node, ref: GrantTarget, offset: Int) ->
+    GrantTarget
+{
+    let k = GrantTarget_key(ref);
+    let functions = World_globals(Context_world(c));
+    let count = Captures_len(GrantTarget_bound(ref)) + Children_len(
+        Node_children(n)
+    ) - offset;
+    if Globals_has(functions, k) && Ty_kind(Globals_get(functions, k)) == "fn"
+        && count < Args_len(Ty_args(Globals_get(functions, k)))
+    {
+        bindValues(c, n, ref, offset)
+    }
+    else
+    {
+        target("")
+    }
+}
+
+fn bindValues(c: Context, n: Node, ref: GrantTarget, i: Int) -> GrantTarget
+{
+    if i == Children_len(Node_children(n))
+    {
+        ref
+    }
+    else
+    {
+        bindValue(c, n, ref, i, operand(n, i))
+    }
+}
+
+fn bindValue(c: Context, n: Node, ref: GrantTarget, i: Int, item: Node) ->
+    GrantTarget
+{
+    let tag = Node_tag(item);
+    let k = Node_value(item);
+    let value = BoundValue(tag, k);
+    if tag == "var" || tag == "literal"
+    {
+        bindValues(
+            c,
+            n,
+            GrantTarget(
+                GrantTarget_key(ref),
+                Captures_push(GrantTarget_bound(ref), value)
+            ),
+            i + 1
+        )
+    }
+    else
+    {
+        target("")
+    }
+}
+
+fn combined(n: Node, ref: GrantTarget, offset: Int) -> Node
+{
+    let prefix = prefixNodes(n, GrantTarget_bound(ref), 0, Children_empty());
+    with_Node_children(n, appendInputs(n, offset, prefix))
+}
+
+fn prefixNodes(n: Node, values: Captures, i: Int, out: Children) -> Children
+{
+    if i == Captures_len(values)
+    {
+        out
+    }
+    else
+    {
+        prefixNodes(
+            n,
+            values,
+            i + 1,
+            Children_push(out, capturedNode(n, Captures_get(values, i)))
+        )
+    }
+}
+
+fn capturedNode(n: Node, value: BoundValue) -> Node
+{
+    Node(
+        BoundValue_tag(value),
+        BoundValue_value(value),
+        Node_line(n),
+        Node_column(n),
+        Children_empty()
+    )
+}
+
+fn appendInputs(n: Node, i: Int, out: Children) -> Children
+{
+    if i == Children_len(Node_children(n))
+    {
+        out
+    }
+    else
+    {
+        appendInputs(n, i + 1, Children_push(out, operand(n, i)))
+    }
+}
+
+fn literalBinding(c: Context, item: Node, source: Node) -> Context
+{
+    let names = Context_literalNames(c);
+    let k = Node_value(source);
+    if Node_tag(source) == "literal"
+        || (Node_tag(source) == "var" && NamesByOp_has(names, k))
+    {
+        with_Context_literalNames(
+            c,
+            NamesByOp_put(
+                names,
+                Node_value(item),
+                if Node_tag(source) == "literal"
+                {
+                    k
+                }
+                else
+                {
+                    NamesByOp_get(names, k)
+                }
+            )
+        )
+    }
+    else
+    {
+        c
     }
 }
 
@@ -1073,16 +1355,23 @@ fn functionBinding(c: Context, item: Node, t: Ty) -> Context
     {
         with_Context_targets(
             c,
-            Layouts_put(
+            GrantBindings_put(
                 Context_targets(c),
                 Node_value(item),
-                targets(c, operand(item, 0), Names_empty())
+                targets(c, operand(item, 0), GrantTargets_empty())
             )
         )
     }
     else
     {
-        c
+        if !bad(c) && Ty_name(t) == "Text"
+        {
+            literalBinding(c, item, operand(item, 0))
+        }
+        else
+        {
+            c
+        }
     }
 }
 
@@ -1101,7 +1390,7 @@ fn transition(c: Context, n: Node, f: Ty) -> Context
                 c,
                 n,
                 f,
-                targets(c, operand(n, 0), Names_empty()),
+                targets(c, operand(n, 0), GrantTargets_empty()),
                 0,
                 1
             )
@@ -1123,9 +1412,9 @@ fn transition(c: Context, n: Node, f: Ty) -> Context
 fn localCall(c: Context, n: Node, k: Text, f: Ty) -> Context
 {
     let refs = Context_targets(c);
-    if Layouts_has(refs, k)
+    if GrantBindings_has(refs, k)
     {
-        alternatives(c, n, f, Layouts_get(refs, k), 0, 0)
+        alternatives(c, n, f, GrantBindings_get(refs, k), 0, 0)
     }
     else
     {
@@ -1190,10 +1479,13 @@ fn callbackFormal(c: Context, n: Node, t: Ty, i: Int) -> Context
     {
         with_Context_targets(
             c,
-            Layouts_put(
+            GrantBindings_put(
                 Context_targets(c),
                 Node_value(n),
-                Names_push(Names_empty(), text_concat("~", digits(i)))
+                GrantTargets_push(
+                    GrantTargets_empty(),
+                    target(text_concat("~", digits(i)))
+                )
             )
         )
     }
@@ -1291,12 +1583,37 @@ fn callbackCall(c: Context, n: Node, f: Ty, k: Text, offset: Int) -> Context
     }
 }
 
-fn alternatives(c: Context, n: Node, f: Ty, refs: Names, i: Int, offset: Int) ->
+fn callTarget(c: Context, n: Node, f: Ty, ref: GrantTarget, offset: Int) ->
     Context
 {
-    let k = Names_get(refs, i);
-    let next = callbackCall(c, n, f, k, offset);
-    if bad(next) || i + 1 == Names_len(refs)
+    let k = GrantTarget_key(ref);
+    if Captures_len(GrantTarget_bound(ref)) == 0
+    {
+        callbackCall(c, n, f, k, offset)
+    }
+    else
+    {
+        namedCall(
+            c,
+            combined(n, ref, offset),
+            k,
+            Globals_get(World_globals(Context_world(c)), k),
+            0
+        )
+    }
+}
+
+fn alternatives(
+    c: Context,
+    n: Node,
+    f: Ty,
+    refs: GrantTargets,
+    i: Int,
+    offset: Int
+) -> Context
+{
+    let next = callTarget(c, n, f, GrantTargets_get(refs, i), offset);
+    if bad(next) || i + 1 == GrantTargets_len(refs)
     {
         next
     }
@@ -1651,7 +1968,7 @@ fn applyCallback(c: Context, n: Node, args: Args, offset: Int, slots: Slots) ->
 {
     let index = Slots_get(slots, 0);
     let action = operand(n, offset + index);
-    let refs = targets(c, action, Names_empty());
+    let refs = targets(c, action, GrantTargets_empty());
     let inputs = callbackInputs(n, offset, slots, 1, Children_empty());
     alternatives(
         c,

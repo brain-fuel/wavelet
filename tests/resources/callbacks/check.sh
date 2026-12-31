@@ -22,7 +22,8 @@ module Probe
 grants
 import Actions (
     dispatch, relay, run, swap, observe, finish, ban, closeLast, elsewhere,
-    examine, sendName, cancel, chain, partial, mapped, tagged
+    examine, sendName, cancel, chain, partial, mapped, tagged,
+    peek, revoke, revokeNamed, factory, longer
 )
 export main
 ${5:-}
@@ -96,8 +97,40 @@ probe named-independent 1 'sendName("two",cancel)' "$a"
 probe requires 'reacquisition of revoked grant' \
     'cancel("spare"); let x=dispatch(observe,a)' "$b"
 
-# Captured or abstract functions can still revoke an argument.
-probe partial "$stale" 'dispatch(bind(partial,1),a)' "$b"
+# Known partial applications retain captures and defer effects until called.
+probe defer 1 'bind(partial,1)' "$a"
+probe partial 1 'dispatch(bind(partial,1),a)' "$b"
+probe partial-self "$stale" 'dispatch(bind(partial,1),a)' "$a"
+probe implicit 1 'partial(1); let x=done(a)' "$b"
+probe implicit-self "$stale" 'partial(1); let x=done(a)' "$a"
+probe partial-read 1 'run(a,bind(peek,42))' "done + $a"
+probe partial-revoke "$stale" 'dispatch(bind(revoke,1),a)' "$b"
+probe partial-revoke-other 2 'dispatch(bind(revoke,1),a)' "$c"
+probe partial-name "$stale" 'dispatch(bind(revokeNamed,"two"),a)' "$c"
+probe partial-private 1 'dispatch(bind(revokeNamed,"two"),a)' "$a"
+probe partial-alias "$stale" '"two"; let x=dispatch(revokeNamed(done),a)' "$c"
+probe partial-alias-other 1 '"two"; let x=dispatch(revokeNamed(done),a)' "$a"
+probe partial-reacquire 'reacquisition of revoked grant' \
+    '"two"; let x=dispatch(bind(revokeNamed,"two"),a); let q=reader(done)' "$b"
+probe alias-origin "$stale" \
+    '"two"; let q=reader(done); let x=dispatch(bind(revokeNamed,"two"),a)' \
+    'byte_len(read_all_bytes(q))'
+probe partial-private-requires 'reacquisition of revoked grant' \
+    'cancel("two"); let x=dispatch(bind(revokeNamed,"two"),a)' "$b"
+probe nested "$stale" 'longer(1); let x=dispatch(bind(done,"two"),a)' "$c"
+probe nested-other 1 'longer(1); let x=dispatch(bind(done,"two"),a)' "$a"
+probe partial-callback 1 'invoke(bind(dispatch,finish),a)' "$b"
+probe partial-callback-self "$stale" 'invoke(bind(dispatch,finish),a)' "$a"
+probe partial-callback-ban "$stale" 'invoke(bind(dispatch,ban),a)' "$b"
+probe partial-acquire 2 'invoke(bind(factory,"two"),1)' 'byte_len(read_all_bytes(done))'
+probe partial-acquire-revoked "$stale" \
+    'invoke(bind(factory,"two"),1); let x=revoke_reader(c)' 'byte_len(read_all_bytes(done))'
+probe partial-choice 'inconsistent resource lifetime' \
+    'dispatch(if true {bind(partial,1)} else {bind(revoke,2)},a)' "$b"
+
+# Mutable captures remain forbidden. Unknown closures are conservative.
+probe partial-mutable 'escaping borrow or mutable capture' 'bind(closeLast,a)' "$b"
+probe partial-unknown "$stale" 'dispatch(bind(partial,1+2),a)' "$b"
 probe unresolved "$stale" '0' '42' '
 type Action = fn(Reader) -> Unit needs Streams
 fn invalid(f: Action,r: Reader) -> Int needs { Streams } {

@@ -11,6 +11,11 @@ export
     NameIter,
     Endings,
     Calls,
+    BoundValue,
+    Captures,
+    GrantTarget,
+    GrantTargets,
+    GrantBindings,
     NamesByOp,
     FlagsByName,
     World,
@@ -87,10 +92,29 @@ struct Calls
     survey: Bool
 }
 
+struct BoundValue
+{
+    tag: Text,
+    value: Text
+}
+
+type Captures = Vec<BoundValue>
+
+struct GrantTarget
+{
+    key: Text,
+    bound: Captures
+}
+
+type GrantTargets = Vec<GrantTarget>
+type GrantBindings = Map<Text,
+    GrantTargets>
+
 struct Context
 {
     calls: Calls,
-    targets: Layouts,
+    targets: GrantBindings,
+    literalNames: NamesByOp,
     requested: NameSet,
     world: World,
     locals: Globals,
