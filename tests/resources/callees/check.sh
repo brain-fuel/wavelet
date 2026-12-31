@@ -26,7 +26,7 @@ check() {
     shift 2
     if "$wvl" build --target js --entry Probe.main "$name.rs.wvl" "$@" \
         -o "$output" >build.out 2>build.err; then
-        if [[ $expected == closed || $expected == revoked ]]; then
+        if [[ $expected == closed || $expected == revoked || $expected == inconsistent ]]; then
             echo "$name accepted, expected compile-time $expected error" >&2
         elif actual=$(node "$output" --grants grants.json) && \
             [[ $actual == "$expected" ]]; then
@@ -37,7 +37,7 @@ check() {
         fi
     elif [[ -e $output ]]; then
         echo "$name left a compiled artifact after rejection" >&2
-    elif [[ $expected == closed || $expected == revoked ]] && \
+    elif [[ $expected == closed || $expected == revoked || $expected == inconsistent ]] && \
         grep -Eq "[[:space:]]$expected([[:space:]]|$)" build.err; then
         ((rejected+=1))
         return
@@ -89,7 +89,15 @@ reader require-literal     'ban(a); let again = fixed()' c revoked
 reader argument-expired    'laterArg(a, stop(a))' c closed
 reader argument-ok         'laterArg(a, stop(b))' c 2
 
-# Imported declarations must have the same effects in either source order.
+# A branch may use a private grant. A possible revocation on either
+# branch forbids later use, while distinct held handles must still agree.
+reader maybe-held          'maybe(false)' b revoked
+reader maybe-reopen        'maybe(true)' 'reader("one")' revoked
+reader maybe-unrelated     'maybe(true)' c 2
+reader mixed-end           'if true {stop(a)} else {ban(a)}' c inconsistent
+reader mixed-cursor        'if true {stop(a)} else {stop(b)}' c inconsistent
+
+# The caller is supplied before the unit that declares dispose.
 cat > helper.rs.wvl <<'WVL'
 module Helper
 grants
@@ -160,6 +168,6 @@ WVL
 
 echo "Grant helpers: $rejected rejected, $executed executed, $failed failed"
 test "$failed" = 0
-test "$rejected" = 26
-test "$executed" = 12
+test "$rejected" = 30
+test "$executed" = 13
 test "$(cat out2)" = ok

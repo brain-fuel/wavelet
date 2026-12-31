@@ -28,6 +28,24 @@ fn fixed() -> Unit needs { Streams }
     revoke_reader(reader("one"))
 }
 
+fn retired() -> Int needs { Streams }
+{
+    let done = fixed();
+    42
+}
+
+fn maybe(flag: Bool) -> Int needs { Streams }
+{
+    if flag
+    {
+        retired()
+    }
+    else
+    {
+        42
+    }
+}
+
 fn pass(r: Reader) -> Reader
 {
     r

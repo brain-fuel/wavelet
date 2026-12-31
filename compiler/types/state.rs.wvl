@@ -312,10 +312,13 @@ fn unchanged(c: Context, n: Node, prior: Context, message: Text) -> Context
         }
         else
         {
+            // Recursive calls can gain effects during the survey.
+            // At the final join, held handles must agree. A helper
+            // can acquire and revoke a private grant in one branch.
+            // Block later use of that name on either path.
             if Calls_survey(Context_calls(c))
+                || compatible(Context_stopped(c), Context_stopped(prior))
             {
-                // Unresolved recursive edges may still gain an effect.
-                // The final pass always checks exact agreement.
                 with_Context_stopped(
                     c,
                     mergeStops(
@@ -850,7 +853,7 @@ fn stopOne(c: Context, key: Text, revoke: Bool) -> Context
     {
         with_Context_stopped(
             c,
-            if param && revoke
+            if revoke && (param || Globals_has(Context_locals(c), key))
             {
                 NameSet_insert(ended, text_concat("!", key))
             }
@@ -864,6 +867,22 @@ fn stopOne(c: Context, key: Text, revoke: Bool) -> Context
     {
         c
     }
+}
+
+fn compatible(a: NameSet, b: NameSet) -> Bool
+{
+    agrees(NameIter_begin(a), b) && agrees(NameIter_begin(b), a)
+}
+
+fn agrees(xs: NameIter, other: NameSet) -> Bool
+{
+    NameIter_done(xs)
+        || (
+        (
+            text_slice(NameIter_item(xs), 0, 1) == "@"
+                || NameSet_has(other, NameIter_item(xs))
+        ) && agrees(NameIter_next(xs), other)
+    )
 }
 
 fn mergeStops(xs: NameIter, out: NameSet) -> NameSet
@@ -893,7 +912,9 @@ fn exportedStops(xs: NameIter, out: NameSet, params: Bool) -> NameSet
 fn exportNext(xs: NameIter, out: NameSet, params: Bool, k: Text) -> NameSet
 {
     let p = text_slice(k, 0, 1);
-    let keep = p == "@" || (params && (p == "?" || p == "!"));
+    let formalRevoke = p == "!" && text_len(k) >= 2
+        && text_slice(k, 1, 2) == "?";
+    let keep = p == "@" || (params && (p == "?" || formalRevoke));
     exportedStops(
         NameIter_next(xs),
         if keep
