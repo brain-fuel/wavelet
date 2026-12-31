@@ -14,7 +14,7 @@ function reference(node) {
     assert(match, 'foreign function')
     return match[1]
 }
-const contracts = {remaining: 1, nextStamp: 2, nextHeld: 1, nextRetired: 1}
+const contracts = {handoffDecision: 1, remaining: 1, nextStamp: 2, nextHeld: 1, nextRetired: 1}
 for (const stmt of tree.body) {
     const e = stmt.expression
     if (e?.type !== 'AssignmentExpression' || e.left.object?.name !== 'M') continue
@@ -120,6 +120,9 @@ const header = `
 (declare-const stopped Bool)
 (declare-const replay Bool)
 (declare-const returning Bool)
+(declare-const retire Bool)
+(declare-const waiting Int)
+(assert ${inRange('waiting')})
 ${['c','h','r','i','n','g'].map(k => '(declare-const ' + k + ' Int)\n(assert ' + inRange(k) + ')').join('\n')}
 (assert (and (>= h 0) (>= r 0) (<= (+ h r) c)))
 (assert (>= n (- ${max})))
@@ -197,4 +200,19 @@ prove('return and retirement',holder,() => {
 prove('drain','true',() => `(and
     (= ${f('shutdownDecision','h')} (ite (= h 0) ${f('closed')} ${f('draining')}))
     (= ${f('mayFinish','h','replay')} (or replay (= h 0))))`)
+const handoff = () => f('handoffDecision','n','retire','stopped','waiting')
+const queue = `(and ${holder} (>= waiting 0))`
+prove('handoff eligibility',queue, () =>
+    `(= ${handoff()} (ite (or retire (= n ${max})) ${f('exhausted')}
+        (ite (or stopped (= waiting 0)) ${f('returned')} ${f('granted')})))`)
+prove('atomic return and reissue',
+    `(and ${queue} (not retire) (< n ${max}) (not stopped) (> waiting 0))`, () => {
+    const release = receipt('a','true')
+    const give = handoff()
+    const stamp = f('nextStamp',f('nextStamp','n',release),give)
+    const held = f('nextHeld',f('nextHeld','h',release),give)
+    const old = f('receiptDecision','true','c','i',stamp,'g','true')
+    return `(and (= ${give} ${f('granted')}) (= ${held} h)
+      (= ${stamp} (+ n 1)) (= ${old} ${f('stale')}))`
+})
 assert.deepEqual(used, new Set(defs.keys()), 'unverified function')

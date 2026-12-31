@@ -3,6 +3,7 @@ module PoolProtocol
 export
     sameIdentity,
     checkoutDecision,
+    handoffDecision,
     receiptDecision,
     shutdownDecision,
     remaining,
@@ -274,4 +275,30 @@ fn shutdownDecision(held: Int) -> Int
 fn mayFinish(held: Int, replay: Bool) -> Bool
 {
     held == 0 || replay
+}
+
+// Apply only to a validated return. A quarantined slot or its final
+// generation cannot serve another request, even with a pending waiter.
+fn handoffDecision(generation: Int, retire: Bool, stopped: Bool, waiting: Int)
+    -> Int
+    requires
+    {
+        generation > 0 && waiting >= 0
+    }
+{
+    if retire || generation == 9223372036854775807
+    {
+        exhausted()
+    }
+    else
+    {
+        if stopped || waiting == 0
+        {
+            returned()
+        }
+        else
+        {
+            granted()
+        }
+    }
 }

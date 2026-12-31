@@ -3,6 +3,7 @@ module PoolTrace
 import PoolProtocol (
     sameIdentity,
     checkoutDecision,
+    handoffDecision,
     receiptDecision,
     shutdownDecision,
     remaining,
@@ -124,9 +125,19 @@ fn limits() -> Bool
         && checkoutDecision(0, 0, 0, true, 1, 0) == closed()
 }
 
+fn handoff() -> Bool
+{
+    handoffDecision(1, false, false, 1) == granted()
+        && handoffDecision(1, true, false, 1) == exhausted()
+        && handoffDecision(9223372036854775807, false, false, 2) == exhausted()
+        && handoffDecision(1, false, true, 1) == returned()
+        && handoffDecision(1, false, false, 0) == returned()
+}
+
 fn main() -> Int needs { State }
 {
     if schedule(fresh_resource(), fresh_resource()) && limits() && boundary()
+        && handoff()
     {
         42
     }

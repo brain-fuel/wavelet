@@ -3,6 +3,7 @@ module ResourcePool
 import PoolProtocol (
     sameIdentity,
     checkoutDecision,
+    handoffDecision,
     receiptDecision,
     shutdownDecision,
     nextHeld,
@@ -665,7 +666,15 @@ fn quarantine(s: State, ticket: Lease) -> Owner
 {
     let last = 9223372036854775807;
     let xs = Stamps_put(State_stamps(s), slotOf(ticket), -last);
-    let count = nextRetired(State_retired(s), returned(), last);
+    // changed already counted retirement at the last generation.
+    let count = if generation(ticket) == last
+    {
+        State_retired(s)
+    }
+    else
+    {
+        nextRetired(State_retired(s), returned(), last)
+    };
     let state = with_State_retired(with_State_stamps(s, xs), count);
     if count == State_capacity(s)
     {
@@ -680,36 +689,27 @@ fn quarantine(s: State, ticket: Lease) -> Owner
 fn give(s: State, t: Lease, retire: Bool) -> Owner
 {
     let n = generation(t);
-    let last = 9223372036854775807;
-    let released = changed(s, t, returned(), nextStamp(n, returned()));
     let xs = pending(s);
-    if n == last
+    let code = handoffDecision(
+        n,
+        retire,
+        Report_stopped(State_last(s)),
+        Requests_len(xs)
+    );
+    let released = changed(s, t, returned(), nextStamp(n, returned()));
+    if code == exhausted()
     {
-        if State_retired(released) == State_capacity(s)
-        {
-            stopped(released, "retired")
-        }
-        else
-        {
-            note(released, "retired")
-        }
+        quarantine(released, t)
     }
     else
     {
-        if retire
+        if code == granted()
         {
-            quarantine(released, t)
+            handoff(released, slotOf(t), xs)
         }
         else
         {
-            if Requests_len(xs) == 0
-            {
-                seal(released)
-            }
-            else
-            {
-                handoff(released, slotOf(t), xs)
-            }
+            seal(released)
         }
     }
 }
