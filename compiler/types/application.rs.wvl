@@ -34,6 +34,7 @@ import TypeState (
     capture,
     allow,
     origins,
+    transition,
     lookup
 )
 
@@ -68,8 +69,10 @@ fn conflicts(names: Names, start: Int, i: Int) -> Bool
 {
     i < start
         && (
-        contains(names, Names_get(names, i), start)
-            || conflicts(names, start, i + 1)
+        (
+            text_slice(Names_get(names, i), 0, 1) != "^"
+                && contains(names, Names_get(names, i), start)
+        ) || conflicts(names, start, i + 1)
     )
 }
 
@@ -122,7 +125,10 @@ fn finish(c: Context, n: Node, f: Ty, i: Int, once: Bool, escapes: Bool) ->
     };
     if i == Args_len(Ty_args(f))
     {
-        Value(allow(checked, n, Ty_needs(f), 0), result_type(f))
+        Value(
+            transition(allow(checked, n, Ty_needs(f), 0), n, f),
+            result_type(f)
+        )
     }
     else
     {

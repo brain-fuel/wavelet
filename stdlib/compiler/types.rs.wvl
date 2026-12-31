@@ -76,6 +76,8 @@ struct Context
 {
     world: World,
     locals: Globals,
+    authorities: Layouts,
+    stopped: NameSet,
     remaining: NameSet,
     allowed: Names,
     trace: Trace,

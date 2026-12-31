@@ -11,6 +11,8 @@ import IRData (
     Block
 )
 import TypeData (
+    Args,
+    Ty,
     Names
 )
 
@@ -27,7 +29,8 @@ struct Context
 {
     code: Ops,
     symbols: Links,
-    literals: Links
+    literals: Links,
+    guard: Text
 }
 
 struct Pattern
@@ -490,7 +493,7 @@ fn parameters(c: Context, b: Block, i: Int, out: Text) -> Text
 {
     if i == Names_len(Block_params(b))
     {
-        statements(c, Block_roots(b), 0, cat(out, ")=>{\n"))
+        statements(c, Block_roots(b), 0, join(out, ")=>{\n", Context_guard(c)))
     }
     else
     {
@@ -519,8 +522,61 @@ fn parameter(c: Context, b: Block, i: Int, out: Text, name: Text) -> Text
     )
 }
 
-fn emit(b: Block, globals: Links, literals: Links) -> Text
+// Named streams share a revocable right. Directory source readers
+// are independent cursors unless their parent is also being passed.
+// Check actual host objects after argument evaluation and before the body.
+fn checkRights(xs: Text) -> Text
 {
-    let c = Context(Block_code(b), globals, literals);
+    let head = join("const $rights=[", xs, "],$seen=new Set();");
+    let loop = "for(const $x of $rights){const $r=$x.right||$x;";
+    let key = "const $key=$r.kind==='directories'&&!$rights.includes($r)?$x:$r;\
+|";
+    let fail = "if($seen.has($key))throw Error('overlapping grant arguments');";
+    join(head, cat(loop, key), cat(fail, "$seen.add($key);}\n"))
+}
+
+fn rights(params: Names, types: Args, i: Int, xs: Text, count: Int) -> Text
+{
+    if i == Args_len(types)
+    {
+        if count > 1
+        {
+            checkRights(xs)
+        }
+        else
+        {
+            ""
+        }
+    }
+    else
+    {
+        right(params, types, i, xs, count, Ty_name(Args_get(types, i)))
+    }
+}
+
+fn right(params: Names, types: Args, i: Int, xs: Text, count: Int, kind: Text)
+    -> Text
+{
+    if kind == "@grant.Reader" || kind == "@grant.Directory"
+        || kind == "@grant.Writer" || kind == "@grant.Tool"
+    {
+        rights(
+            params,
+            types,
+            i + 1,
+            join(xs, local(Names_get(params, i)), ","),
+            count + 1
+        )
+    }
+    else
+    {
+        rights(params, types, i + 1, xs, count)
+    }
+}
+
+fn emit(b: Block, globals: Links, literals: Links, types: Args) -> Text
+{
+    let guard = rights(Block_params(b), types, 0, "", 0);
+    let c = Context(Block_code(b), globals, literals, guard);
     parameters(c, b, 0, cat(lookup(c, Block_name(b)), "=("))
 }

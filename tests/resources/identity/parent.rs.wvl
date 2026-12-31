@@ -1,0 +1,19 @@
+module Derived
+grants
+
+export
+    main
+
+fn pass(s: Reader) -> Reader
+{
+    s
+}
+
+fn main() -> Int needs { Files, Streams }
+{
+    let d = directory("tree");
+    let a = open_source(d, "x");
+    let b = pass(a);
+    let done = revoke_directory(d);
+    byte_len(read_all_bytes(b))
+}

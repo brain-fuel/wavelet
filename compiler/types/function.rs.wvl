@@ -28,6 +28,7 @@ import TypeState (
     contract,
     unchanged,
     origins,
+    remember,
     operand
 )
 import TypeExpr (
@@ -78,12 +79,7 @@ fn goal(c: Context, clause: Node, result: Ty, phase: Text) -> Context
     };
     let pure = with_Context_allowed(scope, Names_empty());
     let checked = need(infer(pure, operand(clause, 0)), clause, named("Bool"));
-    let stable = unchanged(
-        checked,
-        clause,
-        Context_remaining(c),
-        "linear value in contract"
-    );
+    let stable = unchanged(checked, clause, c, "linear value in contract");
     let after = with_Context_allowed(
         with_Context_locals(stable, Context_locals(c)),
         Context_allowed(c)
@@ -132,14 +128,21 @@ fn retire(c: Context, names: Names, i: Int) -> Context
     else
     {
         retire(
-            with_Context_locals(
-                c,
-                Globals_put(
-                    Context_locals(c),
-                    Names_get(names, i),
-                    named("@moved")
+            if Globals_has(Context_locals(c), Names_get(names, i))
+            {
+                with_Context_locals(
+                    c,
+                    Globals_put(
+                        Context_locals(c),
+                        Names_get(names, i),
+                        named("@moved")
+                    )
                 )
-            ),
+            }
+            else
+            {
+                c
+            },
             names,
             i + 1
         )
@@ -154,14 +157,15 @@ fn assignment(item: Node, v: Value) -> Context
     let t = Value_ty(v);
     let c = Value_state(v);
     let source = operand(item, 0);
-    let after = if !bad(c) && transient(t) && !borrowed(t)
+    let candidates = if !bad(c) && transient(t) && !borrowed(t)
     {
-        retire(c, origins(c, source, t, Names_empty()), 0)
+        origins(c, source, t, Names_empty())
     }
     else
     {
-        c
+        Names_empty()
     };
+    let after = retire(c, candidates, 0);
     if transient(t) && !borrowed(t) && Node_tag(source) == "var"
     {
         fail_at(
@@ -172,7 +176,11 @@ fn assignment(item: Node, v: Value) -> Context
     }
     else
     {
-        define(after, item, Node_value(item), t)
+        remember(
+            define(after, item, Node_value(item), t),
+            Node_value(item),
+            candidates
+        )
     }
 }
 

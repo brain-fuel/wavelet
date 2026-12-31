@@ -1,0 +1,106 @@
+module Dynamic
+grants
+
+export
+    same,
+    different,
+    independent,
+    named,
+    distinct,
+    inherited,
+    sequential,
+    balanced
+
+fn get(n: Text) -> Directory needs { Files }
+{
+    directory(n)
+}
+
+fn compare(a: Directory, b: Directory) -> Int needs { Files, Streams }
+{
+    let out = writer("marker");
+    let written = write_all(out, utf8("ran"));
+    let done = close_writer(out);
+    source_count(a) + source_count(b)
+}
+
+fn same() -> Int needs { Files, Streams }
+{
+    let a = get("tree");
+    let b = get(text_concat("tr", "ee"));
+    compare(a, b)
+}
+
+fn different() -> Int needs { Files, Streams }
+{
+    compare(get("tree"), get("other"))
+}
+
+fn readBoth(a: Reader, b: Reader) -> Int needs { Streams }
+{
+    let n = byte_len(read_all_bytes(a)) + byte_len(read_all_bytes(b));
+    let x = close_reader(a);
+    let y = close_reader(b);
+    n
+}
+
+fn independent() -> Int needs { Files, Streams }
+{
+    let d = get("tree");
+    readBoth(open_source(d, "x"), open_source(d, "y"))
+}
+
+fn named() -> Int needs { Streams }
+{
+    readBoth(reader("one"), reader(text_concat("o", "ne")))
+}
+
+fn distinct() -> Int needs { Streams }
+{
+    readBoth(reader("one"), reader("two"))
+}
+
+fn pair(parent: Directory, child: Reader) -> Int needs { Files, Streams }
+{
+    let first = source_count(parent);
+    let second = byte_len(read_all_bytes(child));
+    let done = close_reader(child);
+    first + second
+}
+
+fn inherited() -> Int needs { Files, Streams }
+{
+    let tree = get("tree");
+    pair(tree, open_source(tree, "x"))
+}
+
+fn sequential() -> Int needs { Streams }
+{
+    let a = reader("one");
+    let b = reader("one");
+    let done = close_reader(a);
+    let size = byte_len(read_all_bytes(b));
+    let closed = close_reader(b);
+    size
+}
+
+fn both(flag: Bool, r: Reader) -> Unit needs { Streams }
+{
+    if flag
+    {
+        close_reader(r)
+    }
+    else
+    {
+        close_reader(r)
+    }
+}
+
+fn balanced() -> Int needs { Streams }
+{
+    let a = reader("one");
+    let done = both(true, a);
+    let b = reader("one");
+    let closed = both(false, b);
+    42
+}

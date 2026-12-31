@@ -1,0 +1,17 @@
+module Literal
+grants
+
+export
+    main
+
+fn count(a: Directory, b: Directory) -> Int needs { Files }
+{
+    source_count(a) + source_count(b)
+}
+
+fn main() -> Int needs { Files }
+{
+    let first = directory("tree");
+    let second = directory("tree");
+    count(first, second)
+}

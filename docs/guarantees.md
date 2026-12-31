@@ -11,7 +11,7 @@ parts currently enforced from the remaining work.
 | --- | --- | --- |
 | Linear use | The checker rejects duplicate use, abandonment, inconsistent branches and short-circuit consumption. A one-use function can carry private state. | An explicit linear wrapper around an ordinary value alone cannot prevent copying that value before wrapping or after extraction. |
 | Affine use | Direct aliases of mutable handles and grants are rejected. Binding a returned handle retires possible source names through calls and conditional results. Read-only borrows can be copied. | No general zero-or-one-use type. Argument checks reject overlapping local sources. They cannot establish distinct underlying host identities. There is no general proof of exclusivity across tasks. |
-| Authority | Effects are declared on functions. Grant checks cover named reads, exclusive creation, argument lists and revocation. The [inventory](resources.md) tracks host operations. | Effects such as State identify a class of operations. They do not identify the particular resource instance. Raw host imports remain a trust boundary. |
+| Authority | Effects are declared on functions. Grant checks cover named reads, exclusive creation, conflicting arguments, revocation and branch lifetimes. The [inventory](resources.md) tracks host operations. | Effects such as State identify a class of operations. They do not identify the particular resource instance. Raw host imports remain a trust boundary. |
 | Flow | The internal checker validates stack indices, equal branch exits, exclusive arena loans, matching owners and release. | The installed structured runner does not elaborate arbitrary source-level flow declarations. General lenses over paths, joins, suspension and cancellation are open. |
 | Refinements | Contracts check preconditions and postconditions at runtime. Structured LawSpec checks narrowing at declared integer boundaries. | General predicate types, subtyping by implication and static discharge of arbitrary caller obligations are open. |
 | Dependent types | The [kernel test](../tests/resources/kernel.rs.wvl) accepts a length-zero vector, rejects the same constructor at length one, and checks Boolean equality by dependent elimination. | This test constructs kernel terms explicitly. General elaboration of value-indexed application types in the seven source views remains open. |
@@ -28,6 +28,7 @@ export WVL="$work/wvl"
 bash tests/resources/check.sh "$WVL"
 bash tests/resources/aliases/check.sh
 bash tests/resources/inventory/check.sh "$WVL"
+bash tests/resources/identity/check.sh "$WVL"
 bash tests/resources/pool/check.sh "$WVL"
 bash tests/property/check.sh "$WVL"
 ```
@@ -56,8 +57,10 @@ that may refer to one mutable handle, even when a helper or a conditional
 selects the handle. Candidates within a single argument can overlap. Two
 distinct handles and a scalar read from either are [allowed](../tests/resources/aliases/distinct.rs.wvl).
 This rule can reject correlated branches that never overlap at runtime.
-It does not infer a callee's implementation or identify the same underlying
-host resource returned by separate acquisitions or under different types.
+The [grant checker](resources.md#grant-identity-and-lifetime) also tracks
+literal authority names and dynamically compares the grants passed to one
+JavaScript function. It does not infer arbitrary callee effects or unify
+different authorities pointing at one underlying host resource.
 An explicit ownership signature and identity tracked across calls are still
 needed.
 

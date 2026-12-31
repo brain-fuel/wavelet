@@ -66,6 +66,45 @@ The probe also verifies denial without grants, a disallowed argument vector,
 use after revocation, ambient input, and overwriting an existing file. The
 same source must fail Wasm compilation without creating an artifact.
 
+## Grant identity and lifetime
+
+The structured checker distinguishes the name of a local variable from
+the identity of its grant. The grant kind and literal policy name together
+identify an authority. Opening the same named reader twice yields distinct
+cursors. Closing one leaves the other usable. Revoking either revokes the
+grant for both. Directory source streams share a parent that can revoke
+them, but their cursors are independent.
+
+The checker rejects the following operations when the relevant identities
+are visible in the current function.
+
+- Pass two handles for the same named grant to one call, including a handle
+  forwarded through a helper or selected by a conditional expression.
+- Use a closed cursor, use or reacquire a revoked grant, or use a known
+  child reader after revoking its parent directory.
+- Leave different sets of closed or revoked resources across an `if` or
+  `cases` expression. A direct close in both arms is valid.
+
+For computed names, functions in the JavaScript grants profile compare the
+actual rights at entry. Two arguments cannot share a revocable grant. Passing
+a directory and its child together also fails. Separate source cursors can
+be passed together. This guard runs after evaluating arguments and before
+the function body, so it cannot undo effects in argument expressions.
+
+The checks cover direct close and revoke primitives. They do not infer
+the lifetime effects of arbitrary callees or indirect calls. The compiler
+can conservatively reject an overlap based on possible sources. Runtime
+checks still enforce revocation and stream liveness. Separate policy names
+are separate authorities, even if the policy maps them to the same file.
+Resource identity here does not provide a filesystem lock, a fresh pool
+incarnation, or a proof that every caller cleans up on every exit.
+
+Run `bash tests/resources/identity/check.sh /path/to/wvl`. The
+[fixtures](../tests/resources/identity/) check literal and computed names,
+rejection before a marker write, independent sibling reads, cleanup counts
+and branch joins. Use a rebuilt compiler from this checkout. The beta.11
+release predates these checks.
+
 ## Other authority boundaries
 
 | Host | Contended resources and controls |

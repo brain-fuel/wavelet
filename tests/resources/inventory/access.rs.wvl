@@ -29,8 +29,11 @@ fn main() -> Int needs { Files, Streams, Process }
 fn afterRevoke() -> Int needs { Streams }
 {
     let input = reader("input");
+    // The same grant resolves dynamically. Keep runtime denial covered
+    // in addition to the compile-time literal checks in identity/.
+    let alias = reader(text_concat("in", "put"));
     let stop = revoke_reader(input);
-    byte_len(read_all_bytes(input))
+    byte_len(read_all_bytes(alias))
 }
 
 fn ambient() -> Int needs { Input }

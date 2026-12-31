@@ -131,12 +131,7 @@ fn branch(n: Node, cond: Value) -> Value
         Value_ty(right)
     );
     Value(
-        unchanged(
-            joined,
-            n,
-            Context_remaining(after),
-            "branches consume different linear values"
-        ),
+        unchanged(joined, n, after, "branches consume different linear values"),
         Value_ty(left)
     )
 }

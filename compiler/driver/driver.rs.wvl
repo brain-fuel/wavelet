@@ -326,7 +326,13 @@ fn lowered(m: ModuleInput, n: Node, out: Output, block: Block) -> Output
                     emit(
                         block,
                         Interface_globals(iface),
-                        Interface_literals(iface)
+                        Interface_literals(iface),
+                        Ty_args(
+                            Globals_get(
+                                World_globals(Interface_world(iface)),
+                                Node_value(n)
+                            )
+                        )
                     )
                 )
             )

@@ -185,7 +185,7 @@ fn binary(n: Node, a: Value, b: Value) -> Value
                 unchanged(
                     need(b, n, boolean),
                     n,
-                    Context_remaining(Value_state(a)),
+                    Value_state(a),
                     "short circuit consumes linear value"
                 ),
                 boolean

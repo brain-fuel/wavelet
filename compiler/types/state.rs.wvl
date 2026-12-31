@@ -39,6 +39,8 @@ export
     resume,
     unchanged,
     origins,
+    remember,
+    transition,
     invalid,
     operand
 
@@ -51,7 +53,18 @@ fn start(world: World, effects: Names) -> Context
         Names_empty(),
         Args_empty()
     );
-    Context(world, Globals_empty(), NameSet_empty(), effects, trace, "", 0, 0)
+    Context(
+        world,
+        Globals_empty(),
+        Layouts_empty(),
+        NameSet_empty(),
+        NameSet_empty(),
+        effects,
+        trace,
+        "",
+        0,
+        0
+    )
 }
 
 fn bad(c: Context) -> Bool
@@ -192,7 +205,14 @@ fn lookup(c: Context, n: Node) -> Value
         }
         else
         {
-            take(c, n, Globals_get(locals, k))
+            if inactive(c, k)
+            {
+                problem(c, n, "use of closed or revoked resource")
+            }
+            else
+            {
+                take(c, n, Globals_get(locals, k))
+            }
         }
     }
     else
@@ -263,16 +283,26 @@ fn contract(c: Context, phase: Text) -> Context
 fn resume(c: Context, initial: Context) -> Context
 {
     with_Context_remaining(
-        with_Context_locals(c, Context_locals(initial)),
+        with_Context_stopped(
+            with_Context_locals(c, Context_locals(initial)),
+            Context_stopped(initial)
+        ),
         Context_remaining(initial)
     )
 }
 
-fn unchanged(c: Context, n: Node, pool: NameSet, message: Text) -> Context
+fn unchanged(c: Context, n: Node, prior: Context, message: Text) -> Context
 {
-    if same_pool(Context_remaining(c), pool)
+    if same_pool(Context_remaining(c), Context_remaining(prior))
     {
-        c
+        if same_pool(Context_stopped(c), Context_stopped(prior))
+        {
+            c
+        }
+        else
+        {
+            fail_at(c, n, "inconsistent resource lifetime across paths")
+        }
     }
     else
     {
@@ -303,6 +333,136 @@ fn may_return(c: Context, k: Text, t: Ty) -> Bool
         || equal(result_type(Globals_get(table, k)), t)
 }
 
+// Only a builtin with the corresponding grant result can name a right.
+// The marker cannot be spelled as a local identifier. Different literal
+// spellings and computed names are compared by the target at entry.
+fn authority(c: Context, n: Node, t: Ty) -> Text
+{
+    let k = Node_value(n);
+    let kind = Ty_name(t);
+    let builtin = (k == "reader" && kind == "@grant.Reader")
+        || (k == "writer" && kind == "@grant.Writer")
+        || (k == "directory" && kind == "@grant.Directory")
+        || (k == "tool" && kind == "@grant.Tool");
+    if builtin && !Globals_has(Context_locals(c), k)
+        && Children_len(Node_children(n)) == 1
+        && Node_tag(operand(n, 0)) == "literal"
+    {
+        text_concat(kind, text_concat(":", Node_value(operand(n, 0))))
+    }
+    else
+    {
+        ""
+    }
+}
+
+fn appendNames(out: Names, more: Names, i: Int) -> Names
+{
+    if i == Names_len(more)
+    {
+        out
+    }
+    else
+    {
+        appendNames(Names_push(out, Names_get(more, i)), more, i + 1)
+    }
+}
+
+fn localSources(c: Context, name: Text, out: Names) -> Names
+{
+    let known = Context_authorities(c);
+    let names = Names_push(out, name);
+    if Layouts_has(known, name)
+    {
+        appendNames(names, Layouts_get(known, name), 0)
+    }
+    else
+    {
+        names
+    }
+}
+
+fn rights(c: Context, xs: Names, i: Int, out: Names) -> Names
+{
+    if i == Names_len(xs)
+    {
+        out
+    }
+    else
+    {
+        if !Globals_has(Context_locals(c), Names_get(xs, i))
+            && !contains(out, Names_get(xs, i), 0)
+        {
+            rights(c, xs, i + 1, Names_push(out, Names_get(xs, i)))
+        }
+        else
+        {
+            rights(c, xs, i + 1, out)
+        }
+    }
+}
+
+fn remember(c: Context, name: Text, sources: Names) -> Context
+{
+    let found = rights(c, sources, 0, Names_empty());
+    if Names_len(found) == 0
+    {
+        c
+    }
+    else
+    {
+        with_Context_authorities(
+            c,
+            Layouts_put(Context_authorities(c), name, found)
+        )
+    }
+}
+
+// A directory can revoke a child cursor, but siblings can be used
+// together. Mark that dependency separately from a shared authority.
+// Neither ^ nor @ is a legal prefix for a Wavelet local.
+fn parents(keys: Names, i: Int, out: Names) -> Names
+{
+    if i == Names_len(keys)
+    {
+        out
+    }
+    else
+    {
+        parents(
+            keys,
+            i + 1,
+            Names_push(out, text_concat("^", Names_get(keys, i)))
+        )
+    }
+}
+
+fn callSources(c: Context, n: Node, t: Ty, names: Names) -> Names
+{
+    let right = authority(c, n, t);
+    if Node_value(n) == "open_source" && Ty_name(t) == "@grant.Reader"
+        && !Globals_has(Context_locals(c), "open_source")
+        && Children_len(Node_children(n)) == 2
+    {
+        parents(
+            origins(c, operand(n, 0), named("@grant.Directory"), Names_empty()),
+            0,
+            names
+        )
+    }
+    else
+    {
+        if right == ""
+        {
+            sources(c, n, t, names, 0)
+        }
+        else
+        {
+            Names_push(names, right)
+        }
+    }
+}
+
 // Collect candidate identities without consuming the handles. Both
 // assignment and argument checking need the same conservative answer.
 // The same name can occur in multiple arms of a single expression.
@@ -313,7 +473,7 @@ fn origins(c: Context, n: Node, t: Ty, names: Names) -> Names
     if Node_tag(n) == "var" && Globals_has(locals, k)
         && equal(Globals_get(locals, k), t)
     {
-        Names_push(names, k)
+        localSources(c, k, names)
     }
     else
     {
@@ -325,7 +485,7 @@ fn origins(c: Context, n: Node, t: Ty, names: Names) -> Names
         {
             if Node_tag(n) == "call" && may_return(c, k, t)
             {
-                sources(c, n, t, names, 0)
+                callSources(c, n, t, names)
             }
             else
             {
@@ -344,5 +504,106 @@ fn sources(c: Context, n: Node, t: Ty, names: Names, i: Int) -> Names
     else
     {
         sources(c, n, t, origins(c, operand(n, i), t, names), i + 1)
+    }
+}
+
+// Closing a cursor ends that cursor only. Revoking its grant also ends
+// other cursors with the same named right and forbids reacquisition.
+fn revoked(stopped: NameSet, key: Text) -> Bool
+{
+    if text_slice(key, 0, 1) == "^"
+    {
+        NameSet_has(stopped, text_slice(key, 1, text_len(key)))
+    }
+    else
+    {
+        NameSet_has(stopped, key)
+    }
+}
+
+fn anyStopped(stopped: NameSet, names: Names, i: Int) -> Bool
+{
+    i < Names_len(names)
+        && (
+        revoked(stopped, Names_get(names, i))
+            || anyStopped(stopped, names, i + 1)
+    )
+}
+
+fn inactive(c: Context, k: Text) -> Bool
+{
+    let stopped = Context_stopped(c);
+    let known = Context_authorities(c);
+    NameSet_has(stopped, k)
+        || (
+        Layouts_has(known, k) && anyStopped(stopped, Layouts_get(known, k), 0)
+    )
+}
+
+fn stop(c: Context, names: Names, i: Int, revoke: Bool) -> Context
+{
+    if i == Names_len(names)
+    {
+        c
+    }
+    else
+    {
+        stop(
+            if revoke || Globals_has(Context_locals(c), Names_get(names, i))
+            {
+                with_Context_stopped(
+                    c,
+                    NameSet_insert(Context_stopped(c), Names_get(names, i))
+                )
+            }
+            else
+            {
+                c
+            },
+            names,
+            i + 1,
+            revoke
+        )
+    }
+}
+
+fn transition(c: Context, n: Node, f: Ty) -> Context
+{
+    let k = Node_value(n);
+    if bad(c) || Globals_has(Context_locals(c), k) || Args_len(Ty_args(f)) != 1
+        || Children_len(Node_children(n)) != 1
+    {
+        c
+    }
+    else
+    {
+        unaryGrant(c, n, k, Args_get(Ty_args(f), 0), result_type(f))
+    }
+}
+
+fn unaryGrant(c: Context, n: Node, k: Text, t: Ty, result: Ty) -> Context
+{
+    let ty = Ty_name(t);
+    let close = (k == "close_reader" && ty == "@grant.Reader")
+        || (k == "close_writer" && ty == "@grant.Writer");
+    let revoke = (k == "revoke_reader" && ty == "@grant.Reader")
+        || (k == "revoke_writer" && ty == "@grant.Writer")
+        || (k == "revoke_tool" && ty == "@grant.Tool")
+        || (k == "revoke_directory" && ty == "@grant.Directory");
+    if close || revoke
+    {
+        stop(c, origins(c, operand(n, 0), t, Names_empty()), 0, revoke)
+    }
+    else
+    {
+        if NameSet_len(Context_stopped(c)) > 0
+            && NameSet_has(Context_stopped(c), authority(c, n, result))
+        {
+            fail_at(c, n, "reacquisition of revoked grant")
+        }
+        else
+        {
+            c
+        }
     }
 }
