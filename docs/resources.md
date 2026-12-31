@@ -144,10 +144,17 @@ it usable. A close invalidates that cursor. Revoking its authority also
 invalidates other cursors under the same grant. The tests cover recursive
 wrappers, imports, reordered arguments and literal names.
 
+Binding a known prefix defers effects until invocation. The checker
+tracks literal names, aliases of those names and known function arguments
+through nested partial application. A callback that acquires a reader
+under a captured name also carries that authority into its result.
+Branch-local captures stay within that branch. Capturing a mutable grant
+or an escaping borrow is rejected.
+
 An unknown callback may invalidate a matching grant argument if its
 declared effects permit revocation. The checker rejects unresolved
 effectful callbacks returning grants. These restrictions can reject valid
-programs. Computed names, captured authority and foreign operations still
+programs. Computed names, opaque closures and foreign operations still
 need runtime checks or an explicit boundary.
 
 ### File contention
@@ -233,6 +240,11 @@ For bounded waiting, [open a queued pool](../tests/resources/queue/README.md).
 An accepted return can assign the freed slot to the oldest remaining waiter
 in the same operation. A retired slot stays unavailable for the lifetime
 of that pool.
+
+To transfer responsibility to a worker, [claim the grant](../tests/resources/tasks/README.md)
+before processing another event. The worker receives a one-use task.
+A copied receipt can no longer settle it. Uncertain completion removes
+that slot from service while other holders keep their leases.
 
 Use `inspectState` to run a stateful continuation with the next owner
 and report. The [SQLite example](../tests/resources/transactions/README.md)

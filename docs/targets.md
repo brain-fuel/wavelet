@@ -40,8 +40,10 @@ values](resources.md#fresh-identities) on all nine application targets.
 Run `bash tests/resources/pool/identities.sh "$WVL"` to check them with
 a rebuilt compiler. Checked helper signatures also carry `linear Int` and
 `linear ResourceId` across modules and recursive calls. The compiler checks
-each move before erasing the wrapper. Application entry points refuse
-linear parameters and results. The [transfer tests](../tests/resources/portable/README.md)
+each move before erasing the wrapper. Helpers can also take immutable
+`borrow Int` and `borrow ResourceId` inputs. A borrowed view cannot
+be returned, stored or captured. The underlying scalar can be copied
+after reading. Entry points refuse borrowed and linear interfaces. The [transfer tests](../tests/resources/portable/README.md)
 include positive traces and invalid builds. General linear closures, maps
 and the full pool still require richer targets.
 

@@ -34,6 +34,8 @@ Manual checkout and release on a queued owner fail their preconditions.
 | cancel(owner, id) | Removes a waiting request and reports cancelled. Reports absent once assigned or already removed. |
 | settle(owner, ticket, false) | Returns a clean slot. The oldest remaining waiter takes it immediately with a new generation. |
 | settle(owner, ticket, true) | Permanently retires a slot with an uncertain outcome. Other slots keep serving. Losing the last slot stops the queue. |
+| claimTask(owner, worker) | Transfers completion authority for the current grant to a one-use [task](../tasks/README.md). |
+| complete(owner, task, clean) | Returns a confirmed clean connection and retires an uncertain one. |
 | stopQueue(owner) | Clears waiting requests, rejects new admissions and reports draining until all holders settle. |
 | finishQueue(owner) | Consumes a drained live owner and returns the last event. A live holder prevents finishing. |
 
