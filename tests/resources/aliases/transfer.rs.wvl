@@ -1,0 +1,25 @@
+module Transfer
+
+export
+    main
+
+fn forward(s: Stack) -> Stack
+{
+    s
+}
+
+fn main() -> Int needs { State }
+{
+    let source = stack_push(stack_push(stack_new(), 22), 20);
+    let original = stack_new();
+    let next = forward(stack_push(original, stack_pop(source)));
+    let result = if true
+    {
+        forward(next)
+    }
+    else
+    {
+        next
+    };
+    stack_pop(source) + stack_pop(result)
+}

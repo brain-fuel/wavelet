@@ -10,7 +10,7 @@ parts currently enforced from the remaining work.
 | Area | Passing checks | Remaining boundary |
 | --- | --- | --- |
 | Linear use | The checker rejects duplicate use, abandonment, inconsistent branches and short-circuit consumption. A one-use function can carry private state. | An explicit linear wrapper around an ordinary value alone cannot prevent copying that value before wrapping or after extraction. |
-| Affine use | Direct aliases of mutable handles and grants are rejected. Read-only borrows can be copied. | No general zero-or-one-use type. Calls and conditional expressions can still return aliases. There is no general proof of exclusivity across tasks. |
+| Affine use | Direct aliases of mutable handles and grants are rejected. Binding a returned handle retires possible source names through calls and conditional results. Read-only borrows can be copied. | No general zero-or-one-use type. The transfer check is local to a let binding. It cannot guarantee that two arguments to a call are distinct. There is no general proof of exclusivity across tasks. |
 | Authority | Effects are declared on functions. Grant checks cover named reads, exclusive creation, argument lists and revocation. The [inventory](resources.md) tracks host operations. | Effects such as State identify a class of operations. They do not identify the particular resource instance. Raw host imports remain a trust boundary. |
 | Flow | The internal checker validates stack indices, equal branch exits, exclusive arena loans, matching owners and release. | The installed structured runner does not elaborate arbitrary source-level flow declarations. General lenses over paths, joins, suspension and cancellation are open. |
 | Refinements | Contracts check preconditions and postconditions at runtime. Structured LawSpec checks narrowing at declared integer boundaries. | General predicate types, subtyping by implication and static discharge of arbitrary caller obligations are open. |
@@ -38,6 +38,23 @@ check. A proof of a model must also be connected to the implementation.
 Replay of the kernel examples uses fixed test identities. A real artifact
 verifier must recompute those identities from its inputs. No current result
 establishes total correctness of arbitrary programs.
+
+## Transferring a handle
+
+A binding such as `let next = forward(reader)` retires `reader` when the
+result may carry that handle. A conditional that can return either of two
+handles retires both names. The new name may be passed on. A scalar read,
+such as popping a number from a different stack to push it here, leaves
+the other stack usable. The [positive example](../tests/resources/aliases/transfer.rs.wvl)
+and [reader rejection](../tests/resources/aliases/from-reader.rs.wvl) exercise
+these rules.
+
+This check conservatively treats same-type arguments as potential sources,
+including arguments to a function which actually returns a fresh handle.
+It does not infer a callee's implementation, track aliasing of distinct
+arguments, or account for host resources returned under a different type.
+An explicit ownership signature and identity tracked across calls are still
+needed.
 
 ## Required resource semantics
 

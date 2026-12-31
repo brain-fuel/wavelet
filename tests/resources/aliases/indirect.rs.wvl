@@ -1,0 +1,17 @@
+module AliasBoundary
+
+export
+    main
+
+fn forward(s: Stack) -> Stack
+{
+    s
+}
+
+fn main() -> Int needs { State }
+{
+    let s = stack_new();
+    let alias = forward(s);
+    let kept = stack_push(s, 42);
+    stack_pop(alias)
+}

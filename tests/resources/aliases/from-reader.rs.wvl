@@ -1,0 +1,22 @@
+module ReaderAlias
+grants
+
+export
+    main
+
+fn pass(r: Reader) -> Reader
+{
+    r
+}
+
+fn inspect(r: Reader) -> Int needs { Streams }
+{
+    let next = pass(pass(r));
+    let done = close_reader(next);
+    byte_len(read_all_bytes(r))
+}
+
+fn main() -> Int
+{
+    42
+}

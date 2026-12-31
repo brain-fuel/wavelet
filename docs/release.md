@@ -6,12 +6,12 @@ Use the matching npm compiler or [bootstrap from beta.7](format.md#bootstrap-fro
 
 Use a clean clone of [brain-fuel/wavelet](https://github.com/brain-fuel/wavelet) with the changes for release already committed. Install the formatting hook once per clone with `wvl format --install-hook`. Run each block from the repository root and stop on any error.
 
-Set the version without a leading `v`. The example uses beta.10. Choose an unused version for a new publication.
+Set the version without a leading `v`. The example uses beta.11. Choose an unused version for a new publication.
 
 ```sh
 git switch main
 git pull --ff-only
-VERSION=0.25.0-beta.10
+VERSION=0.25.0-beta.11
 wvl release bump "$VERSION"
 wvl format --check .
 git diff -- README.md compiler/driver/kit.rs.wvl

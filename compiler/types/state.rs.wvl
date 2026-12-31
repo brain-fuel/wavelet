@@ -184,7 +184,14 @@ fn lookup(c: Context, n: Node) -> Value
     let globals = World_globals(Context_world(c));
     if Globals_has(locals, k)
     {
-        take(c, n, Globals_get(locals, k))
+        if Ty_name(Globals_get(locals, k)) == "@moved"
+        {
+            problem(c, n, text_concat("use of transferred resource ", k))
+        }
+        else
+        {
+            take(c, n, Globals_get(locals, k))
+        }
     }
     else
     {

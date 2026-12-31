@@ -48,4 +48,21 @@ fn main() -> Int
 WVL
     rejected "$work/parameter.rs.wvl" "$name"
 done
-echo 'Resource alias checks passed.'
+test "$("$wvl" run "$base/transfer.rs.wvl")" = 42
+transferred() {
+    if [ -n "${WVL_BEFORE_TRANSFER:-}" ]; then
+        test "$("$WVL_BEFORE_TRANSFER" run "$base/$1.rs.wvl")" = 42
+    fi
+    if "$wvl" run "$base/$1.rs.wvl" >"$work/out" 2>&1; then
+        echo "accepted reuse after transfer in $1" >&2
+        exit 1
+    fi
+    grep -Fq "use of transferred resource $2" "$work/out" || {
+        cat "$work/out" >&2
+        exit 1
+    }
+}
+transferred indirect s
+transferred from-branch b
+transferred from-reader r
+echo 'Resource alias and transfer checks passed.'

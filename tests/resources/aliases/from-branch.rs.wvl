@@ -1,0 +1,23 @@
+module BranchAlias
+
+export
+    main
+
+fn pick(a: Stack, b: Stack, left: Bool) -> Int needs { State }
+{
+    let chosen = if left
+    {
+        a
+    }
+    else
+    {
+        b
+    };
+    let kept = stack_push(b, 42);
+    stack_pop(chosen)
+}
+
+fn main() -> Int needs { State }
+{
+    pick(stack_new(), stack_new(), false)
+}
