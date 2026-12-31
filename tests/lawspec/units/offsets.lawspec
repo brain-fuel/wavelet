@@ -1,0 +1,14 @@
+unit checked.offsets
+
+function scalar (value of type UInt64) -> UInt64 is value end function
+
+law "|Unsigned remainders can be used as scalar offsets| is
+  definition:
+    for all (start of type UInt8) =>
+      let first = prelude.rem start (prelude.length [1, 2, 3] + 1) in
+        scalar first < 4
+      end let
+    end for all
+  end definition
+end law
+end unit

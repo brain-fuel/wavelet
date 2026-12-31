@@ -35,6 +35,7 @@ import LawUnit (
     comma,
     prefix,
     inner,
+    isSet,
     member
 )
 
@@ -164,7 +165,7 @@ fn equality(c: Cursor, u: Scope, t: Text) -> Cursor
             }
             else
             {
-                if prefix(t, "Set_") || prefix(t, "KeyVal_")
+                if isSet(t) || prefix(t, "KeyVal_")
                 {
                     collectionEqual(c, u, t, key)
                 }
@@ -603,7 +604,7 @@ fn shapes(xs: Names, i: Int) -> Text
 fn shape(t: Text) -> Text
 {
     let nested = inner(t);
-    if prefix(t, "Set_") || prefix(t, "KeyVal_") || prefix(t, "List_")
+    if isSet(t) || prefix(t, "KeyVal_") || prefix(t, "List_")
     {
         join("type ", t, join(" = Vec<", native(entryType(t)), ">\n"))
     }
@@ -797,7 +798,15 @@ fn searchCode(t: Text) -> Text
 fn collectionSupport(c: Cursor, u: Scope, t: Text) -> Cursor
 {
     let search = cat("lawFind_", t);
-    let rest = equality(support(c, t, ""), u, collectionKey(t));
+    let base = if prefix(t, "SortedSet_") && inner(t) == "Text"
+    {
+        support(c, "lawTextBefore", textBeforeCode())
+    }
+    else
+    {
+        c
+    };
+    let rest = equality(support(base, t, ""), u, collectionKey(t));
     let types = if prefix(t, "KeyVal_")
     {
         support(rest, entryType(t), "")
@@ -817,6 +826,95 @@ fn collectionSupport(c: Cursor, u: Scope, t: Text) -> Cursor
 }
 
 fn mutationCode(t: Text) -> Text
+{
+    if prefix(t, "SortedSet_")
+    {
+        cat(sortedMutation(t), deleteCode(t))
+    }
+    else
+    {
+        plainMutation(t)
+    }
+}
+
+fn textBeforeCode() -> Text
+{
+    let shorter =
+        "if i==text_len(b) { false } else { if i==text_len(a) { true } else { ";
+    let cmpChars = "char_code(text_at(a,i))<char_code(text_at(b,i))";
+    let step = " || (text_at(a,i)==text_at(b,i) && lawTextBefore(a,b,i+1)) } }";
+    generated(
+        "lawTextBefore",
+        "a:Text,b:Text,i:Int",
+        "Bool",
+        join(shorter, cmpChars, step)
+    )
+}
+
+fn lessCode(key: Text) -> Text
+{
+    if key == "Text"
+    {
+        "lawTextBefore(item,v,0)"
+    }
+    else
+    {
+        if key == "Bool"
+        {
+            "!item && v"
+        }
+        else
+        {
+            if spec_exactKind(key)
+            {
+                "compareExact(item,v)<0"
+            }
+            else
+            {
+                "item<v"
+            }
+        }
+    }
+}
+
+fn sortedMutation(t: Text) -> Text
+{
+    let name = cat("lawPut_", t);
+    let shift = cat("lawShift_", t);
+    let args = join("item:", native(inner(t)), cat(",xs:", t));
+    let get = cat(t, "_get(xs,j-1)");
+    let saveValue = cat(t, "_set(xs,j,item)");
+    let prev = cat(t, "_set(xs,j,v)");
+    let step = call(shift, join("item,", prev, ",j-1"));
+    let body = join(
+        "if ",
+        lessCode(inner(t)),
+        join(" { ", step, cat(" } else { ", cat(saveValue, " }")))
+    );
+    let compare = cat(shift, "_compare");
+    let check = generated(
+        compare,
+        join(args, ",j:Int,v:", native(inner(t))),
+        t,
+        body
+    );
+    let shiftBack = call(compare, cat("item,xs,j,", get));
+    let branch = join(
+        "if j==0 { ",
+        saveValue,
+        cat(" } else { ", cat(shiftBack, " }"))
+    );
+    let worker = cat(check, generated(shift, cat(args, ",j:Int"), t, branch));
+    let ix = cat("lawFind_", cat(t, "(item,xs,0)"));
+    let insert = call(
+        shift,
+        join("item,", cat(t, "_push(xs,item),"), cat(t, "_len(xs)"))
+    );
+    let bodyPut = join("if ", ix, join("<0 { ", insert, " } else { xs }"));
+    cat(worker, generated(name, args, t, bodyPut))
+}
+
+fn plainMutation(t: Text) -> Text
 {
     let map = prefix(t, "KeyVal_");
     let name = cat("lawPut_", t);
@@ -841,14 +939,7 @@ fn mutationCode(t: Text) -> Text
         t,
         join(ix, "if j<0 { ", join(push, " } else { ", cat(change, " }")))
     );
-    if map
-    {
-        cat(set, deleteCode(t))
-    }
-    else
-    {
-        set
-    }
+    cat(set, deleteCode(t))
 }
 
 fn deleteCode(t: Text) -> Text

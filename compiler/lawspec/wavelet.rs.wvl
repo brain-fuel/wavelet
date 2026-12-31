@@ -168,5 +168,20 @@ fn main() -> Text
         Sources_empty()
     );
     let declarations = Targets_push(Targets_push(sequence, docs), words);
-    manifest(Project("", "", Targets_push(declarations, ranges)))
+    let ordered = specTest(
+        "sorted",
+        "../../tests/lawspec/units/sorted.lawspec",
+        "js",
+        Sources_empty()
+    );
+    let checks = Targets_push(declarations, ranges);
+    let offsets = specTest(
+        "offsets",
+        "../../tests/lawspec/units/offsets.lawspec",
+        "js",
+        Sources_empty()
+    );
+    manifest(
+        Project("", "", Targets_push(Targets_push(checks, ordered), offsets))
+    )
 }

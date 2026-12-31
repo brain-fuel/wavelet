@@ -63,6 +63,7 @@ import LawUnit (
     addFunction,
     emptyUnit,
     inner,
+    isSet,
     binary,
     firstType,
     secondType
@@ -80,6 +81,7 @@ import LawTerms (
     body
 )
 import LawEmit (
+    collectionSupport,
     entryType,
     argsText,
     values,
@@ -1324,9 +1326,24 @@ fn buildGenerator(u: Scope, c: Cursor, t: Text, d: TypeDef, key: Text) -> Cursor
         }
         else
         {
-            if prefix(t, "List_")
+            if prefix(t, "List_") || isSet(t)
             {
-                listGenerator(generator(u, support(c, t, ""), inner(t)), t, key)
+                listGenerator(
+                    generator(
+                        u,
+                        if isSet(t)
+                        {
+                            collectionSupport(c, u, t)
+                        }
+                        else
+                        {
+                            support(c, t, "")
+                        },
+                        inner(t)
+                    ),
+                    t,
+                    key
+                )
             }
             else
             {
@@ -1405,7 +1422,15 @@ fn listGenerator(c: Cursor, t: Text, key: Text) -> Cursor
 {
     let fill = cat("lawFill_", t);
     let params = cat("i:Int,seed:Int,n:Int,out:", t);
-    let push = call(cat(t, "_push"), comma("out", drawCode(inner(t), "seed")));
+    let item = drawCode(inner(t), "seed");
+    let push = if isSet(t)
+    {
+        call(cat("lawPut_", t), comma(item, "out"))
+    }
+    else
+    {
+        call(cat(t, "_push"), comma("out", item))
+    };
     let step = call(fill, cat("i+1,nextSeed(seed),n-1,", push));
     let build = generated(
         fill,

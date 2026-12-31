@@ -1,0 +1,6 @@
+unit invalid.unordered
+
+law "|Floating point has no portable set order| is
+  definition: prelude.size (prelude.sortedSetOf [1.0]) = 1 end definition
+end law
+end unit

@@ -9,6 +9,7 @@ import FormatTokens (
     Tokens,
     Token,
     tokens,
+    logicalText,
     raw,
     row,
     col,
@@ -72,6 +73,8 @@ export
     comma,
     native,
     inner,
+    isSet,
+    sortable,
     compoundName,
     binary,
     firstType,
@@ -182,7 +185,14 @@ fn emptyUnit() -> Scope
 
 fn start(source: Text) -> Cursor
 {
-    Cursor(codeTokens(tokens(source, "law")), 0, "", Names_empty(), "", "")
+    Cursor(
+        codeTokens(tokens(logicalText(source), "law")),
+        0,
+        "",
+        Names_empty(),
+        "",
+        ""
+    )
 }
 
 fn hasRemarks(ts: Tokens, i: Int, end: Int) -> Bool
@@ -439,7 +449,30 @@ fn nativeSimple(s: Text) -> Text
     }
 }
 
+fn isSet(t: Text) -> Bool
+{
+    prefix(t, "Set_") || prefix(t, "SortedSet_")
+}
+
+fn sortable(t: Text) -> Bool
+{
+    spec_exactKind(t) || spec_integral(t) || t == "Bool" || t == "Text"
+        || t == "Unit"
+}
+
 fn inner(s: Text) -> Text
+{
+    if prefix(s, "SortedSet_")
+    {
+        text_slice(s, 10, text_len(s))
+    }
+    else
+    {
+        unsortedInner(s)
+    }
+}
+
+fn unsortedInner(s: Text) -> Text
 {
     if prefix(s, "Set_")
     {
@@ -737,7 +770,7 @@ fn simpleType(u: Scope, c: Cursor) -> ReadType
     }
     else
     {
-        if n == "Maybe" || n == "List" || n == "Set"
+        if n == "Maybe" || n == "List" || n == "Set" || n == "SortedSet"
         {
             container(n, readType(u, take(c, 1)))
         }
@@ -826,15 +859,28 @@ fn wantedDeclaration(c: Cursor, word: Text, n: Text) -> Bool
 
 fn container(n: Text, t: ReadType) -> ReadType
 {
-    ReadType(ReadType_rest(t), join(n, "_", ReadType_ty(t)))
+    if n == "SortedSet" && !sortable(ReadType_ty(t))
+    {
+        ReadType(
+            fail(
+                ReadType_rest(t),
+                cat("unsupported sorted key ", ReadType_ty(t))
+            ),
+            ""
+        )
+    }
+    else
+    {
+        ReadType(ReadType_rest(t), join(n, "_", ReadType_ty(t)))
+    }
 }
 
 fn readData(u: Scope, c: Cursor) -> Declaration
 {
     let n = at(c, 1);
     let rest = checkedName(take(c, 1));
-    if hasName(u, n) || prefix(n, "List_") || prefix(n, "Maybe_")
-        || prefix(n, "Set_") || binary(n)
+    if hasName(u, n) || prefix(n, "List_") || prefix(n, "Maybe_") || isSet(n)
+        || binary(n)
     {
         Declaration(fail(c, cat("duplicate or reserved type ", n)), u)
     }

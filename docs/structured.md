@@ -27,3 +27,15 @@ wvl spec generate tests/lawspec/units/quantified.lawspec --module Ranges -o "$ou
 wvl exec UseRanges.main tests/lawspec/consumers/quantified.rs.wvl "$out/ranges.rs.wvl"
 if wvl spec test tests/lawspec/invalid/empty_domain.lawspec; then exit 1; fi
 ```
+
+## Ordered collections
+
+`Set` preserves first occurrence order. `SortedSet` stores distinct keys in ascending order. This path supports integral, Boolean, text and unit keys for sorted sets. Text comparison uses Unicode scalar values. Floating point and composite sorted keys are rejected. Both kinds support membership, insertion, removal, union, intersection, difference, size, emptiness, equality and iteration via `toList`. Property inputs are constructed by insertion, so generated sorted sets preserve their order and uniqueness. The implementation scans vectors and suits small test inputs.
+
+```sh
+wvl project compiler/lawspec sorted
+wvl project compiler/lawspec offsets
+if wvl spec check tests/lawspec/invalid/unordered.lawspec; then exit 1; fi
+```
+
+The offset regression checks an unsigned byte modulo a positive list bound. Its remainder retains the unsigned type, allowing safe widening to a UInt64 argument.

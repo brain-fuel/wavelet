@@ -50,6 +50,8 @@ import LawUnit (
     comma,
     native,
     inner,
+    isSet,
+    sortable,
     compoundName,
     firstType,
     secondType,
@@ -894,7 +896,7 @@ fn smallArithmetic(c: Cursor, t: Text, op: Text, a: Text, b: Text, result: Text)
     {
         Term(
             c,
-            if spec_integral(result)
+            if spec_integral(result) && op != "%"
             {
                 "integer"
             }
@@ -1472,12 +1474,21 @@ fn realLiteral(c: Cursor, sign: Text, first: Text, tail: Text) -> Term
     }
 }
 
+fn setFunction(n: Text) -> Bool
+{
+    n == "sortedSetOf" || n == "sortedSetInsert" || n == "sortedSetMember"
+        || n == "sortedSetRemove" || n == "sortedSetUnion"
+        || n == "sortedSetIntersection" || n == "sortedSetDifference"
+        || n == "union" || n == "intersection" || n == "difference"
+        || n == "remove" || n == "size" || n == "toList"
+}
+
 fn preludeName(n: Text) -> Bool
 {
-    spec_listTransform(n) || n == "contains" || n == "textOf" || n == "setOf"
-        || n == "keyValOf" || n == "insert" || n == "put" || n == "lookup"
-        || n == "delete" || n == "take" || n == "drop" || n == "foldLeft"
-        || n == "fromMaybe" || n == "rem" || n == "member"
+    setFunction(n) || spec_listTransform(n) || n == "contains" || n == "textOf"
+        || n == "setOf" || n == "keyValOf" || n == "insert" || n == "put"
+        || n == "lookup" || n == "delete" || n == "take" || n == "drop"
+        || n == "foldLeft" || n == "fromMaybe" || n == "rem" || n == "member"
         || n == "textContains" || n == "join" || n == "at" || n == "length"
         || n == "isEmpty" || n == "concat"
 }
@@ -3632,8 +3643,8 @@ fn preludeOperation(env: Context, c: Cursor, n: Text, hint: Text) -> Term
         }
         else
         {
-            if n == "setOf" || n == "keyValOf" || n == "insert" || n == "put"
-                || n == "lookup" || n == "delete"
+            if setFunction(n) || n == "setOf" || n == "keyValOf"
+                || n == "insert" || n == "put" || n == "lookup" || n == "delete"
             {
                 collectionOp(env, c, n, hint)
             }
@@ -4279,7 +4290,7 @@ fn unary(c: Cursor, n: Text, x: Term) -> Term
 {
     let t = Term_ty(x);
     let innerList = inner(t);
-    if n == "isEmpty" && (prefix(t, "List_") || t == "Text")
+    if n == "isEmpty" && (prefix(t, "List_") || t == "Text" || isSet(t))
     {
         emptyCheck(unary(c, "length", x))
     }
@@ -4296,7 +4307,7 @@ fn emptyCheck(length: Term) -> Term
 
 fn sized(c: Cursor, n: Text, x: Term, t: Text, innerList: Text) -> Term
 {
-    if n == "length" && (prefix(t, "List_") || t == "Text")
+    if n == "length" && (prefix(t, "List_") || t == "Text" || isSet(t))
     {
         Term(
             Term_rest(x),
@@ -4493,7 +4504,7 @@ fn membership(u: Scope, x: Term, xs: Term) -> Term
         join(" || ", name, "(item,xs,i+1))")
     );
     let params = cat(comma(Term_code(x), Term_code(xs)), ",0");
-    if prefix(list, "Set_") && spec_matches(t, Term_ty(x))
+    if isSet(list) && spec_matches(t, Term_ty(x))
     {
         Term(
             collectionSupport(rest, u, list),
@@ -4908,7 +4919,7 @@ fn retryAs(env: Context, c: Cursor, x: Term, pos: Cursor, y: Term) -> Term
 fn collectionOp(env: Context, c: Cursor, n: Text, hint: Text) -> Term
 {
     let pos = take(c, 1);
-    if n == "setOf" || n == "keyValOf"
+    if n == "setOf" || n == "sortedSetOf" || n == "keyValOf"
     {
         fromEntries(env, pos, n, hint)
     }
@@ -4920,14 +4931,36 @@ fn collectionOp(env: Context, c: Cursor, n: Text, hint: Text) -> Term
         }
         else
         {
-            queryValue(env, n, atom(env, pos, ""))
+            if setFunction(n)
+            {
+                setValue(
+                    env,
+                    n,
+                    atom(
+                        env,
+                        pos,
+                        if isSet(hint)
+                        {
+                            hint
+                        }
+                        else
+                        {
+                            ""
+                        }
+                    )
+                )
+            }
+            else
+            {
+                queryValue(env, n, atom(env, pos, ""))
+            }
         }
     }
 }
 
 fn keyHint(t: Text) -> Text
 {
-    if prefix(t, "KeyVal_") || prefix(t, "Set_")
+    if prefix(t, "KeyVal_") || isSet(t)
     {
         collectionKey(t)
     }
@@ -4939,9 +4972,9 @@ fn keyHint(t: Text) -> Text
 
 fn fromEntries(env: Context, c: Cursor, n: Text, hint: Text) -> Term
 {
-    let valid = if n == "setOf"
+    let valid = if n == "setOf" || n == "sortedSetOf"
     {
-        prefix(hint, "Set_")
+        isSet(hint)
     }
     else
     {
@@ -4975,19 +5008,38 @@ fn collect(env: Context, n: Text, x: Term) -> Term
         }
         else
         {
-            if prefix(a, "Pair_")
+            if n == "sortedSetOf"
             {
-                buildCollection(
-                    env,
-                    x,
-                    compoundName("KeyVal", firstType(a), secondType(a))
-                )
+                if sortable(a)
+                {
+                    buildCollection(env, x, cat("SortedSet_", a))
+                }
+                else
+                {
+                    bad(c, cat("unsupported sorted key ", a))
+                }
             }
             else
             {
-                bad(c, "keyValOf requires entries")
+                mapEntries(env, x, a, c)
             }
         }
+    }
+}
+
+fn mapEntries(env: Context, x: Term, a: Text, c: Cursor) -> Term
+{
+    if prefix(a, "Pair_")
+    {
+        buildCollection(
+            env,
+            x,
+            compoundName("KeyVal", firstType(a), secondType(a))
+        )
+    }
+    else
+    {
+        bad(c, "keyValOf requires entries")
     }
 }
 
@@ -5260,4 +5312,176 @@ fn boolPayload(s: Cases, c: Cursor, n: Text, tag: Text) -> Term
         join(" } else { ", Term_code(other), " }")
     );
     addArm(s, n, call(tag, binder), with_Term_code(other, code))
+}
+
+fn setValue(env: Context, n: Text, x: Term) -> Term
+{
+    let t = Term_ty(x);
+    let c = Term_rest(x);
+    if n == "sortedSetInsert" || n == "sortedSetMember"
+        || n == "sortedSetRemove" || n == "remove"
+    {
+        setElement(
+            env,
+            n,
+            x,
+            cat(
+                if n == "remove"
+                {
+                    "Set_"
+                }
+                else
+                {
+                    "SortedSet_"
+                },
+                spec_literalType(t)
+            )
+        )
+    }
+    else
+    {
+        if !isSet(t)
+        {
+            bad(c, "expected a set")
+        }
+        else
+        {
+            if n == "toList"
+            {
+                setList(x, t, spec_listOf(inner(t)))
+            }
+            else
+            {
+                if n == "size"
+                {
+                    unary(c, "length", x)
+                }
+                else
+                {
+                    if prefix(n, "sortedSet") != prefix(t, "SortedSet_")
+                    {
+                        bad(c, "set operation requires matching set types")
+                    }
+                    else
+                    {
+                        combineSet(env, n, x, argument(env, c, t), t)
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn setElement(env: Context, n: Text, x: Term, t: Text) -> Term
+{
+    let xs = argument(env, Term_rest(x), t);
+    let rest = collectionSupport(Term_rest(xs), Context_unit(env), t);
+    let args = comma(Term_code(x), Term_code(xs));
+    let ix = call(cat("lawFind_", t), cat(args, ",0"));
+    if n == "sortedSetInsert"
+    {
+        Term(rest, t, call(cat("lawPut_", t), args))
+    }
+    else
+    {
+        if n == "sortedSetMember"
+        {
+            Term(rest, "Bool", group(cat(ix, ">=0")))
+        }
+        else
+        {
+            eraseElement(t, rest, args)
+        }
+    }
+}
+
+fn eraseElement(t: Text, rest: Cursor, args: Text) -> Term
+{
+    let remove = cat("lawErase_", t);
+    let atIndex = cat("lawFind_", cat(t, "(v,xs,0)"));
+    let body = call(
+        cat("lawRemove_", t),
+        join("xs,", atIndex, cat(",0,", cat(t, "_empty()")))
+    );
+    let code = generated(
+        remove,
+        join("v:", native(inner(t)), cat(",xs:", t)),
+        t,
+        body
+    );
+    Term(support(rest, remove, code), t, call(remove, args))
+}
+
+fn setList(x: Term, t: Text, list: Text) -> Term
+{
+    let name = cat("lawItems_", t);
+    let args = join("xs:", t, cat(",i:Int,out:", list));
+    let push = join(list, "_push(out,", cat(t, "_get(xs,i))"));
+    let step = call(name, cat("xs,i+1,", push));
+    let body = join(join("if i==", t, "_len(xs) { out } else { "), step, " }");
+    let code = generated(name, args, list, body);
+    let rest = support(support(Term_rest(x), list, ""), name, code);
+    Term(
+        rest,
+        list,
+        call(name, join(Term_code(x), ",0,", cat(list, "_empty()")))
+    )
+}
+
+fn combineSet(env: Context, n: Text, x: Term, y: Term, t: Text) -> Term
+{
+    let merge = n == "union" || n == "sortedSetUnion";
+    let key = join("lawSet_", n, cat("_", t));
+    let args = join("xs:", t, cat(",ys:", t));
+    let worker = cat(key, "_step");
+    let start = if merge
+    {
+        "ys,xs,0,xs"
+    }
+    else
+    {
+        cat("xs,ys,0,", cat(t, "_empty()"))
+    };
+    let loop = generated(
+        worker,
+        cat(args, cat(",i:Int,out:", t)),
+        t,
+        setBody(worker, n, t, merge)
+    );
+    let code = cat(loop, generated(key, args, t, call(worker, start)));
+    let rest = collectionSupport(Term_rest(y), Context_unit(env), t);
+    Term(
+        support(rest, key, code),
+        t,
+        call(key, comma(Term_code(x), Term_code(y)))
+    )
+}
+
+fn setBody(worker: Text, n: Text, t: Text, merge: Bool) -> Text
+{
+    let takeIf = if n == "intersection" || n == "sortedSetIntersection"
+    {
+        ">=0"
+    }
+    else
+    {
+        "<0"
+    };
+    let value = cat(t, "_get(xs,i)");
+    let found = join("lawFind_", t, join("(", value, cat(",ys,0)", takeIf)));
+    let item = if merge
+    {
+        join("lawPut_", t, join("(", value, ",out)"))
+    }
+    else
+    {
+        join(
+            "if ",
+            found,
+            join(" { ", t, join("_push(out,", value, ") } else { out }"))
+        )
+    };
+    let step = call(worker, cat("xs,ys,i+1,", item));
+    let begin = join("if i==", t, "_len(xs) { out } else { ");
+    join(begin, step, " }")
 }
