@@ -11,8 +11,8 @@ const src = 'tests/resources/restart/'
 const db = new DatabaseSync(join(work, 'scratch.db'), {timeout: 0})
 const actors = []
 
-function spawn(role) {
-  const child = fork(join(work, 'actor.mjs'), [role], {
+function spawn(role, expected = 0) {
+  const child = fork(join(work, 'actor.mjs'), [role, String(expected)], {
     cwd: work, serialization: 'advanced'
   })
   const joined = once(child, 'close')
@@ -38,9 +38,41 @@ function verify(epoch, balance, rows) {
   }
 }
 
+async function candidate(expected) {
+  const actor = spawn('supervisor', expected)
+  assert.equal(await actor.exchange(), 'ready')
+  return actor
+}
+
+// Send both requests before awaiting either. The winning transaction holds
+// the write lock until the harness explicitly asks it to publish.
+async function compete(pair) {
+  const status = await Promise.all(pair.map(c => c.exchange('reserve')))
+  assert.deepEqual([...status].sort(), ['busy', 'reserved'])
+  const winner = pair[status.indexOf('reserved')]
+  const loser = pair[status.indexOf('busy')]
+  assert.equal(await winner.exchange('recover'), 'inactive')
+  assert.equal(await loser.exchange('publish'), 'inactive')
+  assert.throws(() => db.exec('BEGIN IMMEDIATE'), {
+    code: 'ERR_SQLITE_ERROR', errcode: 5
+  })
+  return [winner, loser]
+}
+
+async function interrupt(actor) {
+  assert.ok(actor.child.kill('SIGKILL'))
+  assert.deepEqual(await actor.joined, [null, 'SIGKILL'])
+}
+
+async function recover(actor, expected) {
+  assert.deepEqual(await actor.exchange('recover'), expected)
+  assert.deepEqual(await actor.joined, [0, null])
+}
+
 async function exercise() {
-  const first = spawn('supervisor')
-  const grant = await first.exchange()
+  const first = await candidate(0)
+  assert.equal(await first.exchange('reserve'), 'reserved')
+  const grant = await first.exchange('publish')
   assert.deepEqual(grant, {epoch: 1n, id: 3n, amount: 30n})
   const worker = spawn('worker')
   assert.equal(await worker.exchange(grant), 'paused')
@@ -49,27 +81,46 @@ async function exercise() {
   assert.throws(() => db.exec('BEGIN IMMEDIATE'), {
     code: 'ERR_SQLITE_ERROR', errcode: 5
   })
-  assert.ok(first.child.kill('SIGKILL'))
-  assert.deepEqual(await first.joined, [null, 'SIGKILL'])
+  await interrupt(first)
 
-  const next = spawn('supervisor')
-  assert.equal((await next.exchange()).epoch, 2n)
+  // An uncommitted successor must never authorize a job.
+  const pair = await Promise.all([candidate(1), candidate(1)])
+  const [interrupted, retry] = await compete(pair)
+  verify(1, 10, [[1, 10, 1]])
+  await interrupt(interrupted)
+  verify(1, 10, [[1, 10, 1]])
+
+  const [next, stale] = await compete([retry, await candidate(1)])
+  assert.equal((await next.exchange('publish')).epoch, 2n)
+  assert.equal(await stale.exchange('reserve'), 'obsolete')
+  assert.equal(await stale.exchange('publish'), 'inactive')
+  assert.equal(await stale.exchange('recover'), 'inactive')
+  assert.equal(await stale.exchange('withdraw'), 'withdrawn')
+  assert.deepEqual(await stale.joined, [0, null])
   // The old worker's job has no receipt. Only the epoch bars its write.
   assert.equal(await worker.exchange('resume'), 'fenced')
   assert.deepEqual(await worker.joined, [0, null])
   verify(2, 10, [[1, 10, 1]])
-  assert.deepEqual(await next.exchange('recover'),
-    ['recorded', 'committed', 'committed'])
-  assert.deepEqual(await next.joined, [0, null])
-  const expected = [[1, 10, 1], [2, 20, 2], [3, 30, 2]]
-  verify(2, 60, expected)
+  assert.equal(await next.exchange('mismatch'), 'conflict')
+  assert.equal(await next.exchange('second'), 'committed')
+  const partial = [[1, 10, 1], [2, 20, 2]]
+  verify(2, 30, partial)
 
-  const again = spawn('supervisor')
-  assert.equal((await again.exchange()).epoch, 3n)
-  assert.deepEqual(await again.exchange('recover'),
-    ['recorded', 'recorded', 'recorded'])
-  assert.deepEqual(await again.joined, [0, null])
+  // An explicit later authorization supersedes a healthy process too.
+  const third = await candidate(2)
+  assert.equal(await third.exchange('reserve'), 'reserved')
+  assert.equal((await third.exchange('publish')).epoch, 3n)
+  await recover(next, ['fenced', 'fenced'])
+  verify(3, 30, partial)
+  await recover(third, ['recorded', 'recorded', 'committed'])
+  const expected = [...partial, [3, 30, 3]]
   verify(3, 60, expected)
+
+  const again = await candidate(3)
+  assert.equal(await again.exchange('reserve'), 'reserved')
+  assert.equal((await again.exchange('publish')).epoch, 4n)
+  await recover(again, ['recorded', 'recorded', 'recorded'])
+  verify(4, 60, expected)
   assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check, 'ok')
 }
 
@@ -100,7 +151,7 @@ try {
   await Promise.race([exercise(), new Promise((_, reject) => {
     timer = setTimeout(() => reject(Error('supervisor timeout')), 15000)
   })])
-  console.log('SQLite supervisor recovery, fencing and reconciliation passed')
+  console.log('SQLite takeover contention, fencing and recovery passed')
 } finally {
   clearTimeout(timer)
   for (const {child} of actors) {

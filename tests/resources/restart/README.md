@@ -26,24 +26,47 @@ supervisor with `SIGKILL` and joins it. The worker stays alive.
 | --- | --- | --- |
 | 1 adds 10 | Committed, no acknowledgement | Report the existing receipt |
 | 2 adds 20 | Staged, uncommitted | SQLite rolls back, generation 2 commits |
-| 3 adds 30 | Worker paused | Old worker fenced, generation 2 commits |
+| 3 adds 30 | Worker paused | Old worker fenced, generation 3 commits |
 
-The replacement advances the durable generation before releasing the old
-worker. Each operation uses `BEGIN IMMEDIATE` before reading the generation,
-intent and receipt. Wavelet rejects a stale generation or mismatched amount.
-The SQL account update also requires the matching generation. The write,
-effect row and receipt share one transaction. The ID and positive amount
-identify the operation in this fixture.
+## Competing replacements
 
-Generation 3 reconciles the same work again. All three operations must
-already have receipts. The balance stays 60. The test checks the exact
-amounts and generations in both tables, including the effects table which
-allows duplicates, and runs `PRAGMA integrity_check`.
+The harness authorizes two replacement processes to advance generation 1.
+It waits for both processes to be ready, then sends both requests before
+awaiting either result. The winner holds `BEGIN IMMEDIATE` until the
+harness lets it proceed. The order of arrival determines who wins.
 
-## Limits
+1. Wavelet checks the expected generation under the write lock and asks
+   SQLite for a conditional increment. Both the increment and the work list
+   remain inside the transaction. The other process gets `SQLITE_BUSY`.
+   Neither process can dispatch work yet.
+2. The harness kills the winner before `COMMIT`. The observer still sees
+   generation 1. The remaining candidate and a new contender race for the
+   same generation. Only the winner commits and opens a fresh pool.
+3. The loser retries with its original authorization. Wavelet rolls back
+   and reports `obsolete`. The old worker's operation has no receipt and
+   must still be fenced. A mismatched payload is refused.
+4. The harness explicitly authorizes a third generation while generation
+   2 is alive. That older supervisor must reject both its remaining jobs,
+   one with a receipt and one without. Generation 3 completes the last job.
+5. Generation 4 must find all three receipts. The balance stays 60.
 
-The harness orders takeover after confirmed supervisor death. The database
-serializes writers. Worker processes are trusted to present their assigned
-generation. This test covers process loss with one shared SQLite database.
-Leader election, hostile workers, power failure and side effects outside
-the receipt transaction need separate guarantees.
+Each operation takes the SQLite write lock before checking the generation,
+intent and receipt. The SQL account update also requires the matching
+generation. The ID and positive amount identify the operation. The balance
+change, effect row and receipt share a transaction. The observer checks the
+balance and exact rows in both tables after each transition. Duplicate rows
+are allowed in the effects table so a replay remains visible. The final
+`PRAGMA integrity_check` must report `ok`.
+
+## Trust and limits
+
+The harness decides who may try to replace which generation. A busy
+candidate keeps the same authorization. A higher generation can supersede
+a healthy supervisor. This protocol depends on one shared SQLite writer
+lock, trusted participants that use the supplied generation and fixed SQL,
+and receipts retained for the full retry horizon. The role checks in this
+fixture do not protect against a malicious process with database access.
+
+The test uses process loss on one host. It does not establish distributed
+leader election, fairness, storage durability after power loss or recovery
+of effects outside the receipt transaction.

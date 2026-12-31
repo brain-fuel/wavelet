@@ -1,6 +1,8 @@
 module Restart
 
 import RestartSql (
+    tryBegin,
+    advance,
     beginWrite,
     currentEpoch,
     intent,
@@ -23,6 +25,8 @@ import ResourcePool (
 )
 
 export
+    reserve,
+    publish,
     start,
     claim,
     retireOrReturn,
@@ -88,6 +92,50 @@ fn checked(ok: Bool, status: Text) -> Text
     }
 {
     status
+}
+
+// Reserve only the generation following the one supplied by the caller.
+// A stale contender must never refresh its own authorization on retry.
+fn reserve(expected: Int) -> Text needs { State }
+{
+    if tryBegin()
+    {
+        if currentEpoch() != expected || expected == 9223372036854775807
+        {
+            checked(discardWrite(), "obsolete")
+        }
+        else
+        {
+            checked(advance(expected), "reserved")
+        }
+    }
+    else
+    {
+        "busy"
+    }
+}
+
+// Only the successful COMMIT authorizes this actor to open the live pool.
+fn published(ok: Bool, epoch: Int) -> Int
+    requires
+    {
+        ok
+    }
+{
+    epoch
+}
+
+fn publish(expected: Int) -> Int needs { State }
+{
+    let epoch = currentEpoch();
+    if epoch == expected + 1
+    {
+        published(commitWrite(), epoch)
+    }
+    else
+    {
+        published(discardWrite(), 0)
+    }
 }
 
 // The test pauses one open transaction exactly between UPDATE and COMMIT.

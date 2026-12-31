@@ -42,14 +42,26 @@ export function discardWrite() {
   return !db.isTransaction
 }
 
-// The durable generation and work list are acquired in one write transaction.
-export function takeover() {
-  beginWrite()
-  const epoch = query('UPDATE account SET epoch=epoch+1 RETURNING epoch')
-    .get().epoch
-  const jobs = query('SELECT id,amount FROM intents ORDER BY id').all()
-  commitWrite()
-  return {epoch, jobs}
+// A contender gets one immutable observation from the harness. Only
+// SQLITE_BUSY before acquisition is a normal refusal here.
+export function tryBegin() {
+  try {
+    return beginWrite()
+  } catch (error) {
+    if (error.code !== 'ERR_SQLITE_ERROR' || error.errcode !== 5) throw error
+    assert.equal(db.isTransaction, false)
+    return false
+  }
+}
+export function advance(epoch) {
+  assert.ok(db.isTransaction)
+  return db.prepare(
+    'UPDATE account SET epoch=epoch+1 WHERE epoch=?'
+  ).run(epoch).changes === 1
+}
+export function snapshot() {
+  assert.ok(db.isTransaction)
+  return query('SELECT id,amount FROM intents ORDER BY id').all()
 }
 export function close() {
   assert.equal(db.isTransaction, false)
