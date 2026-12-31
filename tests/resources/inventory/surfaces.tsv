@@ -1,0 +1,418 @@
+browser	State	buffer_append
+browser	State	buffer_freeze
+browser	State	buffer_new
+browser	State	buffer_push
+browser	host	byte_at
+browser	host	byte_len
+browser	host	byte_slice
+browser	host	char_code
+browser	host	char_of
+browser	host	char_text
+browser	host	decode_utf8
+browser	host	host_acos
+browser	host	host_add
+browser	host	host_asin
+browser	host	host_asinh
+browser	host	host_atan2
+browser	host	host_cos
+browser	host	host_div
+browser	host	host_f
+browser	host	host_f64Get
+browser	host	host_f64Len
+browser	host	host_f64New
+browser	host	host_f64Set
+browser	host	host_floor
+browser	host	host_floorInt
+browser	host	host_le
+browser	host	host_lt
+browser	host	host_mul
+browser	host	host_pi
+browser	host	host_pow
+browser	host	host_roundInt
+browser	host	host_sin
+browser	host	host_sqrt
+browser	host	host_sub
+browser	host	host_tan
+browser	host	host_u8Get
+browser	host	host_u8Len
+browser	host	host_u8New
+browser	host	host_u8Set
+browser	host	text_at
+browser	host	text_concat
+browser	host	text_len
+browser	host	text_slice
+browser	host	utf8
+compiler	node-module	child_process
+compiler	node-module	crypto
+compiler	node-module	fs
+compiler	node-module	http
+compiler	node-module	os
+compiler	node-module	path
+foreign	ambient	clr:
+foreign	ambient	exec:
+foreign	ambient	jvm:
+foreign	ambient	native:
+go:math/bits	value	GoBits.LeadingZeros16	(Int) -> Int
+go:math/bits	value	GoBits.LeadingZeros32	(Int) -> Int
+go:math/bits	value	GoBits.LeadingZeros64	(Int) -> Int
+go:math/bits	value	GoBits.LeadingZeros8	(Int) -> Int
+go:math/bits	value	GoBits.Len16	(Int) -> Int
+go:math/bits	value	GoBits.Len32	(Int) -> Int
+go:math/bits	value	GoBits.Len64	(Int) -> Int
+go:math/bits	value	GoBits.Len8	(Int) -> Int
+go:math/bits	value	GoBits.OnesCount16	(Int) -> Int
+go:math/bits	value	GoBits.OnesCount32	(Int) -> Int
+go:math/bits	value	GoBits.OnesCount64	(Int) -> Int
+go:math/bits	value	GoBits.OnesCount8	(Int) -> Int
+go:math/bits	value	GoBits.Reverse16	(Int) -> Int
+go:math/bits	value	GoBits.Reverse32	(Int) -> Int
+go:math/bits	value	GoBits.Reverse64	(Int) -> Int
+go:math/bits	value	GoBits.Reverse8	(Int) -> Int
+go:math/bits	value	GoBits.ReverseBytes16	(Int) -> Int
+go:math/bits	value	GoBits.ReverseBytes32	(Int) -> Int
+go:math/bits	value	GoBits.ReverseBytes64	(Int) -> Int
+go:math/bits	value	GoBits.RotateLeft16	(Int,Int) -> Int
+go:math/bits	value	GoBits.RotateLeft32	(Int,Int) -> Int
+go:math/bits	value	GoBits.RotateLeft64	(Int,Int) -> Int
+go:math/bits	value	GoBits.RotateLeft8	(Int,Int) -> Int
+go:math/bits	value	GoBits.TrailingZeros16	(Int) -> Int
+go:math/bits	value	GoBits.TrailingZeros32	(Int) -> Int
+go:math/bits	value	GoBits.TrailingZeros64	(Int) -> Int
+go:math/bits	value	GoBits.TrailingZeros8	(Int) -> Int
+go:path	value	GoPath.Base	(Text) -> Text
+go:path	value	GoPath.Clean	(Text) -> Text
+go:path	value	GoPath.Dir	(Text) -> Text
+go:path	value	GoPath.Ext	(Text) -> Text
+go:path	value	GoPath.IsAbs	(Text) -> Bool
+go:strings	value	GoStrings.Clone	(Text) -> Text
+go:strings	value	GoStrings.Compare	(Text,Text) -> Int
+go:strings	value	GoStrings.Contains	(Text,Text) -> Bool
+go:strings	value	GoStrings.ContainsAny	(Text,Text) -> Bool
+go:strings	value	GoStrings.Count	(Text,Text) -> Int
+go:strings	value	GoStrings.EqualFold	(Text,Text) -> Bool
+go:strings	value	GoStrings.HasPrefix	(Text,Text) -> Bool
+go:strings	value	GoStrings.HasSuffix	(Text,Text) -> Bool
+go:strings	value	GoStrings.Index	(Text,Text) -> Int
+go:strings	value	GoStrings.IndexAny	(Text,Text) -> Int
+go:strings	value	GoStrings.LastIndex	(Text,Text) -> Int
+go:strings	value	GoStrings.LastIndexAny	(Text,Text) -> Int
+go:strings	value	GoStrings.ReplaceAll	(Text,Text,Text) -> Text
+go:strings	value	GoStrings.ToLower	(Text) -> Text
+go:strings	value	GoStrings.ToTitle	(Text) -> Text
+go:strings	value	GoStrings.ToUpper	(Text) -> Text
+go:strings	value	GoStrings.Trim	(Text,Text) -> Text
+go:strings	value	GoStrings.TrimLeft	(Text,Text) -> Text
+go:strings	value	GoStrings.TrimPrefix	(Text,Text) -> Text
+go:strings	value	GoStrings.TrimRight	(Text,Text) -> Text
+go:strings	value	GoStrings.TrimSpace	(Text) -> Text
+go:strings	value	GoStrings.TrimSuffix	(Text,Text) -> Text
+go:unicode/utf8	value	GoUTF8.RuneCountInString	(Text) -> Int
+go:unicode/utf8	value	GoUTF8.ValidString	(Text) -> Bool
+grant-policy	field	directories
+grant-policy	field	maxTransfer
+grant-policy	field	programs
+grant-policy	field	readers
+grant-policy	field	version
+grant-policy	field	writers
+grants	Files	directory	(Text) -> @grant.Directory	G.directory
+grants	Files	revoke_directory	(@grant.Directory) -> Unit	G.revoke_directory
+grants	Files	source_count	(@grant.Directory) -> Int	G.source_count
+grants	Files	source_path	(@grant.Directory,Int) -> Text	G.source_path
+grants	Files+Streams	open_source	(@grant.Directory,Text) -> @grant.Reader	G.open_source
+grants	Process	launch	(@grant.Tool,@grant.Arguments,Bytes) -> @grant.Child	G.launch
+grants	Process	revoke_tool	(@grant.Tool) -> Unit	G.revoke_tool
+grants	Process	tool	(Text) -> @grant.Tool	G.tool
+grants	Streams	close_reader	(@grant.Reader) -> Unit	G.close_reader
+grants	Streams	close_writer	(@grant.Writer) -> Unit	G.close_writer
+grants	Streams	read_all_bytes	(@grant.Reader) -> Bytes	G.read_all_bytes
+grants	Streams	read_some	(@grant.Reader,Int) -> Bytes	G.read_some
+grants	Streams	reader	(Text) -> @grant.Reader	G.reader
+grants	Streams	revoke_reader	(@grant.Reader) -> Unit	G.revoke_reader
+grants	Streams	revoke_writer	(@grant.Writer) -> Unit	G.revoke_writer
+grants	Streams	write_all	(@grant.Writer,Bytes) -> Int	G.write_all
+grants	Streams	write_some	(@grant.Writer,Bytes) -> Int	G.write_some
+grants	Streams	writer	(Text) -> @grant.Writer	G.writer
+grants	effect	Files
+grants	effect	Process
+grants	effect	Streams
+grants	type	Arguments
+grants	type	Child
+grants	type	Directory
+grants	type	Reader
+grants	type	Tool
+grants	type	Writer
+grants	value	argument	(@grant.Arguments,Text) -> @grant.Arguments	G.argument
+grants	value	arguments	() -> @grant.Arguments	G.arguments
+grants	value	child_signal	(@grant.Child) -> Text	G.child_signal
+grants	value	child_status	(@grant.Child) -> Int	G.child_status
+grants	value	child_stderr	(@grant.Child) -> Bytes	G.child_stderr
+grants	value	child_stdout	(@grant.Child) -> Bytes	G.child_stdout
+node-service	node-module	fs
+node-service	node-module	http
+node-service	node-module	os
+node-service	node-module	path
+node-service	node-module	sqlite
+node-service	node-module	stream/promises
+node-service	node-module	url
+node-service	node-module	zlib
+plain	Clock	now	() -> Int	clock
+plain	Console	print	(Int) -> Unit	output
+plain	Input	read_chunk	(Int) -> Bytes	B.read_chunk
+plain	State	arena_branch	(WriteLease,ExprId,ExprId) -> ExprId	B.arena_branch
+plain	State	arena_commit	(Arena,Checkpoint) -> Arena	B.arena_commit
+plain	State	arena_end	(WriteLease) -> Arena	B.arena_end
+plain	State	arena_leaf	(WriteLease,Int) -> ExprId	B.arena_leaf
+plain	State	arena_left	(Arena,ExprId) -> ExprId	B.arena_left
+plain	State	arena_len	(Arena) -> Int	B.arena_len
+plain	State	arena_mark	(Arena) -> Checkpoint	B.arena_mark
+plain	State	arena_new	(Int) -> Arena	B.arena_new
+plain	State	arena_release	(Arena) -> Int	B.arena_release
+plain	State	arena_rewind	(Arena,Checkpoint) -> Arena	B.arena_rewind
+plain	State	arena_right	(Arena,ExprId) -> ExprId	B.arena_right
+plain	State	arena_value	(Arena,ExprId) -> Int	B.arena_value
+plain	State	arena_write	(Arena) -> WriteLease	B.arena_write
+plain	State	buffer_append	(Buffer,Bytes) -> Buffer	B.buffer_append
+plain	State	buffer_freeze	(Buffer) -> Bytes	B.buffer_freeze
+plain	State	buffer_new	() -> Buffer	B.buffer_new
+plain	State	buffer_push	(Buffer,Int) -> Buffer	B.buffer_push
+plain	State	stack_len	(Stack) -> Int	B.stack_len
+plain	State	stack_new	() -> Stack	B.stack_new
+plain	State	stack_pop	(Stack) -> Int	B.stack_pop
+plain	State	stack_push	(Stack,Int) -> Stack	B.stack_push
+plain	effect	Clock
+plain	effect	Console
+plain	effect	Input
+plain	effect	State
+plain	special	bind
+plain	special	borrow
+plain	special	cases
+plain	special	cases1
+plain	special	cases10
+plain	special	cases11
+plain	special	cases12
+plain	special	cases13
+plain	special	cases14
+plain	special	cases15
+plain	special	cases16
+plain	special	cases2
+plain	special	cases3
+plain	special	cases4
+plain	special	cases5
+plain	special	cases6
+plain	special	cases7
+plain	special	cases8
+plain	special	cases9
+plain	special	consume
+plain	special	invoke
+plain	special	linear
+plain	special	read
+plain	value	bit_and	(UInt,UInt) -> UInt	B.bit_and
+plain	value	bit_not	(UInt) -> UInt	B.bit_not
+plain	value	bit_or	(UInt,UInt) -> UInt	B.bit_or
+plain	value	bit_xor	(UInt,UInt) -> UInt	B.bit_xor
+plain	value	bits_int	(UInt) -> Int	B.bits_int
+plain	value	bits_uint	(Int) -> UInt	B.bits_uint
+plain	value	byte_at	(Bytes,Int) -> Int	B.byte_at
+plain	value	byte_len	(Bytes) -> Int	B.byte_len
+plain	value	byte_slice	(Bytes,Int,Int) -> Bytes	B.byte_slice
+plain	value	char_code	(Char) -> Int	B.char_code
+plain	value	char_of	(Int) -> Char	B.char_of
+plain	value	char_text	(Char) -> Text	B.char_text
+plain	value	decode_utf8	(Bytes) -> Text	B.decode_utf8
+plain	value	pack_int	(Int,Int,Bool) -> Bytes	B.pack_int
+plain	value	pack_uint	(UInt,Int,Bool) -> Bytes	B.pack_uint
+plain	value	shift_left	(UInt,Int) -> UInt	B.shift_left
+plain	value	shift_right	(UInt,Int) -> UInt	B.shift_right
+plain	value	shift_signed	(Int,Int) -> Int	B.shift_signed
+plain	value	text_at	(Text,Int) -> Char	B.text_at
+plain	value	text_concat	(Text,Text) -> Text	B.text_concat
+plain	value	text_len	(Text) -> Int	B.text_len
+plain	value	text_slice	(Text,Int,Int) -> Text	B.text_slice
+plain	value	to_int	(UInt) -> Int	B.to_int
+plain	value	to_uint	(Int) -> UInt	B.to_uint
+plain	value	unpack_int	(Bytes,Int,Bool) -> Int	B.unpack_int
+plain	value	unpack_uint	(Bytes,Int,Bool) -> UInt	B.unpack_uint
+plain	value	utf8	(Text) -> Bytes	B.utf8
+wavelet-node/host.mjs	request-HTTP	HttpHost.hasQuery	(Text,Text) -> Bool
+wavelet-node/host.mjs	request-HTTP	HttpHost.queryValue	(Text,Text) -> Text
+wavelet-node/host.mjs	request-HTTP	HttpHost.replyStatus	(Int) -> Bool
+wavelet-node/host.mjs	request-SQL	SqlHost.cell	(Int,Int,Int) -> Text
+wavelet-node/host.mjs	request-SQL	SqlHost.releaseRows	(Int) -> Bool
+wavelet-node/host.mjs	request-SQL	SqlHost.rowCount	(Int) -> Int
+wavelet-node/host.mjs	request-SQL	SqlHost.selectRows	(Text,Text,Text) -> Int
+wavelet-node/host.mjs	startup-files	FileHost.resource	(Text) -> Text
+wavelet:assets	fetch/cache	AssetHost.assetAttempts	(Text,Int) -> Int
+wavelet:assets	fetch/cache	AssetHost.assetBytes	(Text,Int) -> Bytes
+wavelet:assets	fetch/cache	AssetHost.assetCached	(Text,Int) -> Bool
+wavelet:assets	fetch/cache	AssetHost.assetCancel	(Text,Int) -> Bool
+wavelet:assets	fetch/cache	AssetHost.assetCellInt	(Text,Int,Int,Int,Int) -> Int
+wavelet:assets	fetch/cache	AssetHost.assetCellText	(Text,Int,Int,Int,Text) -> Text
+wavelet:assets	fetch/cache	AssetHost.assetClear	() -> Bool
+wavelet:assets	fetch/cache	AssetHost.assetCode	(Text,Int) -> Int
+wavelet:assets	fetch/cache	AssetHost.assetCurrent	(Text) -> Int
+wavelet:assets	fetch/cache	AssetHost.assetDraw	(Text,Int,Text,Float64,Float64,Float64,Float64,Float64,Float64,Float64,Float64) -> Bool
+wavelet:assets	fetch/cache	AssetHost.assetFindRow	(Text,Int,Int,Int,Text) -> Int
+wavelet:assets	fetch/cache	AssetHost.assetHeight	(Text,Int) -> Int
+wavelet:assets	fetch/cache	AssetHost.assetPixels	(Text,Int) -> Bytes
+wavelet:assets	fetch/cache	AssetHost.assetProblem	(Text,Int) -> Text
+wavelet:assets	fetch/cache	AssetHost.assetRelease	(Text,Int) -> Bool
+wavelet:assets	fetch/cache	AssetHost.assetRetry	(Text,Int) -> Int
+wavelet:assets	fetch/cache	AssetHost.assetRows	(Text,Int) -> Int
+wavelet:assets	fetch/cache	AssetHost.assetSize	(Text,Int) -> Int
+wavelet:assets	fetch/cache	AssetHost.assetStart	(Text,Text,Text,Int,Int,Int,Int,Int) -> Int
+wavelet:assets	fetch/cache	AssetHost.assetStatus	(Text,Int) -> Text
+wavelet:assets	fetch/cache	AssetHost.assetText	(Text,Int) -> Text
+wavelet:assets	fetch/cache	AssetHost.assetWidth	(Text,Int) -> Int
+wavelet:dom	page/events/canvas	DOMHost.domAddress	(Text,Bool) -> Bool
+wavelet:dom	page/events/canvas	DOMHost.domAppend	(Int,Int) -> Bool
+wavelet:dom	page/events/canvas	DOMHost.domArc	(Int,Float64,Float64,Float64,Float64,Float64,Bool) -> Bool
+wavelet:dom	page/events/canvas	DOMHost.domAttr	(Int,Text) -> Text
+wavelet:dom	page/events/canvas	DOMHost.domBegin	(Int) -> Bool
+wavelet:dom	page/events/canvas	DOMHost.domBody	() -> Int
+wavelet:dom	page/events/canvas	DOMHost.domCapture	(Int,Int,Bool) -> Bool
+wavelet:dom	page/events/canvas	DOMHost.domCaptured	(Int,Int) -> Bool
+wavelet:dom	page/events/canvas	DOMHost.domClear	(Int) -> Bool
+wavelet:dom	page/events/canvas	DOMHost.domClose	(Int) -> Bool
+wavelet:dom	page/events/canvas	DOMHost.domCommit	(Int,Bool) -> Bool
+wavelet:dom	page/events/canvas	DOMHost.domContext	(Int) -> Int
+wavelet:dom	page/events/canvas	DOMHost.domCreate	(Text) -> Int
+wavelet:dom	page/events/canvas	DOMHost.domDash	(Int,F64Buffer,Float64) -> Bool
+wavelet:dom	page/events/canvas	DOMHost.domDialogResult	(Int) -> Text
+wavelet:dom	page/events/canvas	DOMHost.domDropAttr	(Int,Text) -> Bool
+wavelet:dom	page/events/canvas	DOMHost.domDropPath	(Int) -> Bool
+wavelet:dom	page/events/canvas	DOMHost.domEventFlag	(Text) -> Bool
+wavelet:dom	page/events/canvas	DOMHost.domEventInt	(Text) -> Int
+wavelet:dom	page/events/canvas	DOMHost.domEventReal	(Text) -> Float64
+wavelet:dom	page/events/canvas	DOMHost.domEventText	(Text) -> Text
+wavelet:dom	page/events/canvas	DOMHost.domExists	(Int) -> Bool
+wavelet:dom	page/events/canvas	DOMHost.domFill	(Int,Text) -> Bool
+wavelet:dom	page/events/canvas	DOMHost.domFillText	(Int,Text,Float64,Float64,Text,Text) -> Bool
+wavelet:dom	page/events/canvas	DOMHost.domFind	(Text) -> Int
+wavelet:dom	page/events/canvas	DOMHost.domFit	(Int,Float64,Float64,Float64) -> Bool
+wavelet:dom	page/events/canvas	DOMHost.domFocus	(Int) -> Bool
+wavelet:dom	page/events/canvas	DOMHost.domFocused	() -> Int
+wavelet:dom	page/events/canvas	DOMHost.domFrame	(Text) -> Int
+wavelet:dom	page/events/canvas	DOMHost.domGetInt	(Int,Text,Int) -> Int
+wavelet:dom	page/events/canvas	DOMHost.domHasQuery	(Text) -> Bool
+wavelet:dom	page/events/canvas	DOMHost.domHeight	(Int) -> Float64
+wavelet:dom	page/events/canvas	DOMHost.domHit	(Int,Int,Float64,Float64,Bool,Bool) -> Bool
+wavelet:dom	page/events/canvas	DOMHost.domIcon	(Text,Float64,Text) -> Int
+wavelet:dom	page/events/canvas	DOMHost.domImage	(Int,Int,Float64,Float64,Float64,Float64) -> Bool
+wavelet:dom	page/events/canvas	DOMHost.domInert	(Int,Bool) -> Bool
+wavelet:dom	page/events/canvas	DOMHost.domJoin	(Int,Text) -> Bool
+wavelet:dom	page/events/canvas	DOMHost.domKeep	(Int,Int) -> Bool
+wavelet:dom	page/events/canvas	DOMHost.domKeyed	(Int,Text,Text) -> Int
+wavelet:dom	page/events/canvas	DOMHost.domKeys	(Int) -> Int
+wavelet:dom	page/events/canvas	DOMHost.domLine	(Int,Float64,Float64) -> Bool
+wavelet:dom	page/events/canvas	DOMHost.domLink	(Text,Bool) -> Bool
+wavelet:dom	page/events/canvas	DOMHost.domLocation	() -> Text
+wavelet:dom	page/events/canvas	DOMHost.domMeasure	(Int,Text,Text) -> Float64
+wavelet:dom	page/events/canvas	DOMHost.domModal	(Int,Bool,Text) -> Bool
+wavelet:dom	page/events/canvas	DOMHost.domMotion	(Text) -> Int
+wavelet:dom	page/events/canvas	DOMHost.domMove	(Int,Float64,Float64) -> Bool
+wavelet:dom	page/events/canvas	DOMHost.domObserve	(Int) -> Int
+wavelet:dom	page/events/canvas	DOMHost.domOff	(Int) -> Bool
+wavelet:dom	page/events/canvas	DOMHost.domOn	(Int,Text) -> Int
+wavelet:dom	page/events/canvas	DOMHost.domOnWindow	(Text,Text) -> Int
+wavelet:dom	page/events/canvas	DOMHost.domPath	() -> Int
+wavelet:dom	page/events/canvas	DOMHost.domPathArc	(Int,Float64,Float64,Float64,Float64,Float64,Bool) -> Bool
+wavelet:dom	page/events/canvas	DOMHost.domPathClip	(Int,Int,Bool) -> Bool
+wavelet:dom	page/events/canvas	DOMHost.domPathClose	(Int) -> Bool
+wavelet:dom	page/events/canvas	DOMHost.domPathCurve	(Int,Float64,Float64,Float64,Float64,Float64,Float64) -> Bool
+wavelet:dom	page/events/canvas	DOMHost.domPathFill	(Int,Int,Text,Bool) -> Bool
+wavelet:dom	page/events/canvas	DOMHost.domPathLine	(Int,Float64,Float64) -> Bool
+wavelet:dom	page/events/canvas	DOMHost.domPathMove	(Int,Float64,Float64) -> Bool
+wavelet:dom	page/events/canvas	DOMHost.domPathPart	(Int) -> Text
+wavelet:dom	page/events/canvas	DOMHost.domPathQuad	(Int,Float64,Float64,Float64,Float64) -> Bool
+wavelet:dom	page/events/canvas	DOMHost.domPathRect	(Int,Float64,Float64,Float64,Float64) -> Bool
+wavelet:dom	page/events/canvas	DOMHost.domPathStroke	(Int,Int,Text,Float64) -> Bool
+wavelet:dom	page/events/canvas	DOMHost.domPrevent	() -> Bool
+wavelet:dom	page/events/canvas	DOMHost.domQuery	(Text) -> Text
+wavelet:dom	page/events/canvas	DOMHost.domRatio	() -> Float64
+wavelet:dom	page/events/canvas	DOMHost.domRead	(Int,Int,Int,Int,Int) -> U8Buffer
+wavelet:dom	page/events/canvas	DOMHost.domRect	(Int,Float64,Float64,Float64,Float64) -> Bool
+wavelet:dom	page/events/canvas	DOMHost.domReduced	() -> Bool
+wavelet:dom	page/events/canvas	DOMHost.domRefocus	(Int) -> Bool
+wavelet:dom	page/events/canvas	DOMHost.domRegion	(Int,Int,Float64,Float64,Float64,Float64,Float64,Float64,Float64,Float64) -> Bool
+wavelet:dom	page/events/canvas	DOMHost.domRelease	(Int) -> Bool
+wavelet:dom	page/events/canvas	DOMHost.domRemove	(Int) -> Bool
+wavelet:dom	page/events/canvas	DOMHost.domReplaceQuery	(Text,Text,Bool) -> Bool
+wavelet:dom	page/events/canvas	DOMHost.domRestore	(Int) -> Bool
+wavelet:dom	page/events/canvas	DOMHost.domRotate	(Int,Float64) -> Bool
+wavelet:dom	page/events/canvas	DOMHost.domSave	(Int) -> Bool
+wavelet:dom	page/events/canvas	DOMHost.domScale	(Int,Float64,Float64) -> Bool
+wavelet:dom	page/events/canvas	DOMHost.domScrollTop	(Int) -> Int
+wavelet:dom	page/events/canvas	DOMHost.domSearch	() -> Text
+wavelet:dom	page/events/canvas	DOMHost.domSetAttr	(Int,Text,Text) -> Bool
+wavelet:dom	page/events/canvas	DOMHost.domSetScrollTop	(Int,Int) -> Bool
+wavelet:dom	page/events/canvas	DOMHost.domSetText	(Int,Text) -> Bool
+wavelet:dom	page/events/canvas	DOMHost.domSetTitle	(Text) -> Bool
+wavelet:dom	page/events/canvas	DOMHost.domSetValue	(Int,Text) -> Bool
+wavelet:dom	page/events/canvas	DOMHost.domStop	() -> Bool
+wavelet:dom	page/events/canvas	DOMHost.domStroke	(Int,Text,Float64) -> Bool
+wavelet:dom	page/events/canvas	DOMHost.domStyle	(Int,Text,Text) -> Bool
+wavelet:dom	page/events/canvas	DOMHost.domText	(Int) -> Text
+wavelet:dom	page/events/canvas	DOMHost.domTitle	() -> Text
+wavelet:dom	page/events/canvas	DOMHost.domTranslate	(Int,Float64,Float64) -> Bool
+wavelet:dom	page/events/canvas	DOMHost.domValue	(Int) -> Text
+wavelet:dom	page/events/canvas	DOMHost.domViewportHeight	() -> Float64
+wavelet:dom	page/events/canvas	DOMHost.domViewportWidth	() -> Float64
+wavelet:dom	page/events/canvas	DOMHost.domWidth	(Int) -> Float64
+wavelet:dom	page/events/canvas	DOMHost.domWrite	(Int,Int,Int,Int,Int,U8Buffer) -> Bool
+wavelet:packed	typed-memory	PackedHost.packClose	(Int,Bool) -> Bool
+wavelet:packed	typed-memory	PackedHost.packCopy	(Int,Int,Int) -> Bool
+wavelet:packed	typed-memory	PackedHost.packExport	(Int) -> Bytes
+wavelet:packed	typed-memory	PackedHost.packFill	(Int,Int,Int,Float64) -> Bool
+wavelet:packed	typed-memory	PackedHost.packFromF64	(Int,F64Buffer) -> Int
+wavelet:packed	typed-memory	PackedHost.packImport	(Int,Bytes) -> Int
+wavelet:packed	typed-memory	PackedHost.packKind	(Int) -> Int
+wavelet:packed	typed-memory	PackedHost.packMap	(Int,Int,Float64,Float64) -> Int
+wavelet:packed	typed-memory	PackedHost.packOpen	(Int,Int) -> Int
+wavelet:packed	typed-memory	PackedHost.packRead	(Int,Int) -> Float64
+wavelet:packed	typed-memory	PackedHost.packSeal	(Int) -> Int
+wavelet:packed	typed-memory	PackedHost.packSize	(Int,Bool) -> Int
+wavelet:packed	typed-memory	PackedHost.packSlice	(Int,Int,Int) -> Int
+wavelet:packed	typed-memory	PackedHost.packToF64	(Int) -> F64Buffer
+wavelet:packed	typed-memory	PackedHost.packToU8	(Int) -> U8Buffer
+wavelet:packed	typed-memory	PackedHost.packXY	(Int,Float64,Float64,Float64,Float64,Float64,Float64) -> Int
+wavelet:storage	origin-storage	StorageHost.storageReadInt	(Text,Text,Int) -> Int
+wavelet:storage	origin-storage	StorageHost.storageReadText	(Text,Text,Text) -> Text
+wavelet:storage	origin-storage	StorageHost.storageRemove	(Text,Text) -> Bool
+wavelet:storage	origin-storage	StorageHost.storageWriteInt	(Text,Text,Int) -> Bool
+wavelet:storage	origin-storage	StorageHost.storageWriteText	(Text,Text,Text) -> Bool
+wavelet:webgl2	GPU	GLHost.attributeGL	(Int,Int,Int,Int,Int,Int,Int) -> Bool
+wavelet:webgl2	GPU	GLHost.bindGL	(Int,Int,Int) -> Bool
+wavelet:webgl2	GPU	GLHost.closeGL	(Int) -> Bool
+wavelet:webgl2	GPU	GLHost.compileGL	(Int,Int,Text) -> Int
+wavelet:webgl2	GPU	GLHost.dataGL	(Int,Int,F64Buffer,Bool) -> Bool
+wavelet:webgl2	GPU	GLHost.depthGL	(Int,Int,Int,Int,Int) -> Bool
+wavelet:webgl2	GPU	GLHost.depthStateGL	(Int,Int,Bool) -> Bool
+wavelet:webgl2	GPU	GLHost.depthTest	(Int,Bool) -> Bool
+wavelet:webgl2	GPU	GLHost.erase	(Int,Float64,Float64,Float64,Float64,Bool) -> Bool
+wavelet:webgl2	GPU	GLHost.filterGL	(Int,Int,Int,Bool,Int,Int) -> Bool
+wavelet:webgl2	GPU	GLHost.imageGL	(Int,Int,Int,Text,Bool) -> Bool
+wavelet:webgl2	GPU	GLHost.indexed	(Int,Int,Int,Int,Int,Int) -> Bool
+wavelet:webgl2	GPU	GLHost.indicesGL	(Int,Int,U8Buffer,Bool) -> Bool
+wavelet:webgl2	GPU	GLHost.isLost	(Int) -> Bool
+wavelet:webgl2	GPU	GLHost.issue	(Int,Int,Int,Int,Int) -> Bool
+wavelet:webgl2	GPU	GLHost.linkGL	(Int,Int,Int) -> Int
+wavelet:webgl2	GPU	GLHost.newBuffer	(Int) -> Int
+wavelet:webgl2	GPU	GLHost.newTexture	(Int,Int,Bool) -> Int
+wavelet:webgl2	GPU	GLHost.openGL	(Text,Bool,Bool) -> Int
+wavelet:webgl2	GPU	GLHost.pixelHeight	(Int) -> Int
+wavelet:webgl2	GPU	GLHost.pixelWidth	(Int) -> Int
+wavelet:webgl2	GPU	GLHost.pixelsGL	(Int,Int,Int,Int,Int,U8Buffer,Bool) -> Bool
+wavelet:webgl2	GPU	GLHost.readGL	(Int,Int,Int,Int,Int) -> U8Buffer
+wavelet:webgl2	GPU	GLHost.readRedGL	(Int,Int,Int) -> U8Buffer
+wavelet:webgl2	GPU	GLHost.redGL	(Int,Int,Int,Int,Int,Int,U8Buffer) -> Bool
+wavelet:webgl2	GPU	GLHost.releaseGL	(Int,Int,Text) -> Bool
+wavelet:webgl2	GPU	GLHost.selectGL	(Int,Int) -> Bool
+wavelet:webgl2	GPU	GLHost.selectTargetGL	(Int,Int) -> Bool
+wavelet:webgl2	GPU	GLHost.set1	(Int,Int,Text,Float64) -> Bool
+wavelet:webgl2	GPU	GLHost.set2	(Int,Int,Text,Float64,Float64) -> Bool
+wavelet:webgl2	GPU	GLHost.set3	(Int,Int,Text,Float64,Float64,Float64) -> Bool
+wavelet:webgl2	GPU	GLHost.set4	(Int,Int,Text,Float64,Float64,Float64,Float64) -> Bool
+wavelet:webgl2	GPU	GLHost.setInteger	(Int,Int,Text,Int) -> Bool
+wavelet:webgl2	GPU	GLHost.setMatrix	(Int,Int,Text,F64Buffer) -> Bool
+wavelet:webgl2	GPU	GLHost.setViewport	(Int,Int,Int,Int,Int) -> Bool
+wavelet:webgl2	GPU	GLHost.targetGL	(Int,Int,Int) -> Int

@@ -1,0 +1,39 @@
+module Authority
+grants
+
+export
+    main,
+    afterRevoke,
+    ambient
+
+fn main() -> Int needs { Files, Streams, Process }
+{
+    let dir = directory("tree");
+    let n = source_count(dir);
+    let source = open_source(dir, source_path(dir, 0));
+    let payload = read_all_bytes(source);
+    let done = revoke_directory(dir);
+    let input = reader("input");
+    let part = read_all_bytes(input);
+    let closed = close_reader(input);
+    let app = tool("copy");
+    let child = launch(app, argument(arguments(), "ok"), payload);
+    let revoked = revoke_tool(app);
+    let output = writer("output");
+    let size = write_all(output, child_stdout(child));
+    let tail = write_all(output, part);
+    let finished = close_writer(output);
+    n + size + tail + child_status(child)
+}
+
+fn afterRevoke() -> Int needs { Streams }
+{
+    let input = reader("input");
+    let stop = revoke_reader(input);
+    byte_len(read_all_bytes(input))
+}
+
+fn ambient() -> Int needs { Input }
+{
+    byte_len(read_chunk(1))
+}

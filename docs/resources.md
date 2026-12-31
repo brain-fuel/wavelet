@@ -1,0 +1,100 @@
+# Wavelet resource inventory
+
+The [ledger](../tests/resources/inventory/surfaces.tsv) records beta.9's 51
+plain primitives, 24 extra grant primitives, effects, special forms, policy
+fields, 44 browser registrations, 239 standard-library foreign signatures,
+four bridge prefixes and selected host imports. Each row gives the surface,
+classification and name, followed by the signature and implementation reference
+where available. Grant rows are additions to the plain environment.
+
+Run from the repository with Node and the matching packaged compiler.
+
+```sh
+bash tests/resources/inventory/check.sh "$(command -v wvl)"
+```
+
+The [scanner](../tests/resources/inventory/scan.mjs) reads the embedded
+compiler schema, checkout browser registrations and standard library. The
+[check](../tests/resources/inventory/check.sh) diffs the ledger and verifies
+that a synthetic unclassified foreign provider fails. Inspect a proposed change
+before updating the ledger.
+
+```sh
+node tests/resources/inventory/scan.mjs "$(command -v wvl)" >/tmp/next.tsv
+diff -u tests/resources/inventory/surfaces.tsv /tmp/next.tsv
+```
+
+This is a structural regression test. Review changes to registration syntax,
+dynamic imports, foreign implementations and host permissions separately.
+An unchanged signature can hide new side effects.
+
+## Programs and grants
+
+A function's `needs` declaration tracks effects. A module's `grants` marker
+enables named primitives. Supply `--grants FILE` to the saved JavaScript
+program to authorize named resources. Policy version 1 accepts `version`,
+`maxTransfer`, `directories`, `readers`, `writers` and `programs`. Paths resolve
+relative to the policy directory.
+
+| Effect | Resource and lifetime |
+| --- | --- |
+| Console | `print` writes an integer to shared standard output. |
+| Clock | `now` reads wall time in seconds. |
+| Input | `read_chunk` reads 1 to 1,048,576 requested bytes from stdin, possibly short. The grants runtime disables it. |
+| State | 21 arena, stack and buffer operations use memory. Writer leases exclude competing arena writers. Checkpoints are LIFO. Stale handles can fail. |
+| Files | `directory`, `source_count` and `source_path` enumerate a sorted tree snapshot. `revoke_directory` retires access. `open_source` also requires Streams. |
+| Streams | Named readers and writers support partial and whole transfers, close and revocation. Exclusive creation prevents overwriting an existing output. |
+| Process | `tool`, `launch` and `revoke_tool` control synchronous execution. Argument construction and child status, signal and captured bytes are value operations. |
+
+The JS runtime checks directory identity and file identity, excludes symlinks
+and multiply linked files, and bounds traversal at depth 64 and 10,000 entries.
+Transfers are bounded at 1 MiB per operation and 32 MiB per stream. A smaller
+`maxTransfer` forces partial I/O. Close handles promptly. Revocation can close
+active streams, and the runtime cleans up remaining handles in reverse order.
+
+A program grant names an executable, prefix and allowed argument vectors.
+Launch uses no shell, an empty environment and the policy directory as cwd,
+with a five-second timeout and bounded captured output. The executable retains
+its OS privileges. Trust the policy author and executable.
+
+The [probe](../tests/resources/inventory/access.rs.wvl) traverses a real
+directory, copies bytes through a child, appends named input and creates
+`abcde` with one-byte transfers. It checks `--audit-grants` for three opened
+and closed streams, seven reads, five writes, one launch and zero active
+handles. It also verifies denial without grants, a disallowed argument vector,
+use after revocation, ambient input, and overwriting an existing file. The
+same source must fail Wasm compilation without creating an artifact.
+
+## Other authority boundaries
+
+| Host | Contended resources and controls |
+| --- | --- |
+| [Browser](browser.md) DOM (96) | Page tree, events, timers, URL history, canvas, images and hit regions share a mount and event loop. Dispose listeners and timers with the mount. |
+| Assets (22) | Fetch and cached slots share memory and network. Observe generations on replacement, cancellation and retry. Release unused assets. |
+| Packed (16) and WebGL2 (36) | Typed memory, contexts, buffers, textures and programs compete for memory. Close stores, release GPU objects and account for context loss. |
+| Storage (5) | Origin-local storage shares quota and keys across tabs. Scoped keys and fallback reads do not serialize concurrent writes. |
+| [Node](node.md) FileHost (1) | Named startup UTF-8 resources use `--resource`, up to 64 resources and 64 MiB total. |
+| HttpHost (3) | Request query access and status share the synchronous loopback service. Supply transport security and authentication separately. |
+| SqlHost (4) | Trusted SQL with parameters, up to ten immutable read-only attachments, 50,000 rows per statement and 64 results / 32 MiB per request. Release results. Request cleanup does not bound query CPU. Zstd expansion can consume temporary disk space. |
+| [Go](go.md) (56) | Bits, Unicode, strings and path operations compute values. Path manipulation opens no files. |
+
+[Foreign imports](interop.md) can delegate to JS/TS packages via dependencies
+or `native:`, `jvm:`, `clr:` and `exec:` bridges. A foreign signature checks the
+call shape. Packages and libraries run with host privileges. The executable
+bridge has its own argument and timeout rules, independent of `Process` grants.
+The compiler itself reads and formats sources, writes builds, starts tools,
+and may run servers and tests. Run it and dependencies with suitable OS access.
+
+[Target profiles](targets.md) differ. Console is the portable output surface
+across the nine scalar targets. Wasm can import `wavelet.print`. Do not assume
+the other eight targets provide JS named grants, stdin or wall time.
+
+## Remaining contention
+
+The checkout's `ResourcePool` work adds logical ownership, slot generations,
+checkout, release and shutdown beyond the beta.9 baseline. Applications must
+supply distinct pool identities and associate slots with actual resources.
+A lease alone cannot close a socket, interrupt a blocking SQL query or
+synchronize another process. Physical connection and worker pools still need
+capacity enforcement, cancellation, fair queuing, backpressure, draining
+and leak reporting. Test these against the actual host under contention.

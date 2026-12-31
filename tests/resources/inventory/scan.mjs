@@ -1,0 +1,71 @@
+// Inspect the selected compiler's embedded runtime schema as data, without
+// importing it. Keep this review list independent of the compiler's grants.
+import {readFileSync, readdirSync, realpathSync} from 'node:fs'
+import {resolve} from 'node:path'
+import {fileURLToPath} from 'node:url'
+
+const root = resolve(fileURLToPath(new URL('../../../', import.meta.url)))
+const library = resolve(process.argv[3] || root + '/stdlib')
+const file = p => readFileSync(p, 'utf8').replace(/\\\r?\n\|/g, '')
+const source = file(realpathSync(process.argv[2]))
+const seed = JSON.parse(source.match(/^const SEED=(\{.*\});$/m)[1])
+const rows = []
+function add(...fields) {
+  rows.push(fields.join('\t'))
+}
+
+for (const [profile, table] of [['plain', seed.plain], ['grants', seed.grants]]) {
+  for (const [key, site] of Object.entries(table.sites)) {
+    if (profile === 'grants' && Object.hasOwn(seed.plain.sites, key)) continue
+    if (key.startsWith('e:') || site[2] === 'special' || site[1] === '@grant' && key.startsWith('t:'))
+      add(profile, site[2], key.slice(2))
+  }
+  for (const [k, desc] of Object.entries(table.globals)) {
+    if (profile === 'grants' && Object.hasOwn(seed.plain.globals, k) &&
+        JSON.stringify(desc) === JSON.stringify(seed.plain.globals[k]) &&
+        table.references[k] === seed.plain.references[k]) continue
+    const [, args, result, effects] = desc
+    add(profile, effects.join('+') || 'value', k, '(' + args.join(',') + ') -> ' + result, table.references[k])
+  }
+}
+const policy = seed.grantHeader.match(/fields\(policy,\s*(\[.*?\])\)/)
+for (const field of JSON.parse(policy[1])) add('grant-policy', 'field', field)
+const groups = {
+  'wavelet:dom': 'page/events/canvas',
+  'wavelet:webgl2': 'GPU',
+  'wavelet:assets': 'fetch/cache',
+  'wavelet:storage': 'origin-storage',
+  'wavelet:packed': 'typed-memory',
+  'go:math/bits': 'value',
+  'go:unicode/utf8': 'value',
+  'go:strings': 'value',
+  'go:path': 'value',
+  FileHost: 'startup-files', SqlHost: 'request-SQL', HttpHost: 'request-HTTP'
+}
+for (const name of readdirSync(library, {recursive: true})) {
+  if (!name.endsWith('.wvl')) continue
+  const s = file(resolve(library, name))
+  const decls = [...s.matchAll(/^\s*foreign\s+(\w+)\s+"([^"]+)"\s*\{([^}]*)\}/gm)]
+  if (decls.length !== [...s.matchAll(/^\s*foreign\b/gm)].length)
+    throw Error('Unclassified foreign syntax in ' + name)
+  for (const [, mod, provider, body] of decls) {
+    const group = groups[provider === 'wavelet-node/host.mjs' ? mod : provider]
+    if (!group) throw Error('Unclassified foreign provider ' + provider)
+    const items = [...body.matchAll(/\bfn\s+(\w+)\s*\(([^)]*)\)\s*->\s*(\w+)/g)]
+    if (!items.length || items.length !== [...body.matchAll(/\bfn\b/g)].length)
+      throw Error('Unclassified signatures in ' + mod)
+    for (const [, member, args, ret] of items)
+      add(provider, group, mod + '.' + member, '(' + args.replace(/\s/g, '') + ') -> ' + ret)
+  }
+}
+const browser = file(root + '/compiler/browser/profile.rs.wvl')
+for (const [, kind, member] of browser.matchAll(/\b(register|primitive)\(\s*p\d+,\s*"([^"]+)"/g))
+  add('browser', kind === 'primitive' ? 'State' : 'host', member)
+const ffi = file(root + '/compiler/browser/foreign.rs.wvl')
+for (const [, scheme] of ffi.matchAll(/begins\(pkg,\s*"([a-z]+:)"\)/g))
+  add('foreign', 'ambient', scheme)
+for (const [name, body] of [['compiler', source], ['node-service', file(library + '/node/host.rs.wvl')]]) {
+  const imports = new Set([...body.matchAll(/['"]node:([\w/-]+)/g)].map(m => m[1]))
+  for (const key of imports) add(name, 'node-module', key)
+}
+console.log([...new Set(rows)].sort().join('\n'))
