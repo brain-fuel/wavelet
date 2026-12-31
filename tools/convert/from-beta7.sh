@@ -74,7 +74,9 @@ awk '
       suite != 1 || unary != 1 || staged != 1) exit 1}
 ' "$stage/first" > "$stage/next"
 chmod +x "$stage/next"
-"$stage/next" rebuild -o "$stage/check"
-cmp "$stage/next" "$stage/check"
-(set -C; cat "$stage/next" > "$out")
+"$stage/next" run --entry HegelTransport.main tools/property/transport.rs.wvl > "$stage/host"
+bash tools/property/inject.sh "$stage/next" "$stage/host" "$stage/hegel"
+"$stage/hegel" rebuild -o "$stage/check"
+cmp "$stage/hegel" "$stage/check"
+(set -C; cat "$stage/hegel" > "$out")
 chmod +x "$out"

@@ -26,5 +26,6 @@ for suite in format/cli views/check convert/check lawspec/views/check \
     conformance/automatic conformance/check; do
     bash "tests/$suite.sh" "$wvl"
 done
+bash tests/property/check.sh "$wvl"
 bash tests/conformance/targets.sh "$wvl"
 echo "All conformance checks passed"

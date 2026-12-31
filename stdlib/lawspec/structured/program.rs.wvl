@@ -112,7 +112,8 @@ struct Program
     code: Text,
     browser: Bool,
     adapter: Text,
-    inventory: Text
+    inventory: Text,
+    domains: Text
 }
 
 struct Need
@@ -157,6 +158,7 @@ struct State
     seed: Int,
     count: Int,
     quantified: Int,
+    domains: Text,
     browser: Bool
 }
 
@@ -226,6 +228,7 @@ fn process(source: Text, seed: Int, count: Int, moduleName: Text, browser: Bool)
         seed,
         count,
         0,
+        "",
         browser
     );
     let result = steps(MoreDeclarations(path(c), state), text_len(source) + 1);
@@ -239,6 +242,7 @@ fn process(source: Text, seed: Int, count: Int, moduleName: Text, browser: Bool)
             "",
             "",
             false,
+            "",
             "",
             ""
         )
@@ -274,6 +278,7 @@ fn error(c: Cursor, reason: Text) -> Progress
             "",
             "",
             false,
+            "",
             "",
             ""
         )
@@ -1555,6 +1560,19 @@ fn finishAssertion(s: State, n: Text, fs: Fields, q: Claim, rest: Cursor) ->
     }
 }
 
+// Preserve the declared domains before target lowering erases integer widths.
+fn domains(fs: Fields, i: Int, out: Text) -> Text
+{
+    if i == Fields_len(fs)
+    {
+        cat(out, "\n")
+    }
+    else
+    {
+        domains(fs, i + 1, comma(out, Field_ty(Fields_get(fs, i))))
+    }
+}
+
 fn libraryLaw(c: Cursor, s: State, n: Text, fs: Fields, q: Claim, key: Text) ->
     Progress
 {
@@ -1587,7 +1605,10 @@ fn libraryLaw(c: Cursor, s: State, n: Text, fs: Fields, q: Claim, key: Text) ->
     );
     MoreDeclarations(
         c,
-        with_State_generated(more, cat(State_generated(s), code))
+        with_State_domains(
+            with_State_generated(more, cat(State_generated(s), code)),
+            cat(State_domains(s), domains(fs, 0, ""))
+        )
     )
 }
 
@@ -2176,7 +2197,8 @@ fn runner(
             code,
             browser,
             cat(adapter, Scaffold_code(view)),
-            Scaffold_table(view)
+            Scaffold_table(view),
+            ""
         )
     )
 }
@@ -2563,7 +2585,8 @@ fn emitLibrary(
             code,
             browser,
             "",
-            ""
+            "",
+            State_domains(s)
         )
     )
 }

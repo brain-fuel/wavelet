@@ -1,0 +1,187 @@
+module HegelTransport
+
+export
+    main
+
+fn main() -> Text
+{
+    let s0 = "function hegelTransport(opts,job,invoke){\n";
+    let s1 = text_concat(
+        s0,
+        "  const path=require(\"node:path\"),child=require(\"node:child_process\
+|\");\n"
+    );
+    let s2 = text_concat(
+        s1,
+        "  const [,verb,file,,target,out,seed,count,,,bindings]=opts;\n"
+    );
+    let s3 = text_concat(s2, "  const [,report,,,code,names]=job;\n");
+    let s4 = text_concat(s3, "  const types=report.split(\"\\n\");\n");
+    let s5 = text_concat(
+        s4,
+        "  if(types.pop()!==\"\"||types.length!==names.length)throw\
+| Error(\"invalid Hegel domains\");\n"
+    );
+    let s6 = text_concat(s5, "  const laws=names.map((name,i)=>({\n");
+    let s7 = text_concat(
+        s6,
+        "    name,key:\"lawCase\"+(i+1),types:types[i]?types[i].split(\",\
+| \"):[]\n"
+    );
+    let s8 = text_concat(s7, "  }));\n");
+    let s9 = text_concat(s8, "  if(!out){\n");
+    let s10 = text_concat(
+        s9,
+        "    try{ require.resolve(\"@hegeldev/hegel\",{paths:[process.cwd()]})\
+| }\n"
+    );
+    let s11 = text_concat(
+        s10,
+        "    catch{throw Error(\"install @hegeldev/hegel@0.6.11 locally or use\
+| -o DIR to generate a project\")}\n"
+    );
+    let s12 = text_concat(s11, "  }\n");
+    let s13 = text_concat(
+        s12,
+        "  const lib=libraryPath(),tools=path.resolve(lib,\"../tools/property\"\
+|);\n"
+    );
+    let s14 = text_concat(
+        s13,
+        "  const emit=(part,entry)=>invoke([\"run\",\"--entry\",entry,path.join\
+|(tools,part+\".rs.wvl\")])+\"\\n\";\n"
+    );
+    let s15 = text_concat(
+        s14,
+        "  const root=out?path.dirname(path.resolve(out)):process.cwd();\n"
+    );
+    let s16 = text_concat(
+        s15,
+        "  const dir=fs.mkdtempSync(path.join(root,\".wvl-hegel-\"));\n"
+    );
+    let s17 = text_concat(
+        s16,
+        "  const put=(file,data,mode=0o644)=>fs.writeFileSync(path.join(dir,fil\
+|e),data,{mode,flag:\"wx\"});\n"
+    );
+    let s18 = text_concat(s17, "  try{\n");
+    let s19 = text_concat(
+        s18,
+        "    const src=path.join(dir,\"model.rs.wvl\");\n"
+    );
+    let s20 = text_concat(s19, "    put(\"model.rs.wvl\",code);\n");
+    let s21 = text_concat(
+        s20,
+        "    const deps=[\"sampling\",\"property\",\"numbers\"].map(n=>path.joi\
+|n(lib,\"lawspec\",n+\".rs.wvl\"));\n"
+    );
+    let s22 = text_concat(
+        s21,
+        "    invoke([\"web\",\"LawModel\",src,...new Set([...bindings,...deps].\
+|map(f=>path.resolve(f))),\"-o\",path.join(dir,\"model.mjs\")]);\n"
+    );
+    let s23 = text_concat(
+        s22,
+        "    const identity=require(\"node:crypto\").createHash(\"sha256\").upd\
+|ate(code).digest(\"hex\");\n"
+    );
+    let s24 = text_concat(
+        s23,
+        "    put(\"laws.json\",JSON.stringify({identity,laws,seed:Number(seed),\
+|count:Number(count)},null,2)+\"\\n\");\n"
+    );
+    let s25 = text_concat(
+        s24,
+        "    put(\"package.json\",JSON.stringify({private:true,type:\"module\",\
+|scripts:{test:\"node test.mjs\"},devDependencies:{\"@hegeldev/hegel\":\"0.6.11\
+|\"}},null,2)+\"\\n\");\n"
+    );
+    let s26 = text_concat(
+        s25,
+        "    put(\"test.mjs\",emit(\"hegel\",\"HegelHost.main\"));\n"
+    );
+    let s27 = text_concat(s26, "    if(!out){\n");
+    let s28 = text_concat(
+        s27,
+        "      const r=child.spawnSync(process.execPath,[path.join(dir,\"test.m\
+|js\")],{stdio:\"inherit\"});\n"
+    );
+    let s29 = text_concat(s28, "      if(r.error)throw r.error;\n");
+    let s30 = text_concat(s29, "      return r.status??1;\n");
+    let s31 = text_concat(s30, "    }\n");
+    let s32 = text_concat(
+        s31,
+        "    if(laws.some(l=>l.types.join(\",\")===\"Int32\")){\n"
+    );
+    let s33 = text_concat(
+        s32,
+        "      put(\"check.mjs\",emit(\"hegel\",\"HegelHost.checker\"),0o755);\\
+|n"
+    );
+    let s34 = text_concat(s33, "      fs.mkdirSync(path.join(dir,\"go\"));\n");
+    let s35 = text_concat(
+        s34,
+        "      fs.mkdirSync(path.join(dir,\"rust\",\"src\"),{recursive:true});\\
+|n"
+    );
+    let s36 = text_concat(
+        s35,
+        "      for(const [name,entry] of [[\"go.mod\",\"manifest\"],[\"go.sum\"\
+|,\"sums\"],[\"property_test.go\",\"main\"],[\"fuzz_test.go\",\"fuzz\"]])\n"
+    );
+    let s37 = text_concat(
+        s36,
+        "        put(\"go/\"+name,emit(\"go\",\"GoProperty.\"+entry));\n"
+    );
+    let s38 = text_concat(
+        s37,
+        "      put(\"rust/Cargo.toml\",emit(\"rust\",\"RustHegel.manifest\"));\\
+|n"
+    );
+    let s39 = text_concat(
+        s38,
+        "      put(\"rust/src/main.rs\",emit(\"rust\",\"RustHegel.main\"));\n"
+    );
+    let s40 = text_concat(
+        s39,
+        "      for(const [lang,name,program,manifest] of [\n"
+    );
+    let s41 = text_concat(
+        s40,
+        "        [\"python\",\"PythonHegel\",\"runner.py\",\"requirements.txt\"\
+|],\n"
+    );
+    let s42 = text_concat(
+        s41,
+        "        [\"clr\",\"ClrHegel\",\"Program.cs\",\"HegelTest.csproj\"],\n"
+    );
+    let s43 = text_concat(
+        s42,
+        "        [\"java\",\"JavaHegel\",\"LawCheck.java\",\"pom.xml\"]\n"
+    );
+    let s44 = text_concat(s43, "      ]){\n");
+    let s45 = text_concat(s44, "        fs.mkdirSync(path.join(dir,lang));\n");
+    let s46 = text_concat(
+        s45,
+        "        put(lang+\"/\"+program,emit(lang,name+\".main\"));\n"
+    );
+    let s47 = text_concat(
+        s46,
+        "        put(lang+\"/\"+manifest,emit(lang,name+\".manifest\"));\n"
+    );
+    let s48 = text_concat(s47, "      }\n");
+    let s49 = text_concat(s48, "    }\n");
+    let s50 = text_concat(
+        s49,
+        "    if(fs.existsSync(out))throw Error(\"output already exists\");\n"
+    );
+    let s51 = text_concat(s50, "    fs.renameSync(dir,out);\n");
+    let s52 = text_concat(s51, "    console.log(\"Hegel project \"+out);\n");
+    let s53 = text_concat(s52, "    return 0;\n");
+    let s54 = text_concat(
+        s53,
+        "  }finally{fs.rmSync(dir,{recursive:true,force:true})}\n"
+    );
+    let s55 = text_concat(s54, "}\n");
+    s55
+}

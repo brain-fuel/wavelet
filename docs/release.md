@@ -11,7 +11,7 @@ Set the version without a leading `v`. The example uses beta.8. Choose an unused
 ```sh
 git switch main
 git pull --ff-only
-VERSION=0.25.0-beta.8
+VERSION=0.25.0-beta.9
 wvl release bump "$VERSION"
 wvl format --check .
 git diff -- README.md compiler/driver/kit.rs.wvl

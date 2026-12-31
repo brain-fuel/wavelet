@@ -1,4 +1,9 @@
 # LawSpec for Wavelet
+
+Use [Hegel](https://hegel.dev/) for property testing. Run `lawspec hegel FILE -o DIR` to
+generate a project, then run `npm install --ignore-scripts` and `npm test`
+inside it. For direct execution, install `@hegeldev/hegel@0.6.11` locally
+and run `lawspec hegel FILE`. Use `lawspec test` for standalone sampling.
 Both `lawspec` and `wvl spec` format local inputs before checking, testing,
 proving, emitting or building. A suite formats its models. A graph or
 `--units` command formats every loaded unit in that directory tree. Explicit

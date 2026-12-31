@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+set -euo pipefail
+wvl=$(command -v "${1:-wvl}")
+case "$wvl" in /*) ;; *) wvl="$PWD/$wvl";; esac
+base=$(cd "$(dirname "$0")/../.." && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+cd "$work"
+unset WVL_LAW WVL_REPLAY WVL_CASE WVL_SEED WVL_COUNT
+export WVL_REFERENCE=$work/disabled
+spec() {
+    if [[ -n ${LAWSPEC:-} ]]; then
+        "$LAWSPEC" "$@"
+    else
+        "$wvl" spec "$@"
+    fi
+}
+# Copy inputs so a read-only checkout can run the suite.
+cp -R "$base/tests/conformance" cases
+cp -R "$base/tests/lawspec/project" project
+cp "$base/tests/lawspec/invalid/empty_domain.lawspec" empty.lawspec
+cp "$base/tests/property/threshold.lawspec" threshold.lawspec
+cp "$base/tests/lawspec/views/forms.rs.wvl" forms.rs.wvl
+spec hegel cases/portable.lawspec --bindings cases/bindings.rs.wvl \
+  --seed 42 --count 512 -o passing
+test -x passing/check.mjs
+test -s passing/go/property_test.go
+test -s passing/rust/src/main.rs
+test -s passing/clr/Program.cs
+test -s passing/java/LawCheck.java
+test -s passing/python/runner.py
+cp passing/package.json .
+npm install --ignore-scripts --no-audit --no-fund
+node passing/test.mjs > report
+test "$(grep -c '^Hegel passed' report)" = 9
+spec hegel cases/library.lawspec --bindings cases/library.rs.wvl \
+    --bindings "$base/stdlib/encoding/byte_view.rs.wvl" \
+    --bindings "$base/stdlib/encoding/json_stream.rs.wvl" \
+    --bindings "$base/stdlib/encoding/json_write.rs.wvl" --count 512 > report
+test "$(grep -c '^Hegel passed' report)" = 7
+spec hegel project/application.lawspec --units project --count 64
+for d in rs ml py ex logo lisp law; do
+    "$wvl" convert forms.rs.wvl --to "$d" -o "$d"
+    spec hegel "$d/forms.$d.wvl" --seed 7331 --count 64 >report
+    test "$(grep -c '^Hegel passed' report)" = 2
+done
+if spec hegel empty.lawspec >report 2>&1; then exit 1; fi
+grep -q 'FilterTooMuch\|Unsatisfiable' report
+spec hegel threshold.lawspec --count 100 -o broken
+if node broken/test.mjs > report 2>&1; then exit 1; fi
+grep -F 'const draw_1 = 7n' report
+blob=$(sed -n 's/.*reproduceFailure("\([^"]*\)").*/\1/p' report)
+test -n "$blob"
+if WVL_LAW=lawCase1 WVL_REPLAY="$blob" node broken/test.mjs >report 2>&1; then
+    exit 1
+fi
+grep -F 'const draw_1 = 7n' report
+grep -F 'failed law lawCase1 Integers are smaller than seven' report
+WVL_CASE=6 broken/check.mjs
+status=0
+WVL_CASE=7 broken/check.mjs || status=$?
+test "$status" = 1
+status=0
+WVL_CASE=2147483648 broken/check.mjs 2>err || status=$?
+test "$status" = 3
+mv broken/model.mjs broken/hidden.mjs
+status=0
+WVL_CASE=7 broken/check.mjs 2>err || status=$?
+test "$status" = 3
+echo 'Hegel direct draws, discards, shrinking and replay passed'

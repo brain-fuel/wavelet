@@ -133,16 +133,17 @@ struct Job
 
 fn usage() -> Text
 {
-    "wvl spec graph DIR\nwvl spec test FILE --target browser [--bindings\
-| FILE.rs.wvl]...\nUse --units DIR with check, test, build, emit or generate to\
-| resolve imports by unit name.\nwvl spec generate FILE [--target wavelet]\
-| [--module LawModel] [-o FILE.rs.wvl]\nwvl spec check|test|prove|emit|build\
-| FILE [--entry Module.main] [--target TARGET] [--bindings FILE.rs.wvl]...\
-| [--view bindings|inventory|unit|rs|py|ml|logo|ex|lisp|law] [--seed 42]\
-| [--count 100] [-o FILE]\nwvl spec suite FILE... [--prove] [--seed N] [--count\
-| N] [-o REPORT]\nwvl spec fmt [--check] FILE...\nSupply a .VIEW.lawspec or\
-| .VIEW.wvl law file. A .rs.wvl model exports main() -> Text. Use --entry to\
-| override it or supply a LawSpec unit.\n"
+    "wvl spec hegel FILE [--bindings FILE]... [--units DIR] [--seed N] [--count\
+| N] [-o DIR]\nwvl spec graph DIR\nwvl spec test FILE --target browser\
+| [--bindings FILE.rs.wvl]...\nUse --units DIR with check, test, build, emit or\
+| generate to resolve imports by unit name.\nwvl spec generate FILE [--target\
+| wavelet] [--module LawModel] [-o FILE.rs.wvl]\nwvl spec check|test|prove|emit\
+||build FILE [--entry Module.main] [--target TARGET] [--bindings\
+| FILE.rs.wvl]... [--view bindings|inventory|unit|rs|py|ml|logo|ex|lisp|law]\
+| [--seed 42] [--count 100] [-o FILE]\nwvl spec suite FILE... [--prove] [--seed\
+| N] [--count N] [-o REPORT]\nwvl spec fmt [--check] FILE...\nSupply a\
+| .VIEW.lawspec or .VIEW.wvl law file. A .rs.wvl model exports main() -> Text.\
+| Use --entry to override it or supply a LawSpec unit.\n"
 }
 
 fn natural(s: Text, i: Int, n: Int) -> Int
@@ -223,8 +224,9 @@ fn binding(o: Options, v: Text) -> Options
 {
     let n = text_len(v);
     if Options_verb(o) != "test" && Options_verb(o) != "build"
+        && Options_verb(o) != "hegel"
     {
-        with_Options_error(o, "--bindings requires test or build")
+        with_Options_error(o, "--bindings requires test, build or hegel")
     }
     else
     {
@@ -457,7 +459,45 @@ fn plan(args: Names) -> Options
     }
     else
     {
-        planOutput(options(o, args, 2))
+        if verb == "hegel"
+        {
+            hegel(options(o, args, 2))
+        }
+        else
+        {
+            planOutput(options(o, args, 2))
+        }
+    }
+}
+
+fn hegel(o: Options) -> Options
+{
+    let mode = if Options_output(o) == ""
+    {
+        "test"
+    }
+    else
+    {
+        "build"
+    };
+    let valid = planOutput(with_Options_verb(o, mode));
+    if Options_error(valid) != ""
+    {
+        valid
+    }
+    else
+    {
+        if Options_target(valid) != "js"
+        {
+            with_Options_error(o, "Hegel checks a Wavelet web module")
+        }
+        else
+        {
+            with_Options_moduleName(
+                with_Options_view(with_Options_verb(valid, "hegel"), "hegel"),
+                "LawModel"
+            )
+        }
     }
 }
 
@@ -832,11 +872,12 @@ fn checked(o: Options, source: Text) -> Job needs { State }
     }
     else
     {
-        if Names_len(Options_bindings(o)) > 0 || bindingView(Options_view(o))
+        if Options_view(o) == "hegel" || Names_len(Options_bindings(o)) > 0
+            || bindingView(Options_view(o))
         {
             Job(
                 "",
-                "bindings and inventory require a structured unit",
+                "Hegel, bindings and inventory require a structured unit",
                 Tasks_empty(),
                 "",
                 Names_empty()
@@ -877,7 +918,25 @@ fn outputLibrary(p: Program, d: Text) -> Job needs { State }
     }
     else
     {
-        projectSource(j, d, Program_code(p))
+        if d == "hegel"
+        {
+            if Names_len(Program_names(p)) == 0
+            {
+                failure(j, "Hegel requires at least one law")
+            }
+            else
+            {
+                projected(
+                    with_Job_report(j, Program_domains(p)),
+                    "rs",
+                    Program_code(p)
+                )
+            }
+        }
+        else
+        {
+            projectSource(j, d, Program_code(p))
+        }
     }
 }
 

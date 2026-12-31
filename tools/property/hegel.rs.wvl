@@ -1,0 +1,178 @@
+module HegelHost
+
+export
+    main,
+    checker
+
+fn main() -> Text
+{
+    let s0 = "import { Hegel, generators as g } from \"@hegeldev/hegel\";\n";
+    let s1 = text_concat(s0, "import * as model from \"./model.mjs\";\n");
+    let s2 = text_concat(s1, "import { readFileSync } from \"node:fs\";\n");
+    let s3 = text_concat(
+        s2,
+        "const plan=JSON.parse(readFileSync(new URL(\"./laws.json\",import.meta\
+|.url)));\n"
+    );
+    let s4 = text_concat(
+        s3,
+        "const {WVL_LAW:only,WVL_REPLAY:blob}=process.env;\n"
+    );
+    let s5 = text_concat(
+        s4,
+        "const seed=Number(process.env.WVL_SEED??plan.seed);\n"
+    );
+    let s6 = text_concat(
+        s5,
+        "const testCases=Number(process.env.WVL_COUNT??plan.count);\n"
+    );
+    let s7 = text_concat(
+        s6,
+        "if(!Number.isSafeInteger(seed)||seed<1||!Number.isSafeInteger(testCase\
+|s)||testCases<1)\n"
+    );
+    let s8 = text_concat(
+        s7,
+        "  throw Error(\"expected positive integer seed and count\");\n"
+    );
+    let s9 = text_concat(
+        s8,
+        "if(blob&&!only)throw Error(\"set WVL_LAW to replay a specific\
+| law\");\n"
+    );
+    let s10 = text_concat(s9, "function generator(type){\n");
+    let s11 = text_concat(s10, "  if(type===\"Bool\")return g.booleans();\n");
+    let s12 = text_concat(s11, "  if(type===\"Text\")return g.text();\n");
+    let s13 = text_concat(
+        s12,
+        "  if(type.startsWith(\"List_\"))return g.arrays(generator(type.slice(5\
+|)));\n"
+    );
+    let s14 = text_concat(
+        s13,
+        "  const match=/^(U?)Int(8|16|32|64)$/.exec(type);\n"
+    );
+    let s15 = text_concat(s14, "  if(match&&type!==\"UInt64\"){\n");
+    let s16 = text_concat(
+        s15,
+        "    const top=1n<<(BigInt(match[2])-(match[1]?0n:1n));\n"
+    );
+    let s17 = text_concat(
+        s16,
+        "    return g.bigIntegers({minValue:match[1]?0n:-top,maxValue:top-1n});\
+|\n"
+    );
+    let s18 = text_concat(s17, "  }\n");
+    let s19 = text_concat(
+        s18,
+        "  throw Error(\"unsupported Hegel domain \"+type);\n"
+    );
+    let s20 = text_concat(s19, "}\n");
+    let s21 = text_concat(
+        s20,
+        "const laws=plan.laws.filter(l=>!only||l.key===only);\n"
+    );
+    let s22 = text_concat(
+        s21,
+        "if(!laws.length)throw Error(\"no matching law \"+only);\n"
+    );
+    let s23 = text_concat(s22, "for(const {name,key,types} of laws){\n");
+    let s24 = text_concat(s23, "  const property=model[key];\n");
+    let s25 = text_concat(
+        s24,
+        "  if(typeof property!==\"function\"||property.length!==types.length)\n"
+    );
+    let s26 = text_concat(
+        s25,
+        "    throw Error(\"law signature mismatch \"+key);\n"
+    );
+    let s27 = text_concat(s26, "  const draws=types.map(generator);\n");
+    let s28 = text_concat(s27, "  const title=key+\" \"+name;\n");
+    let s29 = text_concat(s28, "  const run=new Hegel(tc=>{\n");
+    let s30 = text_concat(
+        s29,
+        "    const args=draws.map(strategy=>tc.draw(strategy));\n"
+    );
+    let s31 = text_concat(s30, "    const [verdict]=property(...args);\n");
+    let s32 = text_concat(s31, "    if(verdict===2)tc.assume(false);\n");
+    let s33 = text_concat(
+        s32,
+        "    else if(verdict===1)throw Error(\"failed law \"+title);\n"
+    );
+    let s34 = text_concat(
+        s33,
+        "    else if(verdict!==0)throw Error(\"invalid verdict \"+title);\n"
+    );
+    let s35 = text_concat(
+        s34,
+        "  }).databaseKey(plan.identity+\"/\"+key+\"/\"+name)\n"
+    );
+    let s36 = text_concat(
+        s35,
+        "    .settings({seed,testCases,printBlob:true});\n"
+    );
+    let s37 = text_concat(s36, "  if(blob)run.reproduceFailure(blob);\n");
+    let s38 = text_concat(s37, "  try{run.runSync()}\n");
+    let s39 = text_concat(s38, "  catch(e){\n");
+    let s40 = text_concat(
+        s39,
+        "    console.error(\"Hegel failed \"+title+\"; replay with\
+| WVL_LAW=\"+key+\" WVL_REPLAY=<blob>\");\n"
+    );
+    let s41 = text_concat(s40, "    throw e;\n");
+    let s42 = text_concat(s41, "  }\n");
+    let s43 = text_concat(s42, "  console.log(\"Hegel passed \"+title);\n");
+    let s44 = text_concat(s43, "}\n");
+    s44
+}
+
+fn checker() -> Text
+{
+    let s0 = "#!/usr/bin/env node\n";
+    let s1 = text_concat(s0, "import { readFileSync } from \"node:fs\";\n");
+    let s2 = text_concat(s1, "try{\n");
+    let s3 = text_concat(
+        s2,
+        "  const plan=JSON.parse(readFileSync(new URL(\"./laws.json\",import.me\
+|ta.url)));\n"
+    );
+    let s4 = text_concat(
+        s3,
+        "  const options=plan.laws.filter(l=>l.types.join(\",\")===\"Int32\");\\
+|n"
+    );
+    let s5 = text_concat(
+        s4,
+        "  const key=process.env.WVL_LAW??(options.length===1?options[0].key:\"\
+|\");\n"
+    );
+    let s6 = text_concat(
+        s5,
+        "  if(!options.some(l=>l.key===key))throw Error(\"set WVL_LAW to a\
+| unary Int32 law\");\n"
+    );
+    let s7 = text_concat(s6, "  const raw=process.env.WVL_CASE;\n");
+    let s8 = text_concat(
+        s7,
+        "  if(!/^-?(0|[1-9][0-9]*)$/.test(raw)||+raw< -2147483648||+raw>2147483\
+|647)\n"
+    );
+    let s9 = text_concat(
+        s8,
+        "    throw Error(\"expected WVL_CASE in Int32 range\");\n"
+    );
+    let s10 = text_concat(s9, "  const model=await import(\"./model.mjs\");\n");
+    let s11 = text_concat(s10, "  const [code]=model[key](BigInt(raw));\n");
+    let s12 = text_concat(
+        s11,
+        "  if(![0,1,2].includes(code))throw Error(\"invalid verdict\");\n"
+    );
+    let s13 = text_concat(s12, "  process.exitCode=code;\n");
+    let s14 = text_concat(s13, "}catch(error){\n");
+    let s15 = text_concat(
+        s14,
+        "  console.error(error.message);process.exitCode=3;\n"
+    );
+    let s16 = text_concat(s15, "}\n");
+    s16
+}

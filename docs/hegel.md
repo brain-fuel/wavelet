@@ -1,0 +1,104 @@
+# Running LawSpec with Hegel
+
+Use [Hegel](https://hegel.dev/) for new property suites. The official
+[TypeScript library](https://hegel.dev/typescript) runs the Hegel engine in
+Node. Each draw goes straight into a compiled Wavelet law. The engine sees
+the values, including individual elements of lists, and can shrink them.
+The LawSpec source remains the definition of the test.
+
+## Run a suite
+
+Use Node 26 and a matching pair of GoForge tools. In a Wavelet checkout,
+[bootstrap the compiler](format.md#bootstrap-from-the-previous-npm-release)
+first. Install Hegel locally in the project where the command will run.
+
+```sh
+npm install --save-dev --save-exact @hegeldev/hegel@0.6.11
+lawspec hegel tests/conformance/portable.lawspec \
+  --bindings tests/conformance/bindings.rs.wvl --seed 42 --count 512
+wvl spec hegel tests/lawspec/views/forms.rs.wvl
+```
+
+Use `--units DIR` to resolve named imports. Supply all binding modules,
+including their explicit library dependencies, as for a browser build.
+Commands format local inputs first. A failure, an invalid test or excessive
+filtering produces a nonzero status. No engine fallback is automatic.
+
+## Save a project
+
+```sh
+lawspec hegel tests/conformance/portable.lawspec \
+  --bindings tests/conformance/bindings.rs.wvl -o portable-hegel
+cd portable-hegel
+npm install --ignore-scripts
+npm test
+```
+
+The output directory must be new. It contains the generated Wavelet
+declarations, the compiled module, the law names and declared types in
+`laws.json`, an npm manifest and the Hegel runner. No Wavelet compiler is
+needed for subsequent runs. Commit the npm lockfile for consistent installs.
+The direct runner supports examples, Bool, Text, signed integers up to 64 bits,
+unsigned integers through 32 bits and lists of those types. It rejects
+unsupported draws. Opaque handles, records, UInt64 and arbitrary-precision
+integers still need additional generator support. This path uses structured
+LawSpec or native law declarations in any of the seven syntax views.
+
+To reproduce a counterexample, copy the blob from the engine's
+`reproduceFailure` message and select the reported law. For example, after
+running the intentionally false [threshold fixture](../tests/property/threshold.lawspec)
+with `-o`, the following command repeats the failure with the printed blob.
+
+```sh
+WVL_LAW=lawCase1 WVL_REPLAY="$blob" npm test
+```
+
+Keep the generated program and the same engine version for replay.
+[Hegel is in beta](https://hegel.dev/compatibility). Reproduction blobs
+are engine data. The smaller failing input is useful as a permanent example.
+
+## Use a native test runner
+
+A project containing a unary Int32 law also includes native Hegel frontends.
+Choose the law from `laws.json`. For the portable suite above, lawCase2
+checks the quotient and remainder identity.
+
+```sh
+export WVL_CHECK="$PWD/check.mjs" WVL_LAW=lawCase2
+export WVL_SEED=42 WVL_COUNT=100
+(cd go && go test -count=1 .)
+(cd rust && cargo run --quiet)
+(cd python && uv run --python 3.12 --with-requirements requirements.txt runner.py)
+(cd clr && dotnet run --project HegelTest.csproj)
+(cd java && mvn -q -B org.apache.maven.plugins:maven-dependency-plugin:3.8.1:build-classpath -Dmdep.outputFile=classpath && \
+  javac -cp "$(cat classpath)" LawCheck.java && \
+  java --enable-native-access=ALL-UNNAMED -cp ".:$(cat classpath)" LawCheck)
+```
+
+Each frontend uses its own Hegel package to draw and shrink signed 32-bit
+inputs. The checker starts Node for each value and invokes the same compiled
+law. This tests the web module from those ecosystems. It leaves direct
+linking to each target ABI open. The checker accepts a signed decimal input
+in `WVL_CASE`. Exit 0 means the law holds, 1 means it fails, 2 discards the
+draw and 3 reports a harness error. For example, run
+`WVL_CASE=-7 "$WVL_CHECK"` to inspect a single case.
+
+## Engine choice and acceptance
+
+[Hypothesis](https://hypothesis.readthedocs.io/en/latest/quickstart.html),
+[JetCheck](https://github.com/JetBrains/jetCheck),
+[Rapid](https://pkg.go.dev/pgregory.net/rapid) and
+[Proptest](https://proptest-rs.github.io/proptest/intro.html)
+are useful when extending existing suites that depend on their strategies
+or runners. The generated frontends use Hegel to keep one property engine.
+Go additionally has a [native fuzz target](https://go.dev/doc/security/fuzz/).
+Its coverage feedback observes the harness around the external checker.
+For dependency-free sampling and other Wavelet backends, use
+`lawspec test FILE --target TARGET`. This retains the existing standalone
+sampler and does not require Hegel.
+
+Run `bash tests/property/check.sh /absolute/path/to/wvl` to exercise real
+draws, all syntaxes, imports, a rejected empty domain, a minimized failure,
+blob replay and checker error codes. The [conformance gate](conformance.md)
+includes this suite and requires the pinned npm package or its cache.
+The language-specific tests are in [tests/property](../tests/property).
