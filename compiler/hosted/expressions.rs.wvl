@@ -137,6 +137,25 @@ fn primitive(target: Text, ty: Text) -> Text
 
 fn scalar(target: Text, ty: Text) -> Text
 {
+    if ty == "ResourceId"
+    {
+        if managed(target)
+        {
+            "WResource"
+        }
+        else
+        {
+            choose(target, "*w_resource", "reference()", "symbol")
+        }
+    }
+    else
+    {
+        valueType(target, ty)
+    }
+}
+
+fn valueType(target: Text, ty: Text) -> Text
+{
     if ty == "Text" || ty == "Char"
     {
         if target == "jvm"
@@ -366,14 +385,14 @@ fn symbol(target: Text, k: Text) -> Text
         else
         {
             if k == "==" || k == "==Int" || k == "==Bool" || k == "==Unit"
-                || k == "==Text" || k == "==Char"
+                || k == "==Text" || k == "==Char" || k == "==ResourceId"
             {
                 equality(target, " == ", " =:= ", " === ")
             }
             else
             {
                 if k == "!=Int" || k == "!=Bool" || k == "!=Unit"
-                    || k == "!=Text" || k == "!=Char"
+                    || k == "!=Text" || k == "!=Char" || k == "!=ResourceId"
                 {
                     equality(target, " != ", " =/= ", " !== ")
                 }

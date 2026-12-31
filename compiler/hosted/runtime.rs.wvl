@@ -334,6 +334,37 @@ fn clrRuntime() -> Text
     rune6
 }
 
+// Allocate an opaque reference at each call. Go pointers to distinct
+// zero-size objects may compare equal, so reserve a real byte per token.
+fn identities(t: Text) -> Text
+{
+    if managed(t)
+    {
+        join(
+            if t == "jvm"
+            {
+                "private static final "
+            }
+            else
+            {
+                "private sealed "
+            },
+            "class WResource {}\n",
+            "static WResource w_fresh_resource() { return new WResource(); }\n"
+        )
+    }
+    else
+    {
+        choose(
+            t,
+            "type w_resource struct{ _ byte }\nfunc w_fresh_resource()\
+| *w_resource { return new(w_resource) }\n",
+            "w_fresh_resource() -> erlang:make_ref().\n",
+            "function w_fresh_resource():symbol { return Symbol(); }\n"
+        )
+    }
+}
+
 fn start(t: Text, imports: Text) -> Text
 {
     if managed(t)
@@ -441,11 +472,27 @@ fn hostedEntry(t: Text, call: Text, unit: Bool) -> Text
 
 fn application(t: Text, fs: Procedures, i: Int, plan: Plan) -> Artifact
 {
+    if Procedure_output(Procedures_get(fs, i)) == "ResourceId"
+    {
+        Artifact("", "", "cannot display ResourceId as an entry result")
+    }
+    else
+    {
+        render(t, fs, i, plan)
+    }
+}
+
+fn render(t: Text, fs: Procedures, i: Int, plan: Plan) -> Artifact
+{
     let source = emitProgram(t, fs, Plan_bodies(plan));
     let call = join("f", decimal(3 + i), "()");
     let main = entry(t, call, Procedure_output(Procedures_get(fs, i)));
     with_Artifact_definitions(
         source,
-        join(start(t, Plan_imports(plan)), Artifact_definitions(source), main)
+        join(
+            cat(start(t, Plan_imports(plan)), identities(t)),
+            Artifact_definitions(source),
+            main
+        )
     )
 }

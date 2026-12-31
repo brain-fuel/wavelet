@@ -1,0 +1,56 @@
+module IdentityTrace
+
+export
+    main,
+    allocate
+
+fn allocate() -> ResourceId needs { State }
+{
+    fresh_resource()
+}
+
+fn choose(keep: Bool, id: ResourceId) -> ResourceId needs { State }
+{
+    if keep
+    {
+        id
+    }
+    else
+    {
+        allocate()
+    }
+}
+
+fn differs(x: ResourceId, y: ResourceId) -> Bool
+{
+    x != y
+}
+
+// Keep the first token live throughout. This checks identity across
+// call boundaries and multiple allocations at the very same source site.
+fn trace(n: Int, first: ResourceId, prior: ResourceId) -> Bool needs { State }
+{
+    let next = choose(false, prior);
+    if n == 0
+    {
+        differs(allocate(), allocate()) && first == choose(true, first)
+    }
+    else
+    {
+        next != first && next != prior && next == choose(true, next)
+            && trace(n - 1, first, next)
+    }
+}
+
+fn main() -> Int needs { State }
+{
+    let id = allocate();
+    if trace(512, id, id)
+    {
+        42
+    }
+    else
+    {
+        0
+    }
+}

@@ -51,7 +51,8 @@ struct Frame
 struct Support
 {
     chars: Bool,
-    strings: Bool
+    strings: Bool,
+    identities: Bool
 }
 
 fn scalar(ty: Text, mode: Support) -> Bool
@@ -59,6 +60,7 @@ fn scalar(ty: Text, mode: Support) -> Bool
     ty == "Int" || ty == "Bool" || ty == "Unit"
         || (Support_chars(mode) && ty == "Char")
         || (Support_strings(mode) && ty == "Text")
+        || (Support_identities(mode) && ty == "ResourceId")
 }
 
 fn supported(args: Names, i: Int, mode: Support) -> Bool
@@ -171,6 +173,11 @@ fn instruction(p: Procedure, table: FlagsByName, op: Op, mode: Support) -> Text
             if FlagsByName_has(table, linked(p, value))
                 || (value == "print" && Regs_len(Op_inputs(op)) == 1)
                 || (
+                Support_identities(mode) && k == "call0"
+                    && value == "fresh_resource" && Ty_name(ty) == "ResourceId"
+                    && Regs_len(Op_inputs(op)) == 0
+            )
+                || (
                 Support_chars(mode)
                     && (value == "char_of" || value == "char_code")
             )
@@ -193,6 +200,10 @@ fn instruction(p: Procedure, table: FlagsByName, op: Op, mode: Support) -> Text
         else
         {
             if known(k)
+                || (
+                Support_identities(mode)
+                    && (k == "==ResourceId" || k == "!=ResourceId")
+            )
                 || (
                 Support_strings(mode)
                     && (k == "const.Text" || k == "==Text" || k == "!=Text")
@@ -259,12 +270,18 @@ fn check_proc(p: Procedure, table: FlagsByName, mode: Support) -> Text
 
 fn inspect(fs: Procedures, table: FlagsByName, i: Int) -> Text
 {
-    inspectProfile(fs, table, i, Support(false, false), NamesByOp_empty())
+    inspectProfile(
+        fs,
+        table,
+        i,
+        Support(false, false, false),
+        NamesByOp_empty()
+    )
 }
 
 fn inspectBinary(fs: Procedures, table: FlagsByName) -> Text
 {
-    inspectProfile(fs, table, 0, Support(true, false), NamesByOp_empty())
+    inspectProfile(fs, table, 0, Support(true, false, false), NamesByOp_empty())
 }
 
 // A Go binding has an independently checked signature and its body is
@@ -272,7 +289,7 @@ fn inspectBinary(fs: Procedures, table: FlagsByName) -> Text
 fn inspectHosted(fs: Procedures, table: FlagsByName, bindings: NamesByOp) ->
     Text
 {
-    inspectProfile(fs, table, 0, Support(true, true), bindings)
+    inspectProfile(fs, table, 0, Support(true, true, true), bindings)
 }
 
 fn inspectProfile(
