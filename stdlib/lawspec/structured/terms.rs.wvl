@@ -60,6 +60,8 @@ import LawUnit (
     binary,
     checkedName,
     signature,
+    qualified,
+    qualifiedFunction,
     triple,
     quoted
 )
@@ -137,6 +139,12 @@ struct Pattern
     constructor: Text,
     count: Int,
     absentAt: Text
+}
+
+struct ListPattern
+{
+    branch: Pattern,
+    lengthTest: Text
 }
 
 struct Arguments
@@ -1425,7 +1433,23 @@ fn contextTag(env: Context, c: Cursor, hint: Text, tag: Text, payload: Text) ->
 fn identifier(env: Context, c: Cursor, n: Text, t: Text) -> Term
 {
     let u = Context_unit(env);
-    let s = signature(u, n);
+    let externalName = t == "" && qualified(u, c);
+    let here = if externalName
+    {
+        take(c, 2)
+    }
+    else
+    {
+        c
+    };
+    let s = if externalName
+    {
+        qualifiedFunction(u, c)
+    }
+    else
+    {
+        signature(u, n)
+    };
     if t != ""
     {
         project(env, Term(take(c, 1), t, local(n)))
@@ -1434,7 +1458,8 @@ fn identifier(env: Context, c: Cursor, n: Text, t: Text) -> Term
     {
         if Signature_name(s) == ""
         {
-            if n != "" && n == Signature_name(Context_model(env))
+            if !externalName && n != ""
+                && n == Signature_name(Context_model(env))
                 && Context_tail(env) != "" && at(c, 1) == Context_tail(env)
             {
                 decreasingCall(env, c, Context_model(env))
@@ -1446,14 +1471,16 @@ fn identifier(env: Context, c: Cursor, n: Text, t: Text) -> Term
         }
         else
         {
-            if at(c, 1) == "record"
-                && TypeDef_shape(kind(u, Signature_result(s))) == "record"
+            if at(here, 1) == "record"
+                && TypeDef_shape(
+                dataAt(Scope_history(u), Signature_result(s), 0)
+            ) == "record"
             {
-                namedFields(env, want(take(c, 2), "{"), s, 0, "")
+                namedFields(env, want(take(here, 2), "{"), s, 0, "")
             }
             else
             {
-                applyNamed(env, take(c, 1), s)
+                applyNamed(env, take(here, 1), s)
             }
         }
     }
@@ -2549,8 +2576,14 @@ fn nestedCase(s: Cases, c: Cursor) -> Term
 {
     let t = Term_ty(Cases_input(s));
     let grid = prefix(t, "Pair_") && prefix(firstType(t), "Maybe_")
-        && prefix(secondType(t), "Maybe_") && at(c, 1) == "Absent"
-        && at(c, 2) == "Absent";
+        && prefix(secondType(t), "Maybe_") && next(c) == "Pair"
+        && (
+        (at(c, 1) == "Absent" && at(c, 2) == "Absent")
+            || (
+            at(c, 1) == "(" && at(c, 2) == "Present" && at(c, 4) == ")"
+                && at(c, 5) == "Absent"
+        )
+    );
     let x = if grid
     {
         optionRows(s, c, t, Fields_empty())
@@ -2577,29 +2610,22 @@ fn optionRows(s: Cases, c: Cursor, t: Text, rows: Fields) -> Term
         0,
         ""
     );
-    let first = optionSlot(initial, firstType(t), "leftItem");
-    let second = optionSlot(first, secondType(t), "rightItem");
-    let id = cat(
-        if at(c, 1) == "Absent"
-        {
-            "0"
-        }
-        else
-        {
-            "1"
-        },
-        if next(Pattern_rest(first)) == "Absent"
-        {
-            "0"
-        }
-        else
-        {
-            "1"
-        }
+    let first = optionSlot(
+        initial,
+        firstType(t),
+        "leftItem",
+        cat(t, "_first(subject)")
     );
-    if member(rows, id) != ""
+    let second = optionSlot(
+        first,
+        secondType(t),
+        "rightItem",
+        cat(t, "_second(subject)")
+    );
+    let id = cat(slotKey(take(c, 1)), slotKey(Pattern_rest(first)));
+    if Pattern_depth(second) != 0 || Pattern_prefixCode(second) != ""
     {
-        bad(c, "duplicate option pair pattern")
+        bad(c, "expected a name or wildcard in an optional pair slot")
     }
     else
     {
@@ -2607,7 +2633,26 @@ fn optionRows(s: Cases, c: Cursor, t: Text, rows: Fields) -> Term
     }
 }
 
-fn optionSlot(p: Pattern, t: Text, name: Text) -> Pattern
+fn slotKey(c: Cursor) -> Text
+{
+    if next(c) == "Absent"
+    {
+        "0"
+    }
+    else
+    {
+        if next(c) == "("
+        {
+            "1"
+        }
+        else
+        {
+            "*"
+        }
+    }
+}
+
+fn optionSlot(p: Pattern, t: Text, name: Text, value: Text) -> Pattern
 {
     let c = Pattern_rest(p);
     if next(c) == "Absent"
@@ -2616,20 +2661,44 @@ fn optionSlot(p: Pattern, t: Text, name: Text) -> Pattern
     }
     else
     {
-        closeSub(
-            captureValue(
-                with_Pattern_rest(p, want(want(c, "("), "Present")),
-                inner(t),
-                name
+        if next(c) == "("
+        {
+            closeSub(
+                captureValue(
+                    with_Pattern_rest(p, want(take(c, 1), "Present")),
+                    inner(t),
+                    name
+                )
             )
-        )
+        }
+        else
+        {
+            captureValue(p, t, value)
+        }
+    }
+}
+
+fn optionCell(rows: Fields, id: Text, slot: Text, code: Text) -> Fields
+{
+    let a = text_slice(id, 0, 1);
+    let b = text_slice(id, 1, 2);
+    if (a == "*" || a == text_slice(slot, 0, 1))
+        && (b == "*" || b == text_slice(slot, 1, 2)) && !hasField(rows, slot, 0)
+    {
+        Fields_push(rows, Field(slot, code))
+    }
+    else
+    {
+        rows
     }
 }
 
 fn optionRow(s: Cases, t: Text, rows: Fields, id: Text, x: Term) -> Term
 {
     let c = Term_rest(x);
-    let entries = Fields_push(rows, Field(id, Term_code(x)));
+    let code = Term_code(x);
+    let zero = optionCell(optionCell(rows, id, "00", code), id, "01", code);
+    let entries = optionCell(optionCell(zero, id, "10", code), id, "11", code);
     let more = with_Cases_result(s, Term_ty(x));
     if !ok(c)
     {
@@ -2637,23 +2706,30 @@ fn optionRow(s: Cases, t: Text, rows: Fields, id: Text, x: Term) -> Term
     }
     else
     {
-        if Fields_len(entries) == 4
+        if Fields_len(entries) == Fields_len(rows)
         {
-            optionGrid(t, entries, with_Term_code(x, ""))
+            bad(c, "duplicate option pair pattern")
         }
         else
         {
-            if next(c) == "when" && at(c, 1) == "Pair"
+            if Fields_len(entries) == 4
             {
-                optionRows(more, take(c, 1), t, entries)
+                optionGrid(t, entries, with_Term_code(x, ""))
             }
             else
             {
-                optionGrid(
-                    t,
-                    entries,
-                    caseBody(more, Cases_env(s), otherwiseCase(c))
-                )
+                if next(c) == "when" && at(c, 1) == "Pair"
+                {
+                    optionRows(more, take(c, 1), t, entries)
+                }
+                else
+                {
+                    optionGrid(
+                        t,
+                        entries,
+                        caseBody(more, Cases_env(s), otherwiseCase(c))
+                    )
+                }
             }
         }
     }
@@ -4895,11 +4971,13 @@ fn nonempty(s: Cases, c: Cursor, t: Text) -> Term
         0,
         ""
     );
-    let p = listPattern(initial, t, 0);
+    let pattern = listPattern(initial, t, 0);
+    let p = ListPattern_branch(pattern);
     let x = hit(s, p);
     let c2 = Term_rest(x);
     let fallback = if next(c2) == "when" && at(c2, 1) == "Nil"
-        && Pattern_prefixCode(p) == cat(t, "_len(xs)>=1")
+        && ListPattern_lengthTest(pattern) == cat(t, "_len(xs)>=1")
+        && Pattern_depth(p) == 0 && Pattern_prefixCode(p) == ""
     {
         want(take(c2, 2), "then")
     }
@@ -4915,7 +4993,7 @@ fn nonempty(s: Cases, c: Cursor, t: Text) -> Term
     {
         listChoice(
             s,
-            p,
+            pattern,
             t,
             x,
             caseBody(with_Cases_result(s, Term_ty(x)), env, fallback)
@@ -4923,18 +5001,15 @@ fn nonempty(s: Cases, c: Cursor, t: Text) -> Term
     }
 }
 
-fn listPattern(p: Pattern, t: Text, i: Int) -> Pattern
+fn listPattern(p: Pattern, t: Text, i: Int) -> ListPattern
 {
     let c = Pattern_rest(p);
     let start = with_Pattern_rest(p, want(c, "Cons"));
     let item = join(t, "_get(xs,", cat(decimal(i), ")"));
     let more = capture(start, inner(t), item);
-    if !ok(Pattern_rest(more)) || Pattern_depth(more) != 0
+    if !ok(Pattern_rest(more))
     {
-        with_Pattern_rest(
-            more,
-            fail(Pattern_rest(more), "expected an irrefutable list element")
-        )
+        ListPattern(more, "")
     }
     else
     {
@@ -4942,7 +5017,7 @@ fn listPattern(p: Pattern, t: Text, i: Int) -> Pattern
     }
 }
 
-fn listTail(p: Pattern, t: Text, i: Int) -> Pattern
+fn listTail(p: Pattern, t: Text, i: Int) -> ListPattern
 {
     let c = Pattern_rest(p);
     let size = cat(t, "_len(xs)");
@@ -4952,36 +5027,47 @@ fn listTail(p: Pattern, t: Text, i: Int) -> Pattern
     );
     if next(c) == "("
     {
-        closeSub(listPattern(with_Pattern_rest(p, take(c, 1)), t, i))
+        closeTail(listPattern(with_Pattern_rest(p, take(c, 1)), t, i))
     }
     else
     {
         if next(c) == "Nil"
         {
-            with_Pattern_prefixCode(
+            ListPattern(
                 with_Pattern_rest(p, take(c, 1)),
                 join(size, "==", decimal(i))
             )
         }
         else
         {
-            with_Pattern_prefixCode(
-                capture(p, t, rest),
-                join(size, ">=", decimal(i))
-            )
+            ListPattern(capture(p, t, rest), join(size, ">=", decimal(i)))
         }
     }
 }
 
-fn listChoice(s: Cases, p: Pattern, t: Text, x: Term, y: Term) -> Term
+fn closeTail(pattern: ListPattern) -> ListPattern
 {
+    with_ListPattern_branch(pattern, closeSub(ListPattern_branch(pattern)))
+}
+
+fn listChoice(s: Cases, pattern: ListPattern, t: Text, x: Term, y: Term) -> Term
+{
+    let p = ListPattern_branch(pattern);
+    let success = if Pattern_depth(p) == 0 && Pattern_prefixCode(p) == ""
+    {
+        Term_code(x)
+    }
+    else
+    {
+        Term_code(deepEnd(p, x, y))
+    };
     let c = want(want(Term_rest(y), "end"), "case");
     let fs = Context_locals(Cases_env(s));
     let key = cat("lawListCase", instanceId(c));
     let args = comma(argsText(fs, 0, ""), cat("xs:", t));
     let body = join(
-        join("if ", Pattern_prefixCode(p), " { "),
-        Term_code(x),
+        join("if ", ListPattern_lengthTest(pattern), " { "),
+        success,
         join(" } else { ", Term_code(y), " }")
     );
     let helper = generated(key, args, native(Term_ty(x)), body);

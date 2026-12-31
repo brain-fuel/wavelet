@@ -67,6 +67,8 @@ cmp "$out/wvl" "$out/again"
 u=tests/lawspec/units
 "$out/wvl" spec test "$u/imports.lawspec"
 "$out/wvl" spec test "$u/scopes.lawspec"
+"$out/wvl" spec test "$u/qualified.lawspec"
+"$out/wvl" spec test "$u/refutable.lawspec"
 "$out/wvl" spec test "$u/nested.lawspec"
 "$out/wvl" spec test "$u/polymorphic.lawspec"
 "$out/wvl" spec test "$u/collections.lawspec"
@@ -95,6 +97,8 @@ end law
 
 For variants, the runner visits constructors in declaration order while the trial budget allows, then selects by seed. List samples start with lengths zero, one and two and stay within eight elements. The reader handles nested constructors, pair patterns, combinations of optional values, and lists with fixed lengths or a bound tail. It rejects unsupported patterns. A model function can take one type variable `a` as its final argument. Each use specializes the body to its argument type. Only concrete model functions have public wrappers.
 
+The [refutable patterns](../tests/lawspec/units/refutable.lawspec) check a list's length before extracting its elements. A failed element pattern falls through to the default arm, including when a later optional payload is absent. Use a default for a list pattern that can fail on a nonempty list. In a pair of optional values a bare name can bind the entire option. A branch matching both alternatives of one slot counts toward coverage of both corresponding cases. Incomplete and fully shadowed branches are rejected.
+
 The prelude includes map, filter, any, all, member, foldLeft, take, drop and fromMaybe. `Set` and `KeyVal` use immutable vectors and structural equality. Use `setOf`, `member` and `insert` for sets. For maps, use `keyValOf` with entries, `lookup`, `put` and `delete`. Replacing a value leaves the prior map intact. Equality ignores insertion order. See [collection examples](../tests/lawspec/units/collections.lawspec).
 
 ### Resolve a directory of units
@@ -108,6 +112,8 @@ wvl spec generate "$dir/application.lawspec" --units "$dir" --module Events
 ```
 
 Use a directory containing one named unit per `.lawspec` file. Put imports immediately after the unit header. The resolver walks subdirectories, indexes declarations by unit name, checks selected names and reports duplicate units, missing dependencies and cycles with locations. The graph lists dependencies first. A successful graph checks names and ordering only. Run `check` to type-check bodies and `test` to exercise their laws.
+
+Use `import shop.domain as prices` for qualified types and direct constructor or model calls such as `prices.Amount` and `prices.money prices.Usd`. The default alias is the last component of the unit name. A parenthesized list additionally selects unqualified names. For instance, `import shop.domain (Currency)` supports both `Usd` and `domain.Usd`. The qualified namespace excludes adapters and declarations brought in by another import. The [qualified fixture](../tests/lawspec/units/qualified.lawspec) runs two distinct currency types with a shared constructor name. Qualified callbacks, patterns and parameterized law selectors remain outside this profile.
 
 With `--units DIR` the selected file must be inside DIR. The compiler checks the selected unit and its transitive dependencies once each. A dependency’s laws are part of the run. A problem in a shared dependency can block several entry points. Law titles must be distinct within the compiled set. Distinct units can reuse type and constructor names. The compiler qualifies later collisions in Wavelet, for example `Data_U3_Entry` and `Tag2_Active`. Source imports still use the declared names. Two unqualified imports cannot introduce the same name into one scope. An external adapter belongs to its unit. Laws in that unit can call it. Imports and total model functions cannot use it. When two units declare the same external name, later declarations receive a unit index such as `bind_u1_read`. Inspect the bindings view for the names to implement. EDN manifests and native bindings still require explicit source paths. For a [single file containing several units](../tests/lawspec/units/imports.lawspec), omit `--units` and put dependencies first.
 

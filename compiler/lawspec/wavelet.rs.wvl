@@ -129,5 +129,18 @@ fn main() -> Text
         "js",
         source("../../tests/lawspec/units/counter.rs.wvl")
     );
-    manifest(Project("", "", Targets_push(casesChecked, counter)))
+    let imports = specTest(
+        "qualified",
+        "../../tests/lawspec/units/qualified.lawspec",
+        "js",
+        Sources_empty()
+    );
+    let patterns = specTest(
+        "refutable",
+        "../../tests/lawspec/units/refutable.lawspec",
+        "js",
+        Sources_empty()
+    );
+    let more = Targets_push(Targets_push(casesChecked, counter), imports);
+    manifest(Project("", "", Targets_push(more, patterns)))
 }

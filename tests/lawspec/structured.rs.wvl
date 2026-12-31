@@ -334,6 +334,52 @@ fn recursion() -> Bool
     )
 }
 
+fn optionSafety() -> Bool
+{
+    let partial =
+        "first matching case of Pair (Present true) (Present false): when Pair\
+| (Present x) Absent then x when Pair Absent error then false end case";
+    let shadowed =
+        "first matching case of Pair (Present true) (Present false): when Pair\
+| (Present x) Absent then x when Pair Absent error then false when Pair Absent\
+| (Present y) then y otherwise true end case";
+    let short =
+        "first matching case of [Present true]: when Cons (Present x) Nil then\
+| x when Nil then false end case";
+    let guard =
+        "first matching case of [true]: when Cons false Nil then false\
+| otherwise true end case";
+    rejects(unit(partial)) && rejects(unit(shadowed)) && rejects(unit(short))
+        && accepts(unit(guard))
+}
+
+fn imports() -> Bool
+{
+    let source =
+        "unit a.data handle H secret of type () -> H function public (x of type\
+| Bool) -> Bool is x end function end unit ";
+    let hidden =
+        "unit b import a.data as d law \"|invalid| is definition: d.secret () =\
+| d.secret () end definition end law end unit";
+    let leak =
+        "unit b import a.data (public) end unit unit c import b law \"|invalid|\
+| is definition: b.public true end definition end law end unit";
+    let ambiguous =
+        "unit b import a.data as d import a.data as d law \"|invalid| is\
+| definition: true end definition end law end unit";
+    let missing =
+        "unit b import a.data as d law \"|invalid| is definition: public true\
+| end definition end law end unit";
+    let target =
+        "unit b import a.data as d law \"|valid| is definition: d.public true\
+| end definition end law end unit";
+    let project = resolve(pair("one", "two"), pair(target, source), "b");
+    rejects(text_concat(source, hidden)) && rejects(text_concat(source, leak))
+        && rejects(text_concat(source, ambiguous))
+        && rejects(text_concat(source, missing))
+        && Bundle_problem(project) == "" && accepts(Bundle_code(project))
+}
+
 fn main() -> Int
 {
     let malformed = rejects(unit("1 = true")) && rejects(unit("42"))
@@ -351,10 +397,10 @@ fn main() -> Int
     let samples = accepts(
         unit("for all (x of type UInt8) => x > 2 implies x >= 1 end for all")
     );
-    if recursion() && textAndCases() && scaffold() && adapters()
-        && malformedTerms() && scopedTypes() && typedLaws() && diagnostics()
-        && diamond() && rules() && libraries() && exact() && malformed
-        && invalid && closed && samples
+    if optionSafety() && imports() && recursion() && textAndCases()
+        && scaffold() && adapters() && malformedTerms() && scopedTypes()
+        && typedLaws() && diagnostics() && diamond() && rules() && libraries()
+        && exact() && malformed && invalid && closed && samples
     {
         42
     }

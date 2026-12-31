@@ -49,6 +49,13 @@ export
     prefix,
     path,
     unitName,
+    importTail,
+    importName,
+    imported,
+    hasAlias,
+    qualified,
+    qualifiedFunction,
+    retainBoundary,
     upcoming,
     readType,
     kind,
@@ -118,6 +125,17 @@ struct Signature
 
 type Functions = Vec<Signature>
 
+struct Namespace
+{
+    alias: Text,
+    types: Types,
+    functions: Functions,
+    typeStart: Int,
+    functionStart: Int
+}
+
+type Namespaces = Vec<Namespace>
+
 struct Scope
 {
     types: Types,
@@ -126,7 +144,10 @@ struct Scope
     imports: Names,
     pending: Functions,
     indexed: Bool,
-    total: Bool
+    total: Bool,
+    aliases: Namespaces,
+    typeStart: Int,
+    functionStart: Int
 }
 
 struct ReadType
@@ -150,7 +171,10 @@ fn emptyUnit() -> Scope
         Names_empty(),
         Functions_empty(),
         false,
-        false
+        false,
+        Namespaces_empty(),
+        0,
+        0
     )
 }
 
@@ -631,7 +655,14 @@ fn readType(u: Scope, c: Cursor) -> ReadType
         }
         else
         {
-            simpleType(u, c)
+            if qualified(u, c)
+            {
+                qualifiedType(u, c)
+            }
+            else
+            {
+                simpleType(u, c)
+            }
         }
     }
 }
@@ -1015,5 +1046,123 @@ fn unitName(c: Cursor) -> Text
     else
     {
         next(c)
+    }
+}
+
+fn importTail(c: Cursor) -> Cursor
+{
+    let after = path(c);
+    if ok(after) && next(after) == "as"
+    {
+        checkedName(take(after, 1))
+    }
+    else
+    {
+        after
+    }
+}
+
+fn importName(c: Cursor) -> Text
+{
+    if ok(c) && at(c, 1) == "."
+    {
+        importName(take(c, 2))
+    }
+    else
+    {
+        if at(c, 1) == "as"
+        {
+            at(c, 2)
+        }
+        else
+        {
+            next(c)
+        }
+    }
+}
+
+fn retainBoundary(u: Scope) -> Scope
+{
+    with_Scope_functionStart(
+        with_Scope_typeStart(u, Types_len(Scope_types(u))),
+        Functions_len(Scope_functions(u))
+    )
+}
+
+fn imported(u: Scope, alias: Text, from: Scope) -> Scope
+{
+    let space = Namespace(
+        alias,
+        Scope_types(from),
+        Scope_functions(from),
+        Scope_typeStart(from),
+        Scope_functionStart(from)
+    );
+    with_Scope_aliases(u, Namespaces_push(Scope_aliases(u), space))
+}
+
+fn namespace(xs: Namespaces, n: Text, i: Int) -> Namespace
+{
+    if i >= Namespaces_len(xs)
+    {
+        Namespace("", Types_empty(), Functions_empty(), 0, 0)
+    }
+    else
+    {
+        if Namespace_alias(Namespaces_get(xs, i)) == n
+        {
+            Namespaces_get(xs, i)
+        }
+        else
+        {
+            namespace(xs, n, i + 1)
+        }
+    }
+}
+
+fn hasAlias(u: Scope, n: Text) -> Bool
+{
+    Namespace_alias(namespace(Scope_aliases(u), n, 0)) != ""
+}
+
+fn qualified(u: Scope, c: Cursor) -> Bool
+{
+    at(c, 1) == "." && adjacent(c) && adjacent(take(c, 1))
+        && hasAlias(u, next(c))
+}
+
+fn qualifiedFunction(u: Scope, c: Cursor) -> Signature
+{
+    let ns = namespace(Scope_aliases(u), next(c), 0);
+    let found = functionAt(
+        Namespace_functions(ns),
+        at(c, 2),
+        Namespace_functionStart(ns)
+    );
+    if prefix(Signature_target(found), "bind_")
+    {
+        Signature("", Fields_empty(), "", "")
+    }
+    else
+    {
+        found
+    }
+}
+
+fn qualifiedType(u: Scope, c: Cursor) -> ReadType
+{
+    let ns = namespace(Scope_aliases(u), next(c), 0);
+    let target = sourceAt(
+        Namespace_types(ns),
+        at(c, 2),
+        Namespace_typeStart(ns)
+    );
+    if TypeDef_name(target) == ""
+    {
+        ReadType(fail(c, cat("unknown qualified type ", at(c, 2))), "")
+    }
+    else
+    {
+        ReadType(take(c, 3), TypeDef_name(target))
     }
 }

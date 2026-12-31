@@ -1,0 +1,46 @@
+unit sample.refutable
+
+function result (input of type Pair (Maybe Text) (Maybe Text)) -> Text is
+  first matching case of input:
+    when Pair (Present body) Absent then body
+    when Pair Absent error then prelude.fromMaybe "empty" error
+    when Pair (Present body) (Present error) then body ++ error
+  end case
+end function
+
+function single (xs of type List (Maybe Text)) -> Text is
+  first matching case of xs:
+    when Cons (Present value) Nil then value
+    otherwise "missing"
+  end case
+end function
+
+function both (xs of type List (Maybe Text)) -> Text is
+  first matching case of xs:
+    when Cons (Present a) (Cons (Present b) rest) then a ++ b
+    otherwise "missing"
+  end case
+end function
+
+law "|All four optional combinations retain their own values| is
+  definition:
+    for all (a of type Text) (b of type Text) =>
+      result (Pair (Present a) Absent) = a and
+      result (Pair Absent (Present b)) = b and
+      result (Pair Absent Absent) = "empty" and
+      result (Pair (Present a) (Present b)) = a ++ b
+    end for all
+  end definition
+end law
+
+law "|Check the length before reading each payload| is
+  definition:
+    single [] = "missing" and single [Absent] = "missing" and
+    single [Present "yes"] = "yes" and single [Present "no", Absent] = "missing" and
+    both [] = "missing" and both [Present "a"] = "missing" and
+    both [Absent, Present "b"] = "missing" and both [Present "a", Absent] = "missing" and
+    both [Present "a", Present "b", Absent] = "ab"
+  end definition
+end law
+
+end unit

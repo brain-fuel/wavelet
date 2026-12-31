@@ -47,6 +47,11 @@ import LawUnit (
     signature,
     path,
     unitName,
+    hasAlias,
+    imported,
+    retainBoundary,
+    importTail,
+    importName,
     upcoming,
     hasName,
     readData,
@@ -2206,7 +2211,42 @@ fn resolve(c: Cursor, s: State, n: Text) -> Progress
     }
     else
     {
-        selectName(want(path(c), "("), s, PriorUnit_scope(Units_get(prev, i)))
+        importing(
+            s,
+            c,
+            importName(c),
+            importTail(c),
+            PriorUnit_scope(Units_get(prev, i))
+        )
+    }
+}
+
+fn importing(s: State, c: Cursor, alias: Text, after: Cursor, from: Scope) ->
+    Progress
+{
+    let u = State_scope(s);
+    let more = with_State_scope(s, imported(u, alias, from));
+    if !ok(after)
+    {
+        error(after, "invalid import")
+    }
+    else
+    {
+        if hasAlias(u, alias) || alias == "prelude"
+        {
+            error(c, cat("duplicate or reserved alias ", alias))
+        }
+        else
+        {
+            if next(after) == "("
+            {
+                selectName(take(after, 1), more, from)
+            }
+            else
+            {
+                MoreDeclarations(after, more)
+            }
+        }
     }
 }
 
@@ -2239,7 +2279,10 @@ fn selectName(c: Cursor, s: State, from: Scope) -> Progress
             {
                 selected(
                     checkedName(c),
-                    with_State_scope(s, includeName(scope, d, f)),
+                    with_State_scope(
+                        s,
+                        retainBoundary(includeName(scope, d, f))
+                    ),
                     from
                 )
             }

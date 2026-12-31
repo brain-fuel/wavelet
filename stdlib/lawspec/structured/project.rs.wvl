@@ -22,6 +22,7 @@ import LawUnit (
     path,
     next,
     unitName,
+    importTail,
     checkedName,
     number,
     integer
@@ -294,7 +295,19 @@ fn dependency(db: Index, src: Source, c: Cursor) -> Index
         unitName(c),
         location(Source_file(src), c)
     );
-    selection(db, src, edge, want(path(c), "("))
+    let after = importTail(c);
+    if next(after) == "("
+    {
+        selection(db, src, edge, take(after, 1))
+    }
+    else
+    {
+        imports(
+            db,
+            with_Source_imports(src, Edges_push(Source_imports(src), edge)),
+            after
+        )
+    }
 }
 
 fn checkSelections(src: Source, picks: Selections, i: Int) -> Text
