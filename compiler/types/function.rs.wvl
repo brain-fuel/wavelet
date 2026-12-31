@@ -15,6 +15,7 @@ import TypeData (
     Value,
     named,
     borrowed,
+    transient,
     linear_ty,
     result_type
 )
@@ -121,9 +122,26 @@ fn clauses(c: Context, n: Node, result: Ty, phase: Text, i: Int) -> Context
     }
 }
 
+// Do not introduce another binding for a bare mutable handle or grant.
+// Calls and branch expressions may perform an update and return the handle.
+// Read-only borrows can be shared. Lookup already transfers linear values.
 fn assignment(item: Node, v: Value) -> Context
 {
-    define(Value_state(v), item, Node_value(item), Value_ty(v))
+    let t = Value_ty(v);
+    let c = Value_state(v);
+    let source = operand(item, 0);
+    if transient(t) && !borrowed(t) && Node_tag(source) == "var"
+    {
+        fail_at(
+            c,
+            item,
+            text_concat("cannot alias transient resource ", Ty_name(t))
+        )
+    }
+    else
+    {
+        define(c, item, Node_value(item), t)
+    }
 }
 
 fn lets(c: Context, n: Node, i: Int) -> Context

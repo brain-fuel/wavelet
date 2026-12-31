@@ -1,0 +1,16 @@
+module GrantAlias
+grants
+
+export
+    main
+
+fn inspect(tree: Directory) -> Int needs { Files }
+{
+    let alias = tree;
+    source_count(alias)
+}
+
+fn main() -> Int
+{
+    42
+}

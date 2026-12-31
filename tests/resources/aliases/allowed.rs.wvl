@@ -1,0 +1,46 @@
+module Allowed
+
+export
+    main
+
+struct Directory
+{
+    value: Int
+}
+
+type Numbers = Vec<Int>
+
+fn value(x: Int) -> Int
+{
+    let ticket = linear(x);
+    let moved = ticket;
+    let kept = consume(moved);
+    let shared = borrow(kept);
+    let other = shared;
+    let n = read(other);
+    let copy = n;
+    let record = Directory(copy);
+    let another = record;
+    let xs = Numbers_push(Numbers_empty(), Directory_value(another));
+    let ys = xs;
+    Numbers_get(ys, 0) + read(shared)
+}
+
+fn choose(useFirst: Bool) -> Stack needs { State }
+{
+    if useFirst
+    {
+        stack_new()
+    }
+    else
+    {
+        stack_new()
+    }
+}
+
+fn main() -> Int needs { State }
+{
+    let storage = choose(true);
+    let pushed = stack_push(storage, value(21));
+    stack_pop(pushed)
+}

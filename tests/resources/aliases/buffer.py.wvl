@@ -1,0 +1,5 @@
+def main() -> Int needs State:
+    data = buffer_new()
+    duplicate = data
+    written = buffer_append(data, utf8("42"))
+    return byte_len(buffer_freeze(duplicate)) + 40

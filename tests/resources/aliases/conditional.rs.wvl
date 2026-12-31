@@ -1,0 +1,24 @@
+module ConditionalUpdate
+
+export
+    main
+
+// The compiler's Wasm emitter threads a handle through a conditional
+// update. No second bare handle is bound here.
+fn update(a: Stack, flag: Bool) -> Int needs { State }
+{
+    let updated = if flag
+    {
+        stack_push(a, 42)
+    }
+    else
+    {
+        a
+    };
+    stack_pop(updated)
+}
+
+fn main() -> Int needs { State }
+{
+    update(stack_new(), true)
+}

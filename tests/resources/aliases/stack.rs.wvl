@@ -1,0 +1,12 @@
+module StackAlias
+
+export
+    main
+
+fn main() -> Int needs { State }
+{
+    let s = stack_new();
+    let q = s;
+    let held = stack_push(s, 42);
+    stack_pop(q)
+}
