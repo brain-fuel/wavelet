@@ -1,0 +1,10 @@
+foreign ProbeHost "transaction-probe/host.mjs"
+{
+    fn startWrite() -> Int
+    fn stageRow(Int) -> Bool
+    fn cancelled(Int) -> Bool
+    fn commitWrite(Int) -> Bool
+    fn undoWrite(Int) -> Bool
+    fn retireWrite(Int) -> Bool
+    fn releasePeer() -> Bool
+}

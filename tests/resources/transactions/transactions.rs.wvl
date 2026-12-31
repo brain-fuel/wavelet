@@ -1,0 +1,193 @@
+module Transactions
+
+import ProbeHost (
+    startWrite,
+    stageRow,
+    cancelled,
+    commitWrite,
+    undoWrite,
+    retireWrite,
+    releasePeer
+)
+
+export
+    publish,
+    publishOnce,
+    refuse,
+    crash
+
+struct Ticket
+{
+    id: Int
+}
+
+type View = borrow Ticket
+type Operation = fn(View) -> Bool
+
+enum Outcome
+{
+    Done,
+    Refused,
+    Interrupted,
+    Busy,
+    Retired
+}
+
+fn describe(outcome: Outcome) -> Text
+{
+    cases(
+        outcome,
+        Done(), "committed",
+        Refused(), "refused",
+        Interrupted(), "cancelled",
+        Busy(), "busy",
+        Retired(), "retired"
+    )
+}
+
+fn retired(closed: Bool) -> Outcome
+    requires
+    {
+        closed
+    }
+{
+    Retired()
+}
+
+fn undone(cancel: Bool, rolledBack: Bool) -> Outcome
+    requires
+    {
+        rolledBack
+    }
+{
+    if cancel
+    {
+        Interrupted()
+    }
+    else
+    {
+        Refused()
+    }
+}
+
+// A lost acknowledgement may mean the row is durable. Retire the connection
+// and stop here. Retrying could duplicate the write.
+fn finish(id: Int, approved: Bool) -> Outcome
+{
+    let stop = cancelled(id);
+    if stop || !approved
+    {
+        undone(stop, undoWrite(id))
+    }
+    else
+    {
+        if commitWrite(id)
+        {
+            Done()
+        }
+        else
+        {
+            retired(retireWrite(id))
+        }
+    }
+}
+
+fn scoped(action: Operation, id: Int) -> Outcome
+{
+    let ticket = Ticket(id);
+    let owner = linear(ticket);
+    let approved = action(borrow(ticket));
+    finish(Ticket_id(consume(owner)), approved)
+}
+
+fn attempt(action: Operation) -> Outcome
+{
+    let id = startWrite();
+    if id > 0
+    {
+        scoped(action, id)
+    }
+    else
+    {
+        if id == 0
+        {
+            Busy()
+        }
+        else
+        {
+            Retired()
+        }
+    }
+}
+
+// Release the test fixture's competing writer at this deterministic boundary.
+// Only a failed BEGIN is safe to retry, once, before any callback ran.
+fn retry(action: Operation) -> Text
+{
+    if releasePeer()
+    {
+        text_concat("busy then ", describe(attempt(action)))
+    }
+    else
+    {
+        "busy"
+    }
+}
+
+fn run(action: Operation) -> Text
+{
+    let first = attempt(action);
+    cases(
+        first,
+        Busy(), retry(action),
+        Done(), describe(first),
+        Refused(), describe(first),
+        Interrupted(), describe(first),
+        Retired(), describe(first)
+    )
+}
+
+fn stage(view: View) -> Bool
+{
+    stageRow(Ticket_id(read(view)))
+}
+
+fn reject(view: View) -> Bool
+{
+    let inserted = stage(view);
+    false
+}
+
+fn invalid(ok: Bool) -> Bool
+    requires
+    {
+        !ok
+    }
+{
+    false
+}
+
+fn trap(view: View) -> Bool
+{
+    invalid(stage(view))
+}
+
+fn publishOnce() -> Text
+{
+    describe(attempt(stage))
+}
+
+fn publish() -> Text
+{
+    run(stage)
+}
+
+fn refuse() -> Text
+{
+    run(reject)
+}
+
+fn crash() -> Text
+{
+    run(trap)
+}
