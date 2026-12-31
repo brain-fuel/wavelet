@@ -1,0 +1,58 @@
+module RecordTrace
+
+import Wrappers (
+    Key,
+    Stamp,
+    Receipt,
+    Holder,
+    observe,
+    moveKey,
+    recover,
+    advance
+)
+
+export
+    main
+
+fn checkKey(owner: Holder, original: Key) -> Bool
+{
+    Key_id(consume(owner)) == Key_id(original)
+}
+
+fn update(r: Receipt, active: Bool) -> Receipt
+{
+    if active
+    {
+        advance(r)
+    }
+    else
+    {
+        r
+    }
+}
+
+// A user-defined helper with a generated-looking name must still run.
+fn Stamp_bonus(value: Stamp) -> Int
+{
+    Stamp_value(value) + 2
+}
+
+fn main() -> Int needs { State }
+{
+    let key = Key(fresh_resource());
+    let same = checkKey(moveKey(linear(key), 32), key);
+    let other = checkKey(linear(Key(fresh_resource())), key);
+    let base = Stamp(40);
+    let receipt = update(linear(base), false);
+    let next = recover(update(receipt, true));
+    let stamp = borrow(next);
+    if same && !other && observe(stamp) == 41
+        && observe(stamp) == Stamp_value(next)
+    {
+        Stamp_bonus(base)
+    }
+    else
+    {
+        0
+    }
+}

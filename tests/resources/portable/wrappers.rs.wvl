@@ -1,0 +1,56 @@
+module Wrappers
+
+export
+    Key,
+    Stamp,
+    Receipt,
+    Holder,
+    observe,
+    moveKey,
+    recover,
+    advance
+
+struct Key
+{
+    id: ResourceId
+}
+
+struct Stamp
+{
+    value: Int
+}
+
+type Receipt = linear Stamp
+type Holder = linear Key
+type View = borrow Stamp
+
+fn observe(stamp: View) -> Int
+{
+    Stamp_value(read(stamp))
+}
+
+fn moveKey(owner: Holder, depth: Int) -> Holder
+    requires
+    {
+        depth >= 0
+    }
+{
+    if depth == 0
+    {
+        owner
+    }
+    else
+    {
+        moveKey(owner, depth - 1)
+    }
+}
+
+fn recover(r: Receipt) -> Stamp
+{
+    consume(r)
+}
+
+fn advance(r: Receipt) -> Receipt
+{
+    linear(Stamp(Stamp_value(recover(r)) + 1))
+}

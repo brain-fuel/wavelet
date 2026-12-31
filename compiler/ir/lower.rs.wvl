@@ -9,7 +9,11 @@ import TypeData (
     Names,
     Globals,
     World,
-    NamesByOp
+    NamesByOp,
+    Layouts,
+    NameSet,
+    named,
+    result_type
 )
 import IRData (
     Regs,
@@ -32,7 +36,78 @@ import IRData (
 )
 
 export
-    lower
+    lower,
+    lowerRecords,
+    Records,
+    noRecords,
+    recordValue
+
+// Only nominal one-field structs with a known scalar representation
+// are indexed. The JS path and stage tools leave this table empty.
+struct Records
+{
+    carriers: NamesByOp,
+    getters: NamesByOp
+}
+
+struct Plan
+{
+    world: World,
+    types: Args,
+    optimize: Bool,
+    records: Records,
+    links: NamesByOp
+}
+
+fn noRecords() -> Records
+{
+    Records(NamesByOp_empty(), NamesByOp_empty())
+}
+
+fn recordValue(records: Records, t: Ty) -> Ty
+{
+    let values = Records_carriers(records);
+    if Ty_kind(t) == "name" && NamesByOp_has(values, Ty_name(t))
+    {
+        named(NamesByOp_get(values, Ty_name(t)))
+    }
+    else
+    {
+        t
+    }
+}
+
+// Only generated unary operations may disappear. A helper imported
+// through a type alias can have the same spelling as a field getter.
+fn fieldOperation(env: Plan, key: Text, sig: Ty) -> Bool
+{
+    let w = Plan_world(env);
+    let records = Plan_records(env);
+    let links = Plan_links(env);
+    let path = Ty_name(result_type(sig));
+    let arg = Ty_name(Args_get(Ty_args(sig), 0));
+    if NameSet_has(World_constructors(w), key)
+    {
+        NamesByOp_has(Records_carriers(records), path)
+            && (!NamesByOp_has(links, key) || NamesByOp_get(links, key) == path)
+    }
+    else
+    {
+        !NamesByOp_has(links, key) && Layouts_has(World_layouts(w), arg)
+            && NamesByOp_has(Records_getters(records), arg)
+            && NamesByOp_get(Records_getters(records), arg) == key
+    }
+}
+
+fn directField(env: Plan, n: Node) -> Bool
+{
+    let globals = World_globals(Plan_world(env));
+    let key = Node_value(n);
+    arity(n) == 1 && NamesByOp_len(Records_carriers(Plan_records(env))) > 0
+        && Globals_has(globals, key)
+        && Args_len(Ty_args(Globals_get(globals, key))) == 1
+        && fieldOperation(env, key, Globals_get(globals, key))
+}
 
 fn wrapper(w: World, k: Text) -> Bool
 {
@@ -175,11 +250,14 @@ fn advance(s: State, k: Int) -> State
     with_State_cursor(s, State_cursor(s) + k)
 }
 
-fn emit(env: Environment, n: Node, first: Int, step: Step) -> State
+fn emit(env: Plan, n: Node, first: Int, step: Step) -> State
 {
     let s = Step_state(step);
-    let w = Environment_world(env);
-    let t = erased(Args_get(Environment_types(env), State_cursor(s)));
+    let w = Plan_world(env);
+    let t = recordValue(
+        Plan_records(env),
+        erased(Args_get(Plan_types(env), State_cursor(s)))
+    );
     let code = State_code(s);
     let args = Step_inputs(step);
     let op = opcode(w, n, Node_tag(n), t, code, args);
@@ -193,7 +271,8 @@ fn emit(env: Environment, n: Node, first: Int, step: Step) -> State
         Node_line(n),
         Node_column(n)
     );
-    if Node_tag(n) == "call" && wrapper(w, Node_value(n))
+    if Node_tag(n) == "call"
+        && (wrapper(w, Node_value(n)) || directField(env, n))
     {
         advance(s, 1)
     }
@@ -203,19 +282,13 @@ fn emit(env: Environment, n: Node, first: Int, step: Step) -> State
     }
 }
 
-fn next_arg(
-    env: Environment,
-    n: Node,
-    i: Int,
-    state: State,
-    args: Regs,
-    tests: Tests
-) -> Step
+fn next_arg(env: Plan, n: Node, i: Int, state: State, args: Regs, tests: Tests)
+    -> Step
 {
     operands(env, n, i + 1, Step(state, append_arg(state, args), tests))
 }
 
-fn operands(env: Environment, n: Node, i: Int, prev: Step) -> Step
+fn operands(env: Plan, n: Node, i: Int, prev: Step) -> Step
 {
     if i == arity(n)
     {
@@ -223,7 +296,7 @@ fn operands(env: Environment, n: Node, i: Int, prev: Step) -> Step
     }
     else
     {
-        if i % 2 == 1 && is_switch(Environment_world(env), n)
+        if i % 2 == 1 && is_switch(Plan_world(env), n)
         {
             operands(
                 env,
@@ -233,7 +306,7 @@ fn operands(env: Environment, n: Node, i: Int, prev: Step) -> Step
                     prev,
                     Tests_push(
                         Step_tests(prev),
-                        pattern_test(Environment_world(env), operand_at(n, i))
+                        pattern_test(Plan_world(env), operand_at(n, i))
                     )
                 )
             )
@@ -252,10 +325,9 @@ fn operands(env: Environment, n: Node, i: Int, prev: Step) -> Step
     }
 }
 
-fn unary(env: Environment, n: Node, first: Int, s: State, replacement: Text) ->
-    State
+fn unary(env: Plan, n: Node, first: Int, s: State, replacement: Text) -> State
 {
-    let ty = Args_get(Environment_types(env), State_cursor(s) + 1);
+    let ty = Args_get(Plan_types(env), State_cursor(s) + 1);
     let op = Op(
         replacement,
         "",
@@ -276,9 +348,9 @@ fn unary(env: Environment, n: Node, first: Int, s: State, replacement: Text) ->
     }
 }
 
-fn lower_expr(env: Environment, n: Node, s: State) -> State
+fn lower_expr(env: Plan, n: Node, s: State) -> State
 {
-    let replacement = if Environment_optimize(env)
+    let replacement = if Plan_optimize(env)
     {
         optimization(n)
     }
@@ -323,7 +395,7 @@ fn bind_root(s: State, item: Node) -> State
     )
 }
 
-fn phase(env: Environment, n: Node, tag: Text, i: Int, s: State) -> State
+fn phase(env: Plan, n: Node, tag: Text, i: Int, s: State) -> State
 {
     if i == arity(n)
     {
@@ -365,6 +437,23 @@ fn params(n: Node, i: Int, names: Names) -> Names
 
 fn lower(env: Environment, n: Node) -> Block
 {
+    lowerRecords(env, n, noRecords(), NamesByOp_empty())
+}
+
+fn lowerRecords(
+    source: Environment,
+    n: Node,
+    records: Records,
+    links: NamesByOp
+) -> Block
+{
+    let env = Plan(
+        Environment_world(source),
+        Environment_types(source),
+        Environment_optimize(source),
+        records,
+        links
+    );
     let initial = State(Ops_empty(), 0, Roots_empty());
     let pre = phase(env, n, "requires", 0, initial);
     let assignments = phase(env, n, "let", 0, pre);

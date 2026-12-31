@@ -16,6 +16,12 @@ then consumes a linear receipt and detects its repeated return. Reading
 the old view still yields the original stamp after the caller computes
 a new one.
 
+The [record trace](records.rs.wvl) uses [nominal wrappers](wrappers.rs.wvl)
+for the pool identity and the slot stamp. It passes an owned key across
+32 calls, rejects a different identity, and checks that advancing the
+owned stamp leaves the original value unchanged. An immutable view
+reads the new stamp twice.
+
 From the checkout, run the suite with a compiler rebuilt from this tree.
 Omit the target names to include all nine targets. The native targets
 require the [platform tools](../../../docs/targets.md).
@@ -28,6 +34,8 @@ bash tests/resources/portable/check.sh "$WVL" go wasm
 "$WVL" run --target wasm --entry BorrowTrace.main \
     stdlib/resources/pool_protocol.rs.wvl tests/resources/portable/transfer.rs.wvl \
     tests/resources/portable/receipt.rs.wvl tests/resources/portable/borrow.rs.wvl
+"$WVL" run --target wasm --entry RecordTrace.main \
+    tests/resources/portable/wrappers.rs.wvl tests/resources/portable/records.rs.wvl
 ```
 
 ## What is enforced
@@ -44,13 +52,25 @@ checker forbids returning a view, capturing one in a closure, storing
 it in a collection or record, or borrowing a linear owner directly.
 Entry points require an ordinary supported result and no parameters.
 
-The script requires both traces to return 42 on each target. It checks
+A struct with exactly one plain `Int` or `ResourceId` field can cross
+checked helper boundaries as a value, a linear owner or a borrowed
+input. The scalar targets lower a direct constructor or generated
+getter to its one operand. They preserve the operand's evaluation and
+effects. The compiler indexes actual struct declarations by qualified
+type. It checks the nominal types and ownership rules before lowering,
+so equal representations do not make two structs interchangeable.
+The linear wrapper surrounds the whole record. Storing a linear or
+borrowed field inside a record remains invalid.
+
+The script requires all three traces to return 42 on each target. It checks
 that compilation fails for escaped borrows, invalid reads, duplicate
 use, abandoned values, mismatched paths, raw values in place of owners,
 wrong payload types, nested owners, direct comparisons, missing effects,
 and invalid entry interfaces. It checks for a diagnostic and the absence
 of an output file. The eight scalar backends must also reject helper
-signatures involving borrowed records, one-use closures or linear records.
+signatures involving nested and multi-field structs, enum payloads or
+one-use closures. The generated record update function (`with_…`)
+remains unsupported on these targets.
 
 This is static ownership of checked Wavelet bindings. A raw integer or
 identity can be copied before wrapping, after consumption or by

@@ -88,18 +88,51 @@ fixture viewMismatch 'type Ref=borrow Int
 fn inspect(r:Ref)->Int{read(r)}
 fn main()->Int needs {State}{inspect(borrow(fresh_resource()))}'
 
-# Record borrows and other unsupported signatures stay out of the scalar ABI.
-fixture borrowed 'struct Pair{key:Int}
+
+# Nominal and ownership checks must precede representation changes.
+fixture ownerUse 'struct Stamp{value:Int}
+type Owned=linear Stamp
+fn main()->Int{let r=linear(Stamp(21));Stamp_value(consume(r))+Stamp_value(consume(r))}'
+fixture ownerLoss 'struct Stamp{value:Int}
+fn main()->Int{let r=linear(Stamp(42));42}'
+fixture nominal 'struct A{v:Int}
+struct B{v:Int}
+fn main()->Int{A_v(B(42))}'
+fixture fieldAccess 'struct A{v:Int}
+fn main()->Int{A_v(linear(A(42)))}'
+fixture keyRaw 'struct A{v:ResourceId}
+fn main()->Int{let key=A(42);42}'
+fixture recordOutput 'struct A{v:Int}
+fn main()->A{A(42)}'
+fixture linearRecord 'struct A{v:Int}
+type Owned=linear A
+fn main()->Owned{linear(A(42))}'
+fixture noSetter 'struct A{v:Int}
+fn main()->Int{A_v(with_A_v(A(2),42))}'
+fixture nestedStruct 'struct A{v:Int}
+struct B{a:A}
+fn nested(r:B)->Int{A_v(B_a(r))}
+fn main()->Int{nested(B(A(42)))}'
+fixture variant 'enum V{Just(value:Int)}
+fn get(v:V)->Int{42}
+fn main()->Int{get(Just(42))}'
+fixture ownerEscape 'struct A{v:Int}
+type View=borrow A
+fn leak(v:View)->View{v}
+fn main()->Int{42}'
+
+# Multi-field records remain outside the scalar ABI.
+fixture borrowed 'struct Pair{key:Int, other:Int}
 type Ref=borrow Pair
 fn get(r:Ref)->Int {Pair_key(read(r))}
-fn main()->Int {get(borrow(Pair(42)))}'
+fn main()->Int {get(borrow(Pair(42,1)))}'
 fixture once 'type Once=once fn(Int)->Int
 fn use(f:Once)->Int { invoke(f,42) }
 fn main()->Int {42}'
-fixture record 'struct Pair {key:Int}
+fixture record 'struct Pair {key:Int, other:Int}
 type Owner=linear Pair
 fn take(p:Owner)->Int {Pair_key(consume(p))}
-fn main()->Int {take(linear(Pair(42)))}'
+fn main()->Int {take(linear(Pair(42,1)))}'
 
 reject() {
     local id=$1 expected=$2
@@ -125,10 +158,16 @@ for target do
         echo "$target borrow returned $answer" >&2
         exit 1
     fi
-    for id in duplicate moved twice sameCall; do
+    answer=$("$compiler" run --target "$target" --entry RecordTrace.main \
+        "$base/wrappers.rs.wvl" "$base/records.rs.wvl")
+    if [[ "$answer" != 42 ]]; then
+        echo "$target record transfer returned $answer" >&2
+        exit 1
+    fi
+    for id in duplicate moved twice sameCall ownerUse; do
         reject "$id" 'duplicate linear use'
     done
-    for id in abandoned lostTicket dropped; do
+    for id in abandoned lostTicket dropped ownerLoss; do
         reject "$id" 'unconsumed linear values'
     done
     reject branch 'branches consume different linear values'
@@ -152,13 +191,19 @@ for target do
     reject borrowCollection 'invalid collection element'
     reject rawView ': expected'
     reject viewMismatch ': expected'
-    for id in output tokenOutput input tokenInput borrowInput keyInput; do
+    reject nominal 'expected Reject.A'
+    reject fieldAccess 'expected Reject.A'
+    reject keyRaw 'expected ResourceId'
+    reject ownerEscape 'invalid or cyclic signature leak'
+    for id in output tokenOutput input tokenInput borrowInput keyInput \
+        recordOutput linearRecord; do
         reject "$id" 'expected an exported nullary entry'
     done
     if [[ "$target" != js ]]; then
-        for id in borrowed once record; do
+        reject noSetter 'unsupported call with_A_v'
+        for id in borrowed once record nestedStruct variant; do
             reject "$id" 'unsupported signature'
         done
     fi
-    echo "$target linear handoff, immutable borrow and rejection checks passed"
+    echo "$target linear transfer, scalar views, record wrappers and rejection checks passed"
 done

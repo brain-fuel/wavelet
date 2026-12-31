@@ -63,7 +63,10 @@ import IRData (
     Environment
 )
 import IRLower (
-    lower
+    lowerRecords,
+    Records,
+    noRecords,
+    recordValue
 )
 import IRValidate (
     validate
@@ -113,7 +116,8 @@ struct Output
     error: Text,
     collecting: Bool,
     scoped: Bool,
-    procedures: Procedures
+    procedures: Procedures,
+    records: Records
 }
 
 struct ModuleInput
@@ -213,7 +217,8 @@ fn compile_project(
         "",
         false,
         mode == "build" && Graph_granted(g),
-        Procedures_empty()
+        Procedures_empty(),
+        noRecords()
     );
     if Project_error(project) != ""
     {
@@ -315,7 +320,12 @@ fn checked(m: ModuleInput, n: Node, out: Output, c: Context) -> Output
     }
     else
     {
-        lowered(m, n, out, lower(env, n))
+        lowered(
+            m,
+            n,
+            out,
+            lowerRecords(env, n, Output_records(out), ModuleInput_links(m))
+        )
     }
 }
 
@@ -464,19 +474,98 @@ fn moduleInput(src: Source, iface: Interface, collecting: Bool, ends: Endings)
     ModuleInput(src, iface, links, ends)
 }
 
+// Index the actual struct declarations, using resolved field types.
+// A similarly shaped enum, nested record or ordinary helper cannot
+// introduce a carrier by matching a spelling or an arity.
+fn scalarRecord(src: Source, w: World, n: Node, r: Records) -> Records
+{
+    let key = Node_value(n);
+    let sig = Globals_get(World_globals(w), key);
+    let path = join(unit_name(src), ".", key);
+    let carrier = scalarPayload(Args_get(Ty_args(sig), 0));
+    if carrier != "" && Ty_name(result_type(sig)) == path
+    {
+        Records(
+            NamesByOp_put(Records_carriers(r), path, carrier),
+            NamesByOp_put(
+                Records_getters(r),
+                path,
+                join(key, "_", Node_value(child(n, 0)))
+            )
+        )
+    }
+    else
+    {
+        r
+    }
+}
+
+fn localRecords(src: Source, w: World, i: Int, r: Records) -> Records
+{
+    if i == declarations(src)
+    {
+        r
+    }
+    else
+    {
+        localRecords(
+            src,
+            w,
+            i + 1,
+            if Node_tag(item(src, i)) == "struct" && shape(item(src, i)) == 1
+            {
+                scalarRecord(src, w, item(src, i), r)
+            }
+            else
+            {
+                r
+            }
+        )
+    }
+}
+
+fn projectRecords(files: Files, units: Units, i: Int, r: Records) -> Records
+{
+    if i == Files_len(files)
+    {
+        r
+    }
+    else
+    {
+        projectRecords(
+            files,
+            units,
+            i + 1,
+            localRecords(
+                Files_get(files, i),
+                Interface_world(Units_get(units, i)),
+                0,
+                r
+            )
+        )
+    }
+}
+
 // Only called for checked procedures. IRLower uses the underlying
 // scalar for linear/consume and borrow/read. Borrowed values may
 // cross a helper boundary only as inputs. Keep the declared type
 // at the entry boundary even if entry validation later changes.
-fn scalarCarrier(t: Ty, entry: Bool, input: Bool) -> Text
+fn scalarCarrier(r: Records, t: Ty, entry: Bool, input: Bool) -> Text
 {
     if !entry && (Ty_kind(t) == "linear" || (input && Ty_kind(t) == "borrow"))
     {
-        scalarPayload(Args_get(Ty_args(t), 0))
+        scalarPayload(recordValue(r, Args_get(Ty_args(t), 0)))
     }
     else
     {
-        Ty_name(t)
+        if entry
+        {
+            Ty_name(t)
+        }
+        else
+        {
+            Ty_name(recordValue(r, t))
+        }
     }
 }
 
@@ -493,7 +582,8 @@ fn scalarPayload(t: Ty) -> Text
     }
 }
 
-fn parameters(args: Args, i: Int, names: Names, entry: Bool) -> Names
+fn parameters(r: Records, args: Args, i: Int, names: Names, entry: Bool) ->
+    Names
 {
     if i == Args_len(args)
     {
@@ -502,9 +592,10 @@ fn parameters(args: Args, i: Int, names: Names, entry: Bool) -> Names
     else
     {
         parameters(
+            r,
             args,
             i + 1,
-            Names_push(names, scalarCarrier(Args_get(args, i), entry, true)),
+            Names_push(names, scalarCarrier(r, Args_get(args, i), entry, true)),
             entry
         )
     }
@@ -519,16 +610,35 @@ fn collect(files: Files, project: Project, entry: Text) -> Output
         Project_error(project),
         true,
         false,
-        Procedures_empty()
+        Procedures_empty(),
+        noRecords()
     );
-    if Project_error(project) == ""
-        && Units_len(Project_units(project)) != Files_len(files)
+    if Project_error(project) != ""
     {
-        with_Output_error(start, "incomplete interface set")
+        start
     }
     else
     {
-        buildModules(files, Project_units(project), start)
+        if Units_len(Project_units(project)) != Files_len(files)
+        {
+            with_Output_error(start, "incomplete interface set")
+        }
+        else
+        {
+            buildModules(
+                files,
+                Project_units(project),
+                with_Output_records(
+                    start,
+                    projectRecords(
+                        files,
+                        Project_units(project),
+                        0,
+                        noRecords()
+                    )
+                )
+            )
+        }
     }
 }
 
@@ -544,8 +654,8 @@ fn appendBlock(m: ModuleInput, n: Node, block: Block, out: Output, found: Bool)
     let proc = Procedure(
         block,
         name,
-        parameters(Ty_args(sig), 0, Names_empty(), entry),
-        scalarCarrier(result_type(sig), entry, false),
+        parameters(Output_records(out), Ty_args(sig), 0, Names_empty(), entry),
+        scalarCarrier(Output_records(out), result_type(sig), entry, false),
         entry,
         ModuleInput_links(m)
     );
