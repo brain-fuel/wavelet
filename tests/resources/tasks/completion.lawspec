@@ -2,6 +2,8 @@ unit resources.completion
 
 canSettle of type Bool -> Int32 -> Int32 -> Bool -> Bool -> Bool
 mayReuse of type Int32 -> Bool -> Bool -> Bool
+observe of type Int32 -> Int32 -> Int32 -> Int32
+retire of type Bool -> Int32 -> Int32 -> Int32 -> Bool
 
 law "|Only the holder of the completion obligation can return a slot| is
   definition:
@@ -33,6 +35,51 @@ law "|Only acknowledged cleanup may hand a slot to a pending request| is
         mayReuse n true false and not (mayReuse n false false) and not (mayReuse
           n true true) and not (mayReuse n false true)
       end let
+    end for all
+  end definition
+end law
+
+law "|The deadline itself is already too late for reuse| is
+  definition:
+    for all (key of type UInt16) =>
+      let limit = Int32 key + 2 in
+        not (retire true limit 0 (limit - 1)) and retire true limit 0 limit and
+          retire true limit 0 (limit + 1) and retire false limit 0 (limit - 1)
+      end let
+    end for all
+  end definition
+end law
+
+law "|An observed expiration survives a later early timestamp| is
+  definition:
+    for all (key of type UInt16) =>
+      let limit = Int32 key + 1 in
+        let expired = observe limit 0 limit in
+          expired = limit and observe limit expired 0 = limit and retire true
+            limit expired 0
+        end let
+      end let
+    end for all
+  end definition
+end law
+
+law "|A backward clock invalidates an otherwise timely return| is
+  definition:
+    for all (key of type UInt16) =>
+      let limit = Int32 key + 2 in
+        let first = observe limit 0 (limit - 1) in
+          first = limit - 1 and retire true limit first (first - 1) and not (
+            retire true limit first first)
+        end let
+      end let
+    end for all
+  end definition
+end law
+
+law "|Untimed tasks still require a clean acknowledgement| is
+  definition:
+    for all (tick of type UInt16) =>
+      not (retire true 0 0 (Int32 tick)) and retire false 0 0 (Int32 tick)
     end for all
   end definition
 end law

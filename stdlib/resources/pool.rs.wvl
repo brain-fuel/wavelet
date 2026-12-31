@@ -7,6 +7,8 @@ import PoolProtocol (
     freshRequest,
     keepWaiting,
     canComplete,
+    deadlineSample,
+    mustRetire,
     retirementStamp,
     retiredCount,
     receiptDecision,
@@ -44,6 +46,9 @@ export
     Task,
     Worker,
     claimTask,
+    claimUntil,
+    checkDeadline,
+    completeAt,
     complete,
     submit,
     cancel,
@@ -97,8 +102,16 @@ struct Report
 }
 
 type Requests = Vec<Int>
+
+struct Claim
+{
+    generation: Int,
+    deadline: Int,
+    observed: Int
+}
+
 type Claims = Map<Int,
-    Int>
+    Claim>
 
 // Negative limit denotes manual slot selection. A queued pool uses
 // positive, increasing request numbers, unique for the pool lifetime.
@@ -738,7 +751,8 @@ fn claimed(s: State, t: Lease) -> Bool
 {
     let xs = Queue_claims(State_queue(s));
     let slot = slotOf(t);
-    Claims_has(xs, slot) && Claims_get(xs, slot) == generation(t)
+    Claims_has(xs, slot)
+        && Claim_generation(Claims_get(xs, slot)) == generation(t)
 }
 
 fn unlockTask(w: Work, key: Access) -> Proof
@@ -746,7 +760,7 @@ fn unlockTask(w: Work, key: Access) -> Proof
     consume(w)
 }
 
-fn delegate(s: State, next: Worker) -> Int needs { State }
+fn delegate(s: State, deadline: Int, next: Worker) -> Int needs { State }
     requires
     {
         Report_status(State_last(s)) == "granted"
@@ -754,7 +768,11 @@ fn delegate(s: State, next: Worker) -> Int needs { State }
 {
     let t = Report_ticket(State_last(s));
     let q = State_queue(s);
-    let claims = Claims_put(Queue_claims(q), slotOf(t), generation(t));
+    let claims = Claims_put(
+        Queue_claims(q),
+        slotOf(t),
+        Claim(generation(t), deadline, 0)
+    );
     let state = with_State_queue(s, with_Queue_claims(q, claims));
     let task = bind(unlockTask, linear(t(Resume())));
     next(note(state, "assigned"), task)
@@ -762,7 +780,68 @@ fn delegate(s: State, next: Worker) -> Int needs { State }
 
 fn claimTask(owner: Owner, next: Worker) -> Int needs { State }
 {
-    delegate(queued(invoke(owner, Resume())), next)
+    delegate(queued(invoke(owner, Resume())), 0, next)
+}
+
+fn claimUntil(owner: Owner, deadline: Int, next: Worker) -> Int needs { State }
+    requires
+    {
+        deadline > 0
+    }
+{
+    delegate(queued(invoke(owner, Resume())), deadline, next)
+}
+
+// An expired lease remains held. Only completion after a confirmed
+// stop can retire it. Never hand off merely because a timer fired.
+fn observeDeadline(s: State, slot: Int, now: Int) -> Owner
+{
+    let q = State_queue(s);
+    let claims = Queue_claims(q);
+    let current = Claims_get(claims, slot);
+    let deadline = Claim_deadline(current);
+    let at = deadlineSample(deadline, Claim_observed(current), now);
+    let next = Claims_put(claims, slot, with_Claim_observed(current, at));
+    let updated = with_State_queue(s, with_Queue_claims(q, next));
+    if deadline == 0
+    {
+        note(s, "untimed")
+    }
+    else
+    {
+        note(
+            updated,
+            if at == deadline
+            {
+                "expired"
+            }
+            else
+            {
+                "pending"
+            }
+        )
+    }
+}
+
+fn checkDeadline(owner: Owner, t: Lease, now: Int) -> Owner
+{
+    let s = queued(invoke(owner, Resume()));
+    let code = validate(s, t, stamp(s, slotOf(t)), false);
+    if code == live()
+    {
+        if claimed(s, t)
+        {
+            observeDeadline(s, slotOf(t), now)
+        }
+        else
+        {
+            note(s, "unassigned")
+        }
+    }
+    else
+    {
+        note(s, refusal(code))
+    }
 }
 
 // A clean acknowledgement permits reuse. Any unknown or failed cleanup
@@ -770,23 +849,46 @@ fn claimTask(owner: Owner, next: Worker) -> Int needs { State }
 // duplicate completions from a host outside Wavelet's linear checker.
 fn complete(owner: Owner, task: Task, clean: Bool) -> Owner
 {
+    // An absent time cannot establish that a timed task finished in time.
+    completeAt(owner, task, clean, -1)
+}
+
+fn completeAt(owner: Owner, task: Task, clean: Bool, now: Int) -> Owner
+{
     let proof = invoke(task, Resume());
-    resolve(owner, reveal(proof), !clean, true)
+    resolve(owner, reveal(proof), !clean, true, now)
 }
 
 fn settle(owner: Owner, t: Lease, retire: Bool) -> Owner
 {
-    resolve(owner, t, retire, false)
+    resolve(owner, t, retire, false, -1)
 }
 
-fn resolve(owner: Owner, t: Lease, retire: Bool, task: Bool) -> Owner
+fn timedOut(s: State, t: Lease, now: Int, clean: Bool) -> Bool
+{
+    let claim = Claims_get(Queue_claims(State_queue(s)), slotOf(t));
+    mustRetire(clean, Claim_deadline(claim), Claim_observed(claim), now)
+}
+
+fn resolve(owner: Owner, t: Lease, retire: Bool, task: Bool, now: Int) -> Owner
 {
     let prior = queued(invoke(owner, Resume()));
     let s = event(prior, 0, pending(prior));
     let code = validate(s, t, stamp(s, slotOf(t)), true);
     if canComplete(code, claimed(s, t), task)
     {
-        give(s, t, retire)
+        give(
+            s,
+            t,
+            if task
+            {
+                timedOut(s, t, now, !retire)
+            }
+            else
+            {
+                retire
+            }
+        )
     }
     else
     {

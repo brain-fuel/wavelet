@@ -10,7 +10,7 @@ export WVL_REFERENCE="$tmp/disabled"
 command -v z3 >/dev/null
 cd "$tmp"
 npm install --prefix "$tmp" --ignore-scripts --no-audit --no-fund --no-save acorn@8.15.0
-cp "$here/check.cjs" .
+cp "$here/check.cjs" "$here/collections.cjs" .
 src="$root/stdlib/resources/pool_protocol.rs.wvl"
 "$wvl" web PoolProtocol "$src" -o original.mjs
 node check.cjs original.mjs
@@ -55,6 +55,26 @@ sed 's/nextRetired(afterReturn, returned(), 9223372036854775807)/afterReturn/' \
     "$src" > missing.rs.wvl
 "$wvl" web PoolProtocol missing.rs.wvl -o missing.mjs
 reject missing.mjs 'counterexample: quarantine preserves slot counts'
+sed 's/deadline > 0/deadline > 1/g' "$src" > late.rs.wvl
+"$wvl" web PoolProtocol late.rs.wvl -o late.mjs
+reject late.mjs 'counterexample: only clean on-time completion'
+"$wvl" web ResourcePool "$src" "$root/stdlib/resources/pool.rs.wvl" -o queue.mjs
+node collections.cjs queue.mjs
+collection_mutant() {
+    sed "$1" queue.mjs > broken.mjs
+    if node collections.cjs broken.mjs >log 2>&1; then
+        echo 'Accepted a broken collection update' >&2
+        exit 1
+    fi
+    grep -Fq "$2" log || { cat log >&2; exit 1; }
+}
+collection_mutant 's/\[\.\.\.xs,v\]/[v,...xs]/g' 'counterexample: stable filter order'
+collection_mutant 's/new Map(xs).set(k,v)/xs.set(k,v)/g' 'ERR_ASSERTION'
+sed 's/Requests_get(xs, 0)/Requests_get(xs, Requests_len(xs) - 1)/' \
+    "$root/stdlib/resources/pool.rs.wvl" > lifo.rs.wvl
+"$wvl" web ResourcePool "$src" lifo.rs.wvl -o lifo.mjs
+if node collections.cjs lifo.mjs >log 2>&1; then exit 1; fi
+grep -Fq 'counterexample: handoff chooses the head' log || { cat log >&2; exit 1; }
 # Exercise failure modes independently of the pool's expected answer.
 sed '/^    requires$/,/^    }$/d' "$src" > unconstrained.rs.wvl
 "$wvl" web PoolProtocol unconstrained.rs.wvl -o unconstrained.mjs

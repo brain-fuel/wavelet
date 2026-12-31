@@ -4,12 +4,16 @@ import PoolProtocol (
     receiptDecision,
     canComplete,
     handoffDecision,
-    granted
+    granted,
+    deadlineSample,
+    mustRetire
 )
 
 export
     bind_canSettle,
-    bind_mayReuse
+    bind_mayReuse,
+    bind_observe,
+    bind_retire
 
 fn bind_canSettle(
     same: Bool,
@@ -26,4 +30,14 @@ fn bind_canSettle(
 fn bind_mayReuse(generation: Int, clean: Bool, stopped: Bool) -> Bool
 {
     handoffDecision(generation, !clean, stopped, 1) == granted()
+}
+
+fn bind_observe(limit: Int, previous: Int, now: Int) -> Int
+{
+    deadlineSample(limit, previous, now)
+}
+
+fn bind_retire(clean: Bool, limit: Int, previous: Int, now: Int) -> Bool
+{
+    mustRetire(clean, limit, previous, now)
 }

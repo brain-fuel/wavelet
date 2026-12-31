@@ -7,6 +7,8 @@ import PoolProtocol (
     freshRequest,
     keepWaiting,
     canComplete,
+    deadlineSample,
+    mustRetire,
     retirementStamp,
     retiredCount,
     receiptDecision,
@@ -151,10 +153,22 @@ fn recovery() -> Bool
         && checkoutDecision(2, 0, 1, false, 1, retirementStamp()) == exhausted()
 }
 
+fn deadlines() -> Bool
+{
+    let last = 9223372036854775807;
+    let prior = deadlineSample(last, 0, last - 1);
+    let expired = deadlineSample(last, prior, last);
+    prior == last - 1 && expired == last && mustRetire(true, last, expired, 0)
+        && mustRetire(true, last, prior, 0)
+        && !mustRetire(true, last, prior, prior)
+        && mustRetire(true, last, 0, last) && mustRetire(false, 0, 0, 0)
+        && mustRetire(true, 1, 0, -1) && !mustRetire(true, 0, 0, -1)
+}
+
 fn main() -> Int needs { State }
 {
     if schedule(fresh_resource(), fresh_resource()) && limits() && boundary()
-        && handoff() && recovery()
+        && handoff() && recovery() && deadlines()
     {
         42
     }

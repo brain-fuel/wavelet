@@ -124,11 +124,12 @@ const header = `
 (declare-const replay Bool)
 (declare-const returning Bool)
 (declare-const retire Bool)
+(declare-const clean Bool)
 (declare-const assigned Bool)
 (declare-const task Bool)
 (declare-const waiting Int)
 (assert ${inRange('waiting')})
-${['c','h','r','i','n','g','candidate','withdrawn','latest'].map(k => '(declare-const ' + k + ' Int)\n(assert ' + inRange(k) + ')').join('\n')}
+${['c','h','r','i','n','g','candidate','withdrawn','latest','deadline','observed','now','later'].map(k => '(declare-const ' + k + ' Int)\n(assert ' + inRange(k) + ')').join('\n')}
 (assert (and (>= h 0) (>= r 0) (<= (+ h r) c)))
 (assert (>= n (- ${max})))
 `
@@ -149,7 +150,7 @@ function prove(name, assumptions, goal) {
     const script = premise + '(check-sat)\n' + negation + '(check-sat)\n'
     const answers = solve(script)
     if (answers === 'sat\nsat') {
-        const model = solve(script + '(get-value (c h r i n g stopped replay returning a b candidate withdrawn latest))\n')
+        const model = solve(script + '(get-value (c h r i n g stopped replay returning a b candidate withdrawn latest deadline observed now later))\n')
         assert(model.startsWith('sat\nsat\n(('))
         console.error('counterexample: ' + name + ' ' + model.slice(8).replace(/\s+/g,' '))
         process.exit(1)
@@ -298,4 +299,17 @@ prove('handoff preserves a successor ahead of a new arrival',
     return `(and (not ${old}) ${survives} ${admit} (not ${repeated})
         (< candidate withdrawn))`
 })
+const timed = '(and (> deadline 0) (<= 0 observed deadline))'
+const sample = () => f('deadlineSample','deadline','observed','now')
+const retireAt = (observed,now) => f('mustRetire','clean','deadline',observed,now)
+prove('deadline sample is monotone and bounded',timed, () =>
+    `(<= observed ${sample()} deadline)`)
+prove('only clean on-time completion reuses the slot',timed, () =>
+    `(= (not ${retireAt('observed','now')})
+        (and clean (<= observed now) (< now deadline)))`)
+prove('expiration survives every later observation',
+    `(and ${timed} (or (< now observed) (>= now deadline)))`, () =>
+    `(and (= ${sample()} deadline) ${retireAt(sample(),'later')})`)
+prove('untimed cleanup still needs acknowledgement','true',() =>
+    `(= ${f('mustRetire','clean','0','0','now')} (not clean))`)
 assert.deepEqual(used, new Set(defs.keys()), 'unverified function')

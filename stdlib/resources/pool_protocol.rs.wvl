@@ -7,6 +7,8 @@ export
     freshRequest,
     keepWaiting,
     canComplete,
+    deadlineSample,
+    mustRetire,
     retirementStamp,
     retiredCount,
     receiptDecision,
@@ -345,4 +347,24 @@ fn retiredCount(afterReturn: Int, generation: Int) -> Int
     {
         nextRetired(afterReturn, returned(), 9223372036854775807)
     }
+}
+
+// Times are monotonic ticks from one clock. Zero deadline denotes
+// an untimed task. A clock reversal is treated as expiration.
+fn deadlineSample(deadline: Int, observed: Int, now: Int) -> Int
+{
+    if observed >= deadline || now >= deadline || now < observed
+    {
+        deadline
+    }
+    else
+    {
+        now
+    }
+}
+
+fn mustRetire(clean: Bool, deadline: Int, observed: Int, now: Int) -> Bool
+{
+    !clean
+        || (deadline > 0 && deadlineSample(deadline, observed, now) == deadline)
 }
