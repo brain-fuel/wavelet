@@ -74,7 +74,23 @@ fn tsRuntime() -> Text
     let text6 = cat(text5, "  return a.slice(Number(i),Number(j)).join(\"\")\n"\
 |);
     let text7 = cat(text6, "}\n");
-    text7
+    let rune0 = cat(
+        text7,
+        "function w_text_at(s:string,i:bigint){return w_text_slice(s,i,i+1n)}\n"
+    );
+    let rune1 = cat(rune0, "function w_char_text(c:string){return c}\n");
+    let rune2 = cat(
+        rune1,
+        "function w_char_code(c:string){return BigInt(c.codePointAt(0)!)}\n"
+    );
+    let rune3 = cat(rune2, "function w_char_of(n:bigint){\n");
+    let rune4 = cat(
+        rune3,
+        "  w_check(n>=0n&&n<=1114111n&&(n<55296n||n>57343n))\n"
+    );
+    let rune5 = cat(rune4, "  return String.fromCodePoint(Number(n))\n");
+    let rune6 = cat(rune5, "}\n");
+    rune6
 }
 
 fn goRuntime(imports: Text) -> Text
@@ -116,7 +132,20 @@ fn goRuntime(imports: Text) -> Text
     let slice =
         "func w_text_slice(s string,i,j int64)string{r:=[]rune(s);w_check(i>=0&\
 |&i<=j&&j<=int64(len(r)));return string(r[i:j])}\n";
-    join(line10, length, cat(concat, slice))
+    let rune0 = cat(
+        join(line10, length, cat(concat, slice)),
+        "func w_text_at(s string,i int64)string{return w_text_slice(s,i,i+1)}\n"
+    );
+    let rune1 = cat(rune0, "func w_char_text(c string)string{return c}\n");
+    let rune2 = cat(
+        rune1,
+        "func w_char_code(c string)int64{return int64([]rune(c)[0])}\n"
+    );
+    let rune3 = cat(rune2, "func w_char_of(n int64)string{\n");
+    let rune4 = cat(rune3, "  w_check(n>=0&&n<=1114111&&(n<55296||n>57343))\n");
+    let rune5 = cat(rune4, "  return string(rune(n))\n");
+    let rune6 = cat(rune5, "}\n");
+    rune6
 }
 
 fn beamRuntime() -> Text
@@ -148,7 +177,17 @@ fn beamRuntime() -> Text
         "    w_check(I>=0 andalso I=<J andalso J=<length(S)),\n"
     );
     let text4 = cat(text3, "    lists:sublist(S,I+1,J-I).\n");
-    text4
+    let rune0 = cat(text4, "w_text_at(S,I)->w_text_slice(S,I,I+1).\n");
+    let rune1 = cat(rune0, "w_char_text(C)->C.\n");
+    let rune2 = cat(rune1, "w_char_code([C])->C.\n");
+    let rune3 = cat(rune2, "w_char_of(N)->\n");
+    let rune4 = cat(
+        rune3,
+        "    w_check(N>=0 andalso N=<1114111 andalso (N<55296 orelse\
+| N>57343)),\n"
+    );
+    let rune5 = cat(rune4, "    [N].\n");
+    rune5
 }
 
 fn jvmRuntime() -> Text
@@ -209,7 +248,22 @@ fn jvmRuntime() -> Text
 |ts(0,(int)j));\n"
     );
     let text6 = cat(text5, "}\n");
-    text6
+    let rune0 = cat(
+        text6,
+        "static String w_text_at(String s,long i){return w_text_slice(s,i,i+1);\
+|}\n"
+    );
+    let rune1 = cat(rune0, "static String w_char_text(String c){return c;}\n");
+    let rune2 = cat(
+        rune1,
+        "static long w_char_code(String c){return c.codePointAt(0);}\n"
+    );
+    let rune3 = cat(rune2, "static String w_char_of(long n){\n");
+    let rune4 = cat(rune3, "  w_check(n>=0&&n<=1114111&&(n<55296||n>57343));\n"\
+|);
+    let rune5 = cat(rune4, "  return new String(Character.toChars((int)n));\n");
+    let rune6 = cat(rune5, "}\n");
+    rune6
 }
 
 fn clrRuntime() -> Text
@@ -263,7 +317,21 @@ fn clrRuntime() -> Text
     let text20 = cat(text19, "  w_check(n==j);\n");
     let text21 = cat(text20, "  return b.ToString();\n");
     let text22 = cat(text21, "}\n");
-    text22
+    let rune0 = cat(
+        text22,
+        "static string w_text_at(string s,long i)=>w_text_slice(s,i,i+1);\n"
+    );
+    let rune1 = cat(rune0, "static string w_char_text(string c)=>c;\n");
+    let rune2 = cat(
+        rune1,
+        "static long w_char_code(string c)=>char.ConvertToUtf32(c,0);\n"
+    );
+    let rune3 = cat(rune2, "static string w_char_of(long n){\n");
+    let rune4 = cat(rune3, "  w_check(n>=0&&n<=1114111&&(n<55296||n>57343));\n"\
+|);
+    let rune5 = cat(rune4, "  return char.ConvertFromUtf32((int)n);\n");
+    let rune6 = cat(rune5, "}\n");
+    rune6
 }
 
 fn start(t: Text, imports: Text) -> Text
@@ -331,7 +399,7 @@ fn entry(t: Text, call: Text, ty: Text) -> Text
     }
     else
     {
-        if t == "beam" && ty == "Text"
+        if t == "beam" && (ty == "Text" || ty == "Char")
         {
             join(
                 "main() -> io:setopts(standard_io,[{encoding,unicode}]), ",

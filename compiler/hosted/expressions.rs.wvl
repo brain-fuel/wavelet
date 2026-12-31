@@ -137,7 +137,7 @@ fn primitive(target: Text, ty: Text) -> Text
 
 fn scalar(target: Text, ty: Text) -> Text
 {
-    if ty == "Text"
+    if ty == "Text" || ty == "Char"
     {
         if target == "jvm"
         {
@@ -366,14 +366,14 @@ fn symbol(target: Text, k: Text) -> Text
         else
         {
             if k == "==" || k == "==Int" || k == "==Bool" || k == "==Unit"
-                || k == "==Text"
+                || k == "==Text" || k == "==Char"
             {
                 equality(target, " == ", " =:= ", " === ")
             }
             else
             {
                 if k == "!=Int" || k == "!=Bool" || k == "!=Unit"
-                    || k == "!=Text"
+                    || k == "!=Text" || k == "!=Char"
                 {
                     equality(target, " != ", " =/= ", " !== ")
                 }
@@ -553,10 +553,11 @@ fn primitiveComparison(c: Body, op: Op, k: Text) -> Text
 
 fn comparison(c: Body, op: Op, k: Text) -> Text
 {
-    if Body_target(c) == "jvm" && (k == "==Text" || k == "!=Text")
+    if Body_target(c) == "jvm"
+        && (k == "==Text" || k == "==Char" || k == "!=Text" || k == "!=Char")
     {
         join(
-            if k == "!=Text"
+            if k == "!=Text" || k == "!=Char"
             {
                 "!"
             }
@@ -657,7 +658,7 @@ fn expression(c: Body, i: Int) -> Text
             }
             else
             {
-                if k == "const.Text"
+                if k == "const.Text" || k == "const.Char"
                 {
                     textLiteral(Body_target(c), value)
                 }

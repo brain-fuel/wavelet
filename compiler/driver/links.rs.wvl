@@ -59,6 +59,8 @@ fn entry_ok(src: Source, entry: Text, n: Node) -> Bool
     let first = child(n, 0);
     let ty = Node_value(first);
     join(unit_name(src), ".", name) == entry && Node_tag(first) == "result"
-        && (ty == "Int" || ty == "Bool" || ty == "Text" || ty == "Unit")
-        && public(src, name, 0)
+        && (
+        ty == "Int" || ty == "Bool" || ty == "Text" || ty == "Char"
+            || ty == "Unit"
+    ) && public(src, name, 0)
 }

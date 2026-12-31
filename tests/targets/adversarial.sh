@@ -12,6 +12,7 @@ export WVL_REFERENCE="$work/disabled"
 cp -R "$base/scalar" "$base/text" "$work/"
 scalar="$work/scalar/edges.rs.wvl"
 text="$work/text/runes.rs.wvl"
+chars="$work/text/scalars.rs.wvl"
 count=0
 fail() {
     printf 'FAILED %s %s\n' "$target" "$1" >&2
@@ -54,6 +55,11 @@ for target do
             for e in under over reversed; do
                 reject "$text" "Runes.$e" "$trapPattern|out of range"
             done
+            expect "$chars" Scalars.main 42
+            expect "$chars" Scalars.last '🐢'
+            reject "$chars" Scalars.bounds "$trapPattern|index out of range"
+            reject "$chars" Scalars.surrogate "$trapPattern|invalid Unicode scalar"
+            reject "$chars" Scalars.wrapped "$trapPattern|character out of range"
             ;;
         *)
             path="$work/unsupported-$target"

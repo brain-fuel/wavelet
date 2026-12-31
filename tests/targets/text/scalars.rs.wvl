@@ -1,0 +1,48 @@
+module Scalars
+
+export
+    main,
+    last,
+    surrogate,
+    wrapped,
+    bounds
+
+fn last() -> Char
+{
+    text_at("Ω🐢", 1)
+}
+
+fn surrogate() -> Char
+{
+    char_of(55296)
+}
+
+fn wrapped() -> Char
+{
+    char_of(4294967393)
+}
+
+fn bounds() -> Char
+{
+    text_at("🐢", 1)
+}
+
+fn roundtrip(c: Char) -> Bool
+{
+    char_of(char_code(c)) == c && text_len(char_text(c)) == 1
+}
+
+fn main() -> Int
+{
+    if last() == '\U0001F422' && last() != 'Ω' && char_code(last()) == 128034
+        && char_text(last()) == "🐢" && roundtrip('\0') && roundtrip('λ')
+        && roundtrip(char_of(1114111)) && roundtrip(char_of(55295))
+        && roundtrip(char_of(57344))
+    {
+        42
+    }
+    else
+    {
+        0
+    }
+}
