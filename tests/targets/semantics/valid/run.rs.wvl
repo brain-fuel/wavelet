@@ -1,0 +1,80 @@
+module Semantics
+
+export
+    main
+
+fn source() -> Int
+{
+    91
+}
+
+fn local(source: Int) -> Int
+{
+    source * 2
+}
+
+fn choose(left: Bool, a: Int, b: Int) -> Int
+{
+    if left
+    {
+        72 / a
+    }
+    else
+    {
+        72 / b
+    }
+}
+
+fn fib(n: Int) -> Int
+{
+    if n < 2
+    {
+        n
+    }
+    else
+    {
+        fib(n - 1) + fib(n - 2)
+    }
+}
+
+fn bit(flag: Bool) -> Int
+{
+    if flag
+    {
+        1
+    }
+    else
+    {
+        0
+    }
+}
+
+fn logic(a: Bool, b: Bool) -> Int
+{
+    8 * bit(!a) + 4 * bit(a && b) + 2 * bit(a || b) + bit(a != b)
+}
+
+fn guards(n: Int) -> Int
+{
+    let left = n == 0 || 10 / n == 2;
+    let right = n != 0 && 10 / n == 2;
+    2 * bit(left) + bit(right)
+}
+
+fn main() -> Int needs { Console }
+{
+    let first = print(choose(true, 8, 0));
+    let second = print(choose(false, 0, 12));
+    let tree = print(fib(8));
+    let inner = print(local(11));
+    let outer = print(source());
+    let ff = print(logic(false, false));
+    let ft = print(logic(false, true));
+    let tf = print(logic(true, false));
+    let tt = print(logic(true, true));
+    let skipped = print(guards(0));
+    let evaluated = print(guards(5));
+    let order = print(bit(!false && true || false && false));
+    let arithmetic = print(80 - 3 * 7 - 12 / 2);
+    2 * (7 - 3) + 20 / 5 / 2
+}

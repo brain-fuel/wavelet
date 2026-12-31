@@ -1,0 +1,10 @@
+module Probe
+
+export
+    main
+
+fn main() -> Int
+{
+    let e = print(9);
+    4
+}

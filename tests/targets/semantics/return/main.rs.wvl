@@ -1,0 +1,9 @@
+module BadReturn
+
+export
+    main
+
+fn main() -> Int
+{
+    true
+}

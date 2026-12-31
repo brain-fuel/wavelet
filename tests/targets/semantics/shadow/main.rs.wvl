@@ -1,0 +1,15 @@
+module Shadow
+
+export
+    main
+
+fn step(x: Int) -> Int
+{
+    let x = x + 1;
+    x + 2
+}
+
+fn main() -> Int
+{
+    step(39)
+}

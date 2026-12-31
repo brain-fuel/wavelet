@@ -1,0 +1,9 @@
+module Probe
+
+export
+    main
+
+fn main() -> Int
+{
+    y + 1
+}
