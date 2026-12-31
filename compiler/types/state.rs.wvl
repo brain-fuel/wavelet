@@ -54,6 +54,8 @@ export
     invalid,
     operand
 
+type Slots = Vec<Int>
+
 fn start(world: World, effects: Names, calls: Calls) -> Context
 {
     let trace = Trace(
@@ -1173,18 +1175,127 @@ fn unknownArg(c: Context, n: Node, effects: Names, t: Ty, i: Int) -> Context
     }
 }
 
+// A call through a formal is preserved in the survey when its operands
+// are forwarded formals. For example, ~1?2?0 invokes argument 1 on
+// arguments 2 and 0. Indices refer to this function, never its caller's
+// local names. Remapping the same finite positions also handles recursion.
+fn callbackFormal(c: Context, n: Node, t: Ty, i: Int) -> Context
+{
+    let effects = Ty_needs(t);
+    if Calls_survey(Context_calls(c)) && Ty_kind(t) == "fn"
+        && (
+        contains(effects, "Streams", 0) || contains(effects, "Files", 0)
+            || contains(effects, "Process", 0)
+    )
+    {
+        with_Context_targets(
+            c,
+            Layouts_put(
+                Context_targets(c),
+                Node_value(n),
+                Names_push(Names_empty(), text_concat("~", digits(i)))
+            )
+        )
+    }
+    else
+    {
+        c
+    }
+}
+
+fn forwarded(c: Context, n: Node, t: Ty) -> Text
+{
+    let key = Node_value(n);
+    let known = Context_authorities(c);
+    if Node_tag(n) == "var" && Layouts_has(known, key)
+    {
+        solePosition(Layouts_get(known, key))
+    }
+    else
+    {
+        if grantType(t) && Node_tag(n) == "call"
+        {
+            solePosition(
+                rights(c, origins(c, n, t, Names_empty()), 0, Names_empty())
+            )
+        }
+        else
+        {
+            ""
+        }
+    }
+}
+
+fn solePosition(keys: Names) -> Text
+{
+    if Names_len(keys) == 1 && starts(Names_get(keys, 0), "?")
+    {
+        Names_get(keys, 0)
+    }
+    else
+    {
+        ""
+    }
+}
+
+fn callbackFact(c: Context, n: Node, params: Args, offset: Int, i: Int, k: Text)
+    -> Text
+{
+    if i == Args_len(params) || k == ""
+    {
+        k
+    }
+    else
+    {
+        callbackFact(
+            c,
+            n,
+            params,
+            offset,
+            i + 1,
+            withPrefix(
+                k,
+                forwarded(c, operand(n, i + offset), Args_get(params, i))
+            )
+        )
+    }
+}
+
+// This only delays propagation to callers. The final body check still
+// treats the abstract callback as able to revoke every matching argument.
+// Likewise, never assume that an unresolved callback returns a fresh grant.
+fn callbackCall(c: Context, n: Node, f: Ty, k: Text, offset: Int) -> Context
+{
+    let fact = if starts(k, "~") && !grantType(result_type(f))
+    {
+        callbackFact(c, n, Ty_args(f), offset, 0, k)
+    }
+    else
+    {
+        ""
+    };
+    if fact != ""
+    {
+        with_Context_requested(c, NameSet_insert(Context_requested(c), fact))
+    }
+    else
+    {
+        if k == "" || starts(k, "~")
+        {
+            unknownCall(c, n, f, 0, offset)
+        }
+        else
+        {
+            namedCall(c, n, k, f, offset)
+        }
+    }
+}
+
 fn alternatives(c: Context, n: Node, f: Ty, refs: Names, i: Int, offset: Int) ->
     Context
 {
     let k = Names_get(refs, i);
-    let next = if k == ""
-    {
-        unknownCall(c, n, f, 0, offset)
-    }
-    else
-    {
-        namedCall(c, n, k, f, offset)
-    };
+    let next = callbackCall(c, n, f, k, offset);
     if bad(next) || i + 1 == Names_len(refs)
     {
         next
@@ -1292,10 +1403,15 @@ fn formal(c: Context, n: Node, t: Ty, i: Int) -> Context
 {
     let k = Ty_name(t);
     let allowed = Context_allowed(c);
-    let bound = define(c, n, Node_value(n), t);
+    let bound = callbackFormal(define(c, n, Node_value(n), t), n, t, i);
     if grantType(t)
         || (
-        k == "Text"
+        (
+            k == "Text"
+                || (
+                Calls_survey(Context_calls(c)) && (k == "Bool" || k == "Int")
+            )
+        )
             && (
             contains(allowed, "Files", 0) || contains(allowed, "Process", 0)
                 || contains(allowed, "Streams", 0)
@@ -1485,11 +1601,106 @@ fn namedCall(c: Context, n: Node, k: Text, f: Ty, offset: Int) -> Context
     }
 }
 
+// Decode the positions emitted by callbackFact. Build a view of the
+// checked argument nodes in callback order without evaluating any twice.
+fn callbackSlots(s: Text, i: Int, value: Int, out: Slots) -> Slots
+{
+    if i == text_len(s)
+    {
+        Slots_push(out, value)
+    }
+    else
+    {
+        if char_code(text_at(s, i)) == 63
+        {
+            callbackSlots(s, i + 1, 0, Slots_push(out, value))
+        }
+        else
+        {
+            callbackSlots(
+                s,
+                i + 1,
+                value * 10 + (char_code(text_at(s, i)) - 48),
+                out
+            )
+        }
+    }
+}
+
+fn callbackInputs(n: Node, offset: Int, slots: Slots, i: Int, out: Children) ->
+    Children
+{
+    if i == Slots_len(slots)
+    {
+        out
+    }
+    else
+    {
+        callbackInputs(
+            n,
+            offset,
+            slots,
+            i + 1,
+            Children_push(out, operand(n, offset + Slots_get(slots, i)))
+        )
+    }
+}
+
+fn applyCallback(c: Context, n: Node, args: Args, offset: Int, slots: Slots) ->
+    Context
+{
+    let index = Slots_get(slots, 0);
+    let action = operand(n, offset + index);
+    let refs = targets(c, action, Names_empty());
+    let inputs = callbackInputs(n, offset, slots, 1, Children_empty());
+    alternatives(
+        c,
+        with_Node_children(n, inputs),
+        Args_get(args, index),
+        refs,
+        0,
+        0
+    )
+}
+
+fn callFacts(c: Context, n: Node, args: Args, offset: Int, xs: NameIter) ->
+    Context
+{
+    if NameIter_done(xs) || bad(c)
+    {
+        c
+    }
+    else
+    {
+        callFacts(
+            if starts(NameIter_item(xs), "~")
+            {
+                applyCallback(
+                    c,
+                    n,
+                    args,
+                    offset,
+                    callbackSlots(NameIter_item(xs), 1, 0, Slots_empty())
+                )
+            }
+            else
+            {
+                c
+            },
+            n,
+            args,
+            offset,
+            NameIter_next(xs)
+        )
+    }
+}
+
 fn applyResolved(c: Context, n: Node, args: Args, offset: Int, facts: NameSet)
     -> Context
 {
+    let checked = preconditions(c, n, NameIter_begin(facts));
     applyStops(
-        preconditions(c, n, NameIter_begin(facts)),
+        callFacts(checked, n, args, offset, NameIter_begin(facts)),
         n,
         args,
         facts,

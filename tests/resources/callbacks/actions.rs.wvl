@@ -1,0 +1,126 @@
+module Actions
+grants
+
+export
+    dispatch,
+    relay,
+    run,
+    swap,
+    observe,
+    finish,
+    ban,
+    closeLast,
+    elsewhere,
+    examine,
+    sendName,
+    cancel,
+    chain,
+    partial,
+    mapped,
+    tagged
+
+type Tagged = fn(Int, Reader) -> Unit needs Streams
+
+type NameAction = fn(Text) -> Unit needs Streams
+
+type Action = fn(Reader) -> Unit needs Streams
+
+type Pairing = fn(Reader, Reader) -> Unit needs Streams
+
+type Measure = fn(Reader) -> Int needs Streams
+
+fn dispatch(operation: Action, r: Reader) -> Unit needs { Streams }
+{
+    invoke(operation, r)
+}
+
+// The callback and reader change position in this wrapper.
+// The local alias retains the callback identity.
+fn relay(r: Reader, operation: Action) -> Unit needs { Streams }
+{
+    let deferred = operation;
+    dispatch(deferred, r)
+}
+
+fn run(r: Reader, measure: Measure) -> Int needs { Streams }
+{
+    measure(r)
+}
+
+fn swap(left: Reader, action: Pairing, right: Reader) -> Unit needs { Streams }
+{
+    action(right, left)
+}
+
+fn observe(input: Reader) -> Unit needs { Streams }
+{
+    let data = read_all_bytes(input);
+    close_reader(reader("spare"))
+}
+
+fn finish(input: Reader) -> Unit needs { Streams }
+{
+    close_reader(input)
+}
+
+fn ban(input: Reader) -> Unit needs { Streams }
+{
+    revoke_reader(input)
+}
+
+fn closeLast(first: Reader, last: Reader) -> Unit needs { Streams }
+{
+    close_reader(last)
+}
+
+fn elsewhere(input: Reader) -> Unit needs { Streams }
+{
+    revoke_reader(reader("two"))
+}
+
+fn examine(input: Reader) -> Int needs { Streams }
+{
+    byte_len(read_all_bytes(input))
+}
+
+fn sendName(name: Text, operation: NameAction) -> Unit needs { Streams }
+{
+    operation(name)
+}
+
+fn cancel(key: Text) -> Unit needs { Streams }
+{
+    revoke_reader(reader(key))
+}
+
+fn chain(action: Action, r: Reader, n: Int) -> Unit needs { Streams }
+{
+    if n == 0
+    {
+        relay(r, action)
+    }
+    else
+    {
+        chain(action, r, n - 1)
+    }
+}
+
+fn partial(ignore: Int, r: Reader) -> Unit needs { Streams }
+{
+    close_reader(r)
+}
+
+fn pass(r: Reader) -> Reader
+{
+    r
+}
+
+fn mapped(action: Action, r: Reader) -> Unit needs { Streams }
+{
+    invoke(action, pass(r))
+}
+
+fn tagged(r: Reader, n: Int, action: Tagged) -> Unit needs { Streams }
+{
+    action(n, r)
+}
