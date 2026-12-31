@@ -7,7 +7,9 @@ function named (key of type Text) (xs of type List Text) -> List Text is
   end case
 end function
 
-function tag (key of type Text) (item of type Text) -> Text is key ++ item end function
+function tag (key of type Text) (item of type Text) -> Text is
+  key ++ item
+end function
 
 function together (xs of type List Text) (acc of type Text) -> Text is
   first matching case of xs:
@@ -16,29 +18,38 @@ function together (xs of type List Text) (acc of type Text) -> Text is
   end case
 end function
 
-function visible (x of type Text) -> Bool is not (isEmpty x) end function
+function visible (x of type Text) -> Bool is
+  not (isEmpty x)
+end function
 
 law "|Structural descent behaves like map with a captured prefix| is
   definition:
     for all (key of type Text) (xs of type List Text) =>
-      named key xs = map (tag key) xs and
-      length (named key xs) = prelude.length xs and
-      together xs "" = join "" xs
+      named key xs = map (tag key) xs and length (named key xs) = prelude.length
+        xs and together xs "" = join "" xs
     end for all
   end definition
 end law
 
 law "|Unqualified list operations keep order and duplicates| is
   definition:
-    filter visible (concat [["a", ""], ["a", "b"]]) = ["a","a","b"] and
-    member "b" ["a","b"] and at 1 ["x","y"] = Present "y"
+    filter visible (concat [["a", ""], ["a", "b"]]) = ["a", "a", "b"] and member
+      "b" ["a", "b"] and at 1 ["x", "y"] = Present "y"
   end definition
 end law
+
 end unit
 
 unit sample.shadow
-function length (t of type Text) -> Bool is t = "yes" end function
+
+function length (t of type Text) -> Bool is
+  t = "yes"
+end function
+
 law "|An explicit model shadows a prelude name| is
-  definition: length "yes" and prelude.length "yes" = 3 end definition
+  definition:
+    length "yes" and prelude.length "yes" = 3
+  end definition
 end law
+
 end unit

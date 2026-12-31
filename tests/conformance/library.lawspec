@@ -1,0 +1,65 @@
+unit wavelet.library
+
+unsigned of type Text -> Int32 -> Int32
+signed of type Text -> Int32 -> Int32
+prefixWidth of type Text -> Int32 -> Int32
+scalarAt of type Text -> Int32 -> Int32
+roundTrip of type Text -> Bool
+acceptNumber of type Text -> Bool
+showNumber of type Int32 -> Text
+exactInteger of type Int32 -> Bool
+
+law "|Two octets decode little endian relative to the window| is
+  definition:
+    unsigned "ABC" 1 = 17218 and unsigned "AB" 0 = 16961 and unsigned "é" 0 =
+      43459 and signed "é" 0 = -22077 and signed "AB" 0 = 16961
+  end definition
+end law
+
+law "|A partial or negative window never produces a word| is
+  definition:
+    unsigned "AB" -1 = -1 and unsigned "AB" 1 = -1 and unsigned "" 0 = -1 and
+      unsigned "AB" 2 = -1
+  end definition
+end law
+
+law "|An incomplete UTF-8 character cannot consume adjacent bytes| is
+  definition:
+    prefixWidth "🐢x" 1 = 0 and prefixWidth "🐢x" 2 = 0 and prefixWidth "🐢x" 3 = 0
+      and prefixWidth "🐢x" 4 = 4 and prefixWidth "界" 3 = 3 and prefixWidth "é" 2
+      = 2 and prefixWidth "a" 1 = 1 and prefixWidth "" 0 = 0 and scalarAt "x🐢" 1
+      = 128034 and scalarAt "🐢" 1 = -2
+  end definition
+end law
+
+law "|JSON strings decode to their original scalars with no trailing tokens| is
+  definition:
+    for all (s of type Text) =>
+      roundTrip s and roundTrip (s ++ "🐢界é")
+    end for all
+  end definition
+end law
+
+law "|JSON escapes survive quoting| is
+  definition:
+    roundTrip "" and roundTrip "a\nb\t\"\\"
+  end definition
+end law
+
+law "|JSON numbers require complete fractions exponents and end of input| is
+  definition:
+    acceptNumber "-0.25e+2" and acceptNumber "0" and not (acceptNumber "01") and
+      not (acceptNumber "1.") and not (acceptNumber "1e-") and not (acceptNumber
+      "+1") and not (acceptNumber "1 2") and not (acceptNumber "NaN")
+  end definition
+end law
+
+law "|JSON decimal spelling is canonical and round trips exactly| is
+  definition:
+    for all (n of type Int32) =>
+      exactInteger n and showNumber 0 = "0" and showNumber -42 = "-42"
+    end for all
+  end definition
+end law
+
+end unit

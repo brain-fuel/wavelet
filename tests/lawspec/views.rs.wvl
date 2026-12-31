@@ -56,7 +56,9 @@ fn lisp() -> Text
 fn signatures() -> Bool
 {
     let src = "fn inc(x: Int) -> Int { x + 1 }";
-    render(src, "rs") == "fn inc(x: Int) -> Int\n{\n    x + 1\n}\n"
+    render(src, "law") ==
+        "function inc(x of type Int) -> Int is\n  x + 1\nend function\n"
+        && render(src, "rs") == "fn inc(x: Int) -> Int\n{\n    x + 1\n}\n"
         && render(src, "py") == "def inc(x: Int) -> Int:\n    return x + 1\n"
         && render(src, "ml") == "inc : Int -> Int\ninc x =\n  x + 1\n"
         && render(src, "logo") == "to inc :x -> Int\n  output :x + 1\nend\n"

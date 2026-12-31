@@ -8,7 +8,8 @@ law "|Each bound constrains its own variable| is
       end for all
     end for all
   end definition
-  description: "Every selected pair stays inside both declared domains."
+  description:
+    "Every selected pair stays inside both declared domains."
   end description
 end law
 
@@ -23,7 +24,9 @@ law "|A restrained argument| (limit of type UInt8) is
 end law
 
 law "|Applying the template keeps both binders and its guard| is
-  definition: apply law "|A restrained argument| 8 end definition
+  definition:
+    apply law "|A restrained argument| 8
+  end definition
 end law
 
 end unit

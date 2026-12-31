@@ -66,11 +66,21 @@ import LawPortable (
     librarySource,
     program
 )
-import LawViews (
-    render,
-    supported
+import ViewConversion (
+    supported,
+    convert,
+    readUnit,
+    File,
+    declare,
+    initial
+)
+import FormatTokens (
+    Tokens,
+    tokens,
+    raw
 )
 import Formatter (
+    dialect,
     logical,
     Formatted,
     format
@@ -87,6 +97,7 @@ export
     browserExpected,
     outcome,
     result,
+    sourceView,
     usage
 
 // ref:DEC-wavelet-lawspec
@@ -127,10 +138,11 @@ fn usage() -> Text
 | resolve imports by unit name.\nwvl spec generate FILE [--target wavelet]\
 | [--module LawModel] [-o FILE.rs.wvl]\nwvl spec check|test|prove|emit|build\
 | FILE [--entry Module.main] [--target TARGET] [--bindings FILE.rs.wvl]...\
-| [--view bindings|inventory|rs|py|ml|logo|ex|lisp] [--seed 42] [--count 100]\
-| [-o FILE]\nwvl spec suite FILE... [--prove] [--seed N] [--count N] [-o\
-| REPORT]\nwvl spec fmt [--check] FILE...\nA .rs.wvl model exports main() ->\
-| Text. Use --entry to override it or supply a LawSpec unit.\n"
+| [--view bindings|inventory|unit|rs|py|ml|logo|ex|lisp|law] [--seed 42]\
+| [--count 100] [-o FILE]\nwvl spec suite FILE... [--prove] [--seed N] [--count\
+| N] [-o REPORT]\nwvl spec fmt [--check] FILE...\nSupply a .VIEW.lawspec or\
+| .VIEW.wvl law file. A .rs.wvl model exports main() -> Text. Use --entry to\
+| override it or supply a LawSpec unit.\n"
 }
 
 fn natural(s: Text, i: Int, n: Int) -> Int
@@ -320,14 +332,15 @@ fn validate(o: Options) -> Options
             && (
             k != "emit"
                 || (
-                !supported(Options_view(o)) && !bindingView(Options_view(o))
+                !supported(Options_view(o)) && Options_view(o) != "unit"
+                    && !bindingView(Options_view(o))
             )
         )
         {
             with_Options_error(
                 o,
                 "--view requires emit and one of bindings, inventory, rs, py,\
-| ml, logo, ex or lisp"
+| ml, logo, ex, lisp, law or unit"
             )
         }
         else
@@ -461,11 +474,11 @@ fn planOutput(o: Options) -> Options
         if k == "generate" || (k == "emit" && target == "wavelet")
         {
             if (target != "" && target != "wavelet")
-                || (Options_view(o) != "" && Options_view(o) != "rs")
+                || (Options_view(o) != "" && !supported(Options_view(o)))
             {
                 with_Options_error(
                     o,
-                    "generate supports --target wavelet and the rs view"
+                    "generate requires --target wavelet and a Wavelet view"
                 )
             }
             else
@@ -573,7 +586,7 @@ fn lower(j: Job, source: Text) -> Job
     }
 }
 
-fn compile(o: Options, s: Spec, j: Job) -> Job
+fn compile(o: Options, s: Spec, j: Job) -> Job needs { State }
 {
     let k = Options_verb(o);
     if Job_error(j) != "" || k == "check" || k == "prove"
@@ -584,7 +597,11 @@ fn compile(o: Options, s: Spec, j: Job) -> Job
     {
         if Options_moduleName(o) != ""
         {
-            projected(j, "rs", librarySource(s, Options_moduleName(o)))
+            projectSource(
+                j,
+                Options_view(o),
+                librarySource(s, Options_moduleName(o))
+            )
         }
         else
         {
@@ -593,7 +610,98 @@ fn compile(o: Options, s: Spec, j: Job) -> Job
     }
 }
 
-fn loadUnits(o: Options, files: Names, bodies: Names, root: Text) -> Job
+fn loadUnits(o: Options, files: Names, bodies: Names, root: Text) -> Job needs {
+    State }
+{
+    let d = sourceView(Options_file(o));
+    let r = if d == "" || Options_verb(o) == "graph"
+    {
+        Formatted(root, "")
+    }
+    else
+    {
+        asUnit(root, d)
+    };
+    if Formatted_error(r) != "" || Names_len(files) != Names_len(bodies)
+    {
+        Job(
+            "",
+            cat("invalid unit inputs: ", Formatted_error(r)),
+            Tasks_empty(),
+            "",
+            Names_empty()
+        )
+    }
+    else
+    {
+        translateFiles(o, files, bodies, Formatted_text(r), 0, Names_empty())
+    }
+}
+
+fn translateFiles(
+    o: Options,
+    files: Names,
+    bodies: Names,
+    root: Text,
+    i: Int,
+    out: Names
+) -> Job needs { State }
+{
+    if i == Names_len(files)
+    {
+        linked(o, files, out, root)
+    }
+    else
+    {
+        translateFile(o, files, bodies, root, i, out)
+    }
+}
+
+fn translateFile(
+    o: Options,
+    files: Names,
+    bodies: Names,
+    root: Text,
+    i: Int,
+    out: Names
+) -> Job needs { State }
+{
+    let file = Names_get(files, i);
+    let input = Names_get(bodies, i);
+    let d = sourceView(file);
+    let model = if d == ""
+    {
+        Formatted(input, "")
+    }
+    else
+    {
+        asUnit(input, d)
+    };
+    if Formatted_error(model) != ""
+    {
+        Job(
+            "",
+            join(file, ": ", Formatted_error(model)),
+            Tasks_empty(),
+            "",
+            Names_empty()
+        )
+    }
+    else
+    {
+        translateFiles(
+            o,
+            files,
+            bodies,
+            root,
+            i + 1,
+            Names_push(out, Formatted_text(model))
+        )
+    }
+}
+
+fn linked(o: Options, files: Names, bodies: Names, root: Text) -> Job needs {
+    State }
 {
     let entry = if Options_verb(o) == "graph"
     {
@@ -616,7 +724,7 @@ fn loadUnits(o: Options, files: Names, bodies: Names, root: Text) -> Job
         }
         else
         {
-            located(b, prepare(o, Bundle_code(b)))
+            located(b, canonical(o, Bundle_code(b)))
         }
     }
 }
@@ -631,13 +739,78 @@ fn browserExpected(j: Job) -> Text
     cat("LawSpec passed ", counted(Names_len(Job_names(j)), " law"))
 }
 
-fn prepare(o: Options, source: Text) -> Job
+fn prepare(o: Options, source: Text) -> Job needs { State }
+{
+    let d = sourceView(Options_file(o));
+    let native = d != "" && Options_entry(o) == ""
+        && (
+        d != "rs" || ending(Options_file(o), ".rs.lawspec")
+            || hasLaw(tokens(logical(source), "rs"), 0)
+    );
+    let data = if native
+    {
+        asUnit(source, d)
+    }
+    else
+    {
+        Formatted(source, "")
+    };
+    if Formatted_error(data) != ""
+    {
+        Job("", Formatted_error(data), Tasks_empty(), "", Names_empty())
+    }
+    else
+    {
+        canonical(o, Formatted_text(data))
+    }
+}
+
+fn hasLaw(ts: Tokens, i: Int) -> Bool
+{
+    containsLaw(ts, i, Tokens_size(ts))
+}
+
+fn containsLaw(ts: Tokens, i: Int, end: Int) -> Bool
+{
+    let mid = i + (end - i) / 2;
+    if i + 1 >= end
+    {
+        i < end && raw(ts, i) == "law" && raw(ts, i + 2) == "("
+    }
+    else
+    {
+        containsLaw(ts, i, mid) || containsLaw(ts, mid, end)
+    }
+}
+
+fn canonical(o: Options, source: Text) -> Job needs { State }
+{
+    if Options_view(o) == "unit"
+    {
+        checkedUnit(
+            checked(
+                with_Options_verb(with_Options_view(o, ""), "check"),
+                source
+            ),
+            source
+        )
+    }
+    else
+    {
+        checked(o, source)
+    }
+}
+
+fn checked(o: Options, source: Text) -> Job needs { State }
 {
     if extended(source)
     {
         if Options_moduleName(o) != ""
         {
-            outputLibrary(generateUnit(source, Options_moduleName(o)))
+            outputLibrary(
+                generateUnit(source, Options_moduleName(o)),
+                Options_view(o)
+            )
         }
         else
         {
@@ -689,7 +862,7 @@ fn prepare(o: Options, source: Text) -> Job
     }
 }
 
-fn outputLibrary(p: Program) -> Job
+fn outputLibrary(p: Program, d: Text) -> Job needs { State }
 {
     let j = Job(
         Program_report(p),
@@ -704,11 +877,11 @@ fn outputLibrary(p: Program) -> Job
     }
     else
     {
-        projected(j, "rs", Program_code(p))
+        projectSource(j, d, Program_code(p))
     }
 }
 
-fn structured(o: Options, p: Program) -> Job
+fn structured(o: Options, p: Program) -> Job needs { State }
 {
     let j = Job(
         Program_report(p),
@@ -753,18 +926,7 @@ fn structured(o: Options, p: Program) -> Job
                 }
                 else
                 {
-                    if Options_view(o) != "" && Options_view(o) != "rs"
-                    {
-                        failure(
-                            j,
-                            "structured units emit the rs, bindings or\
-| inventory view only"
-                        )
-                    }
-                    else
-                    {
-                        projected(j, "rs", emitted)
-                    }
+                    projectSource(j, Options_view(o), emitted)
                 }
             }
             else
@@ -795,19 +957,18 @@ fn structured(o: Options, p: Program) -> Job
                     }
                     else
                     {
-                        if Options_target(o) != "js"
-                            && Options_target(o) != "browser"
-                        {
-                            failure(
-                                j,
-                                "structured units require --target js or\
-| --target browser"
-                            )
-                        }
-                        else
-                        {
-                            lower(j, Program_code(p))
-                        }
+                        lower(
+                            j,
+                            if Options_target(o) == "js"
+                                || Options_target(o) == "browser"
+                            {
+                                Program_code(p)
+                            }
+                            else
+                            {
+                                emitted
+                            }
+                        )
                     }
                 }
             }
@@ -815,9 +976,9 @@ fn structured(o: Options, p: Program) -> Job
     }
 }
 
-fn scalar(o: Options, source: Text) -> Job
+fn scalar(o: Options, source: Text) -> Job needs { State }
 {
-    let s = readSpec(source);
+    let s = readSpec(logical(source));
     let j = Job("", "", Tasks_empty(), "", Names_empty());
     let loc = join(decimal(Spec_line(s)), ":", decimal(Spec_column(s)));
     if Options_error(o) != ""
@@ -902,6 +1063,7 @@ fn entryPoint(o: Options, raw: Bytes) -> Text
     else
     {
         if n < 7 || text_slice(path, n - 7, n) != ".rs.wvl"
+            || hasLaw(tokens(logical(decode_utf8(raw)), "rs"), 0)
         {
             ""
         }
@@ -928,7 +1090,7 @@ fn entryName(nodes: Children) -> Text
     }
 }
 
-fn compileAs(o: Options, j: Job, code: Text) -> Job
+fn compileAs(o: Options, j: Job, code: Text) -> Job needs { State }
 {
     let d = if Options_view(o) == ""
     {
@@ -944,18 +1106,7 @@ fn compileAs(o: Options, j: Job, code: Text) -> Job
     }
     else
     {
-        projected(
-            j,
-            d,
-            if d == "rs"
-            {
-                code
-            }
-            else
-            {
-                render(code, d)
-            }
-        )
+        projectSource(j, d, code)
     }
 }
 
@@ -976,5 +1127,472 @@ fn projected(j: Job, d: Text, source: Text) -> Job
         {
             lower(j, Formatted_text(out))
         }
+    }
+}
+
+// Law declarations use the converter's checked syntax tree. The ordinary
+// LawSpec reader remains the only type checker, sampler and model compiler.
+fn ending(path: Text, suffix: Text) -> Bool
+{
+    let n = text_len(path);
+    let k = text_len(suffix);
+    n >= k && text_slice(path, n - k, n) == suffix
+}
+
+fn sourceView(path: Text) -> Text
+{
+    if ending(path, ".lawspec")
+    {
+        suffixView(text_slice(path, 0, text_len(path) - 8))
+    }
+    else
+    {
+        if ending(path, ".wvl")
+        {
+            dialect(path)
+        }
+        else
+        {
+            ""
+        }
+    }
+}
+
+fn atNode(n: Node, i: Int) -> Node
+{
+    Children_get(Node_children(n), i)
+}
+
+fn width(n: Node) -> Int
+{
+    Children_len(Node_children(n))
+}
+
+fn group(x: Text) -> Text
+{
+    join("(", x, ")")
+}
+
+fn applied(n: Node, i: Int) -> Text
+{
+    if i >= width(n)
+    {
+        ""
+    }
+    else
+    {
+        join(" ", group(term(atNode(n, i))), applied(n, i + 1))
+    }
+}
+
+fn term(n: Node) -> Text
+{
+    let tag = Node_tag(n);
+    let v = Node_value(n);
+    if tag == "literal" || tag == "var" || tag == "arg"
+    {
+        v
+    }
+    else
+    {
+        if tag == "call"
+        {
+            group(
+                cat(
+                    v,
+                    if width(n) == 0
+                    {
+                        " ()"
+                    }
+                    else
+                    {
+                        applied(n, 0)
+                    }
+                )
+            )
+        }
+        else
+        {
+            if tag == "if" && width(n) == 3
+            {
+                group(
+                    join(
+                        "if ",
+                        term(atNode(n, 0)),
+                        join(
+                            " then ",
+                            term(atNode(n, 1)),
+                            join(" else ", term(atNode(n, 2)), " end if")
+                        )
+                    )
+                )
+            }
+            else
+            {
+                operation(n, tag)
+            }
+        }
+    }
+}
+
+fn operation(n: Node, tag: Text) -> Text
+{
+    if width(n) == 1 && (tag == "neg" || tag == "not")
+    {
+        group(
+            cat(
+                if tag == "not"
+                {
+                    "not "
+                }
+                else
+                {
+                    "0 - "
+                },
+                group(term(atNode(n, 0)))
+            )
+        )
+    }
+    else
+    {
+        if width(n) != 2
+            || !(
+            tag == "==" || tag == "!=" || tag == "<" || tag == ">"
+                || tag == "<=" || tag == ">=" || tag == "and" || tag == "or"
+                || tag == "+" || tag == "-" || tag == "*" || tag == "%"
+                || tag == "/"
+        )
+        {
+            "@unsupported_expression"
+        }
+        else
+        {
+            binaryTerm(
+                tag,
+                group(term(atNode(n, 0))),
+                group(term(atNode(n, 1)))
+            )
+        }
+    }
+}
+
+fn lawType(ty: Text) -> Text
+{
+    if ty == "Int"
+    {
+        "Int64"
+    }
+    else
+    {
+        if ty == "Bool" || ty == "Text"
+        {
+            ty
+        }
+        else
+        {
+            "@unsupported_type"
+        }
+    }
+}
+
+fn formal(id: Text, ty: Text) -> Text
+{
+    group(join(id, " of type ", lawType(ty)))
+}
+
+fn params(n: Node, i: Int) -> Text
+{
+    if i >= width(n)
+    {
+        "@missing_result"
+    }
+    else
+    {
+        paramsAt(n, i, atNode(n, i))
+    }
+}
+
+fn paramsAt(n: Node, i: Int, x: Node) -> Text
+{
+    if Node_tag(x) == "field" && width(x) == 1
+    {
+        join(
+            formal(Node_value(x), Node_value(atNode(x, 0))),
+            " ",
+            params(n, i + 1)
+        )
+    }
+    else
+    {
+        if Node_tag(x) == "result"
+        {
+            join(
+                if i == 0
+                {
+                    "(unused of type ()) "
+                }
+                else
+                {
+                    ""
+                },
+                "-> ",
+                join(lawType(Node_value(x)), " is\n  ", definition(n, i + 1))
+            )
+        }
+        else
+        {
+            "@unsupported_declaration"
+        }
+    }
+}
+
+fn definition(n: Node, i: Int) -> Text
+{
+    if i >= width(n)
+    {
+        "@missing_body"
+    }
+    else
+    {
+        definitionAt(n, i, atNode(n, i))
+    }
+}
+
+fn definitionAt(n: Node, i: Int, x: Node) -> Text
+{
+    if Node_tag(x) == "body" && width(x) == 1 && i + 1 == width(n)
+    {
+        term(atNode(x, 0))
+    }
+    else
+    {
+        if Node_tag(x) == "let" && width(x) == 1
+        {
+            join(
+                "let ",
+                Node_value(x),
+                join(
+                    " = ",
+                    term(atNode(x, 0)),
+                    join(" in ", definition(n, i + 1), " end let")
+                )
+            )
+        }
+        else
+        {
+            "@unsupported_function_body"
+        }
+    }
+}
+
+fn instance(id: Text, v: Text, goal: Text) -> Text
+{
+    group(join("let ", id, join(" = ", v, join(" in ", goal, " end let"))))
+}
+
+fn goal(n: Node) -> Text
+{
+    let variable = Node_value(atNode(n, 0));
+    let ty = Node_value(atNode(n, 1));
+    let predicate = term(atNode(n, 2));
+    let tactic = Node_value(atNode(n, 3));
+    if tactic == "test" && width(n) == 4
+    {
+        join(
+            "for all ",
+            formal(variable, ty),
+            join(" => ", predicate, " end for all")
+        )
+    }
+    else
+    {
+        if tactic == "cases" && width(n) == 5 && ty == "Bool"
+            && Node_value(atNode(n, 4)) == variable
+        {
+            join(
+                instance(variable, "false", predicate),
+                " and ",
+                instance(variable, "true", predicate)
+            )
+        }
+        else
+        {
+            ""
+        }
+    }
+}
+
+fn declarations(ns: Children, i: Int, out: Text) -> Formatted
+{
+    if i == Children_len(ns)
+    {
+        Formatted(cat(out, "end unit\n"), "")
+    }
+    else
+    {
+        nextDecl(ns, i, out, Children_get(ns, i))
+    }
+}
+
+fn nextDecl(ns: Children, i: Int, out: Text, n: Node) -> Formatted
+{
+    let name = Node_value(n);
+    if Node_tag(n) == "law" && width(n) >= 4
+    {
+        addGoal(ns, i, out, name, goal(n))
+    }
+    else
+    {
+        if Node_tag(n) == "fn"
+        {
+            declarations(
+                ns,
+                i + 1,
+                cat(
+                    out,
+                    join(
+                        "function ",
+                        name,
+                        join(" ", params(n, 0), "\nend function\n")
+                    )
+                )
+            )
+        }
+        else
+        {
+            Formatted(
+                "",
+                cat("unsupported declaration in a law view: ", Node_tag(n))
+            )
+        }
+    }
+}
+
+fn addGoal(ns: Children, i: Int, out: Text, name: Text, body: Text) -> Formatted
+{
+    if body == ""
+    {
+        Formatted(
+            "",
+            cat(name, ": expected by test or by cases on the Boolean parameter")
+        )
+    }
+    else
+    {
+        declarations(
+            ns,
+            i + 1,
+            cat(
+                out,
+                join(
+                    "law \"|",
+                    name,
+                    join(
+                        "| is\n  definition:\n    ",
+                        body,
+                        "\n  end definition\nend law\n"
+                    )
+                )
+            )
+        )
+    }
+}
+
+fn asUnit(input: Text, d: Text) -> Formatted needs { State }
+{
+    let src = logical(input);
+    let parsed = readUnit(src, d, declare(src, d, initial()));
+    let h = tokens(File_header(parsed), "rs");
+    let named = Tokens_size(h) == 2 && raw(h, 0) == "module";
+    if File_issue(parsed) != ""
+    {
+        Formatted("", File_issue(parsed))
+    }
+    else
+    {
+        if !named && Tokens_size(h) != 0
+        {
+            Formatted("", "law views accept a module name, functions and laws")
+        }
+        else
+        {
+            declarations(
+                File_nodes(parsed),
+                0,
+                join(
+                    "unit ",
+                    if named
+                    {
+                        raw(h, 1)
+                    }
+                    else
+                    {
+                        "properties"
+                    },
+                    "\n"
+                )
+            )
+        }
+    }
+}
+
+fn projectSource(j: Job, d: Text, code: Text) -> Job needs { State }
+{
+    if d == "" || d == "rs"
+    {
+        projected(j, "rs", code)
+    }
+    else
+    {
+        rendered(j, convert(code, "rs", d, declare(code, "rs", initial())))
+    }
+}
+
+fn rendered(j: Job, out: Formatted) -> Job
+{
+    if Formatted_error(out) != ""
+    {
+        failure(j, Formatted_error(out))
+    }
+    else
+    {
+        lower(j, Formatted_text(out))
+    }
+}
+
+fn checkedUnit(j: Job, source: Text) -> Job
+{
+    if Job_error(j) != ""
+    {
+        j
+    }
+    else
+    {
+        lower(j, source)
+    }
+}
+
+fn suffixView(root: Text) -> Text
+{
+    let d = dialect(cat(root, ".wvl"));
+    if ending(root, cat(".", d))
+    {
+        d
+    }
+    else
+    {
+        ""
+    }
+}
+
+fn binaryTerm(tag: Text, a: Text, b: Text) -> Text
+{
+    if tag == "%"
+    {
+        group(join("prelude.rem ", a, cat(" ", b)))
+    }
+    else
+    {
+        group(join(a, join(" ", tag, " "), b))
     }
 }

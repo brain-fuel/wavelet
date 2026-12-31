@@ -1,0 +1,100 @@
+module Bindings
+
+import LawProperty (
+    Plan,
+    clamp,
+    Failure,
+    Outcome,
+    Result,
+    run,
+    replay
+)
+
+export
+    bind_quotient,
+    bind_residue,
+    bind_bounded,
+    bind_euclidean,
+    bind_exactReplay,
+    bind_changedReplay,
+    bind_scalarCount,
+    bind_rejoin,
+    List_Int32,
+    Maybe_Int32
+
+type List_Int32 = Vec<Int>
+
+enum Maybe_Int32
+{
+    Absent_Int32,
+    Present_Int32(value: Int)
+}
+
+fn bind_quotient(x: Int, d: Int) -> Int
+{
+    x / d
+}
+
+fn bind_residue(x: Int, d: Int) -> Int
+{
+    x % d
+}
+
+fn bind_bounded(x: Int, low: Int, high: Int) -> Int
+{
+    clamp(Plan(42, 1, low, high), x)
+}
+
+fn bind_euclidean(x: Int, d: Int) -> Int
+{
+    let r = x % d;
+    if r < 0
+    {
+        if d < 0
+        {
+            r - d
+        }
+        else
+        {
+            r + d
+        }
+    }
+    else
+    {
+        r
+    }
+}
+
+fn never(x: Int) -> Bool
+{
+    x != x
+}
+
+fn witness(x: Int) -> Result
+{
+    run("singleton", Plan(42, 1, x, x), never)
+}
+
+fn bind_exactReplay(x: Int) -> Bool
+{
+    replay(witness(x), never)
+}
+
+fn bind_changedReplay(x: Int) -> Bool
+{
+    let r = witness(x);
+    let drift = Falsified(Failure(1, x, x + 1, 0));
+    replay(with_Result_outcome(r, drift), never)
+}
+
+fn bind_scalarCount(s: Text) -> Int
+{
+    text_len(s)
+}
+
+fn bind_rejoin(s: Text) -> Text
+{
+    let n = text_len(s);
+    let i = n / 2;
+    text_concat(text_slice(s, 0, i), text_slice(s, i, n))
+}

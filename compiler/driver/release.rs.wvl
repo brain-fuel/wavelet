@@ -84,7 +84,29 @@ fn checks(v: Text, full: Bool) -> Steps
     let c = add(b, "run tests/grammar/source.rs.wvl", "42");
     let d = add(c, "project . runner", "42");
     let e = add(d, "spec test examples/lawspec/model.rs.wvl --seed 42", "");
-    let f = add(e, "run examples/armboot/six.rs.wvl", "42");
+    let laws = add(
+        e,
+        cat(
+            "spec test tests/conformance/portable.lawspec --bindings ",
+            "tests/conformance/bindings.rs.wvl --count 512"
+        ),
+        cat(
+            "9 laws, 7 quantified, 8 external functions\n",
+            "js seed=42 count=512 passed"
+        )
+    );
+    let lib = add(
+        laws,
+        cat(
+            "spec test tests/conformance/library.lawspec --bindings ",
+            "tests/conformance/library.rs.wvl --count 512"
+        ),
+        cat(
+            "7 laws, 2 quantified, 8 external functions\n",
+            "js seed=42 count=512 passed"
+        )
+    );
+    let f = add(lib, "run examples/armboot/six.rs.wvl", "42");
     let g = add(f, "run examples/armboot", "42");
     let wasm = add(g, "run --target wasm tests/targets/answer.rs.wvl", "42");
     let changed = add(
@@ -170,7 +192,13 @@ fn targetChecks(t: Text) -> Steps
 | ",
         t
     );
-    let checked = add(mixed, spec, cat(t, " seed=42 count=100 passed"));
+    let model = add(mixed, spec, cat(t, " seed=42 count=100 passed"));
+    let forms = cat(
+        "spec test tests/lawspec/views/forms.rs.wvl --seed 42 --count 512\
+| --target ",
+        t
+    );
+    let checked = add(model, forms, cat(t, " seed=42 count=512 passed"));
     if t == "go"
     {
         goChecks(checked, run)

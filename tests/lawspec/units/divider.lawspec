@@ -9,4 +9,5 @@ law "|A split starts at one half| is
     fraction (initial ()) = 0.5
   end definition
 end law
+
 end unit

@@ -27,7 +27,7 @@ node -e '
 '
 mkdir source
 mv long.rs.wvl source
-for view in rs py ml ex logo lisp; do
+for view in rs py ml ex logo lisp law; do
   "$wvl" convert source --to "$view" -o "$view"
   "$wvl" format --check "$view"
   node -e '

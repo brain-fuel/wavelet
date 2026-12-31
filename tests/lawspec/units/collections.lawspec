@@ -1,26 +1,39 @@
 unit sample.collections
 
-type Key is a record { index of type UInt16 } end type
+type Key is a record {
+  index of type UInt16
+}
+end type
 
-function empty (ignored of type ()) -> Set Key is prelude.setOf [] end function
-function table (ignored of type ()) -> KeyVal Key Text is prelude.keyValOf [] end function
-function addKey (state of type Pair (Set Key) (Maybe Key)) (key of type Key) -> Pair (Set Key) (Maybe Key) is
+function empty (ignored of type ()) -> Set Key is
+  prelude.setOf []
+end function
+
+function table (ignored of type ()) -> KeyVal Key Text is
+  prelude.keyValOf []
+end function
+
+function addKey (state of type Pair (Set Key) (Maybe Key)) (key of type Key) ->
+  Pair (Set Key) (Maybe Key) is
   first matching case of state:
     when Pair seen (Present repeated) then state
-    when Pair seen Absent then
-      if prelude.member key seen then Pair seen (Present key)
-      else Pair (prelude.insert key seen) Absent end if
+    when Pair seen Absent then if prelude.member key seen then
+      Pair seen (Present key)
+    else
+      Pair (prelude.insert key seen) Absent
+    end if
   end case
 end function
 
 law "|Set insertion retains the first duplicate| is
   definition:
     let keys = [Key 1, Key 2, Key 2, Key 1] in
-      first matching case of prelude.foldLeft addKey (Pair (prelude.setOf []) Absent) keys:
+      first matching case of prelude.foldLeft addKey (Pair (prelude.setOf [])
+          Absent) keys:
         when Pair seen Absent then false
-        when Pair seen (Present repeated) then
-          seen = prelude.setOf [Key 2, Key 1] and repeated = Key 2
-          and seen != empty () and prelude.setOf keys = seen
+        when Pair seen (Present repeated) then seen = prelude.setOf [Key 2, Key
+          1] and repeated = Key 2 and seen != empty () and prelude.setOf keys =
+          seen
       end case
     end let
   end definition
@@ -29,13 +42,13 @@ end law
 law "|Maps preserve other entries when replacing and deleting keys| is
   definition:
     let original = prelude.put (Key 1) "first" (table ()) in
-      let changed = prelude.put (Key 1) "last" (prelude.put (Key 2) "other" original) in
-        prelude.lookup (Key 1) original = Present "first"
-          and prelude.lookup (Key 1) changed = Present "last"
-          and changed = prelude.keyValOf [Entry (Key 2) "other", Entry (Key 1) "last"]
-          and prelude.delete (Key 2) changed = prelude.put (Key 1) "last" (table ())
-          and prelude.lookup (Key 3) changed = Absent
-          and prelude.delete (Key 3) changed = changed
+      let changed = prelude.put (Key 1) "last" (prelude.put (Key 2) "other"
+          original) in
+        prelude.lookup (Key 1) original = Present "first" and prelude.lookup (
+          Key 1) changed = Present "last" and changed = prelude.keyValOf [Entry
+          (Key 2) "other", Entry (Key 1) "last"] and prelude.delete (Key 2)
+          changed = prelude.put (Key 1) "last" (table ()) and prelude.lookup (
+          Key 3) changed = Absent and prelude.delete (Key 3) changed = changed
       end let
     end let
   end definition
@@ -48,4 +61,5 @@ law "|The generator handles nested pairs| is
     end for all
   end definition
 end law
+
 end unit

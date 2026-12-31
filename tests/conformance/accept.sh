@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# This gate is deliberately strict. Unavailable targets are failures.
+set -euo pipefail
+wvl=$(command -v "${1:-wvl}")
+case "$wvl" in /*) ;; *) wvl="$PWD/$wvl";; esac
+cd "$(dirname "$0")/../.."
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+export WVL_REFERENCE="$work/disabled" WVL_STDLIB="$PWD/stdlib"
+"$wvl" format --check .
+"$wvl" spec fmt --check compiler/lawspec tests/lawspec/project \
+    tests/lawspec/units tests/conformance
+"$wvl" spec generate compiler/lawspec/rules.lawspec --target wavelet \
+    --module LawRules -o "$work/rules.rs.wvl"
+cmp stdlib/lawspec/structured/rules.rs.wvl "$work/rules.rs.wvl"
+for project in compiler/lawspec .; do
+    "$wvl" project "$project" --list > "$work/targets"
+    test -s "$work/targets"
+    while IFS=$'\t' read -r name kind entry; do
+        echo "Checking $project $name"
+        "$wvl" project "$project" "$name" </dev/null
+    done < "$work/targets"
+done
+WVL="$wvl" bash tests/lawspec/formatting/check.sh
+for suite in format/cli views/check convert/check lawspec/views/check \
+    conformance/automatic conformance/check; do
+    bash "tests/$suite.sh" "$wvl"
+done
+bash tests/conformance/targets.sh "$wvl"
+echo "All conformance checks passed"

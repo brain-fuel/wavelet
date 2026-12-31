@@ -1,19 +1,43 @@
 unit first
-type State is one of Active Gone end type
-type Entry is a record { value of type State } end type
+
+type State is one of Active Gone
+end type
+
+type Entry is a record {
+  value of type State
+}
+end type
+
 function initial (ignored of type ()) -> Entry is
   Entry Active
 end function
-law "|First state| is definition: (initial ()).value = Active end definition end law
+
+law "|First state| is
+  definition:
+    (initial ()).value = Active
+  end definition
+end law
+
 end unit
 
 unit second
+
 import first (initial)
-type State is one of Active Paused end type
-type Entry is a record { value of type State } end type
+
+type State is one of Active Paused
+end type
+
+type Entry is a record {
+  value of type State
+}
+end type
+
 function make (value of type State) -> Entry is
-  Entry record{value = value}
+  Entry record {
+  value = value
+}
 end function
+
 law "|Second state| is
   definition:
     for all (state of type State) =>
@@ -24,12 +48,17 @@ law "|Second state| is
     end for all
   end definition
 end law
+
 end unit
 
 unit third
+
 import second (State, Entry, make)
+
 law "|The imported state keeps its identity| is
-  definition: make Active = Entry Active and make Active != make Paused
+  definition:
+    make Active = Entry Active and make Active != make Paused
   end definition
 end law
+
 end unit

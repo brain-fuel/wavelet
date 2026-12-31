@@ -1,4 +1,5 @@
 unit sample.lists
+
 law "|Collections preserve order| is
   description:
     "Check aggregation and safe indexing."
@@ -6,14 +7,16 @@ law "|Collections preserve order| is
   definition:
     let left = ["a", "b"] in
       let all = left ++ ["c"] in
-        prelude.join "-" all = "a-b-c" and prelude.length all = 3
-          and prelude.at 0 all = Present "a"
-          and prelude.at 3 all = Absent
-          and prelude.concat [left, ["c"]] = all
+        prelude.join "-" all = "a-b-c" and prelude.length all = 3 and prelude.at
+          0 all = Present "a" and prelude.at 3 all = Absent and prelude.concat [
+          left, ["c"]] = all
       end let
-    end let and (let value = "x" in value ++ "y" = "xy" end let)
+    end let and (let value = "x" in
+      value ++ "y" = "xy"
+    end let)
   end definition
 end law
+
 law "|Emptiness observes the supplied values| is
   definition:
     prelude.isEmpty "" and not (prelude.isEmpty [""])
@@ -23,13 +26,13 @@ end law
 function render (words of type List Text) -> Text is
   first matching case of words:
     when Nil then ""
-    when Cons head tail then
-      first matching case of tail:
-        when Nil then head
-        otherwise head ++ ":" ++ render tail
-      end case
+    when Cons head tail then first matching case of tail:
+      when Nil then head
+      otherwise head ++ ":" ++ render tail
+    end case
   end case
 end function
+
 law "|Render every element in order| is
   definition:
     for all (items of type List Text) =>
@@ -37,11 +40,15 @@ law "|Render every element in order| is
     end for all
   end definition
 end law
+
 law "|List-first membership tests and constructors agree| is
   definition:
     let xs = Cons "alpha" (Cons "beta" Nil) in
-      xs = ["alpha", "beta"] and prelude.contains xs "beta" and not (prelude.contains xs "Beta")
+      xs = ["alpha", "beta"] and prelude.contains xs "beta" and not\
+| (prelude.contains
+        xs "Beta")
     end let
   end definition
 end law
+
 end unit

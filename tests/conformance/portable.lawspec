@@ -1,0 +1,105 @@
+unit wavelet.portable
+
+quotient of type Int32 -> Int32 -> Int32
+residue of type Int32 -> Int32 -> Int32
+bounded of type Int32 -> Int32 -> Int32 -> Int32
+euclidean of type Int32 -> Int32 -> Int32
+exactReplay of type Int32 -> Bool
+changedReplay of type Int32 -> Bool
+scalarCount of type Text -> Int32
+rejoin of type Text -> Text
+
+law "|Signed division truncates toward zero| is
+  definition:
+    quotient -32768 -1 = 32768 and quotient -7 3 = -2 and quotient 7 -3 = -2 and
+      quotient -7 -3 = 2 and residue -7 3 = -1 and residue 7 -3 = 1
+  end definition
+end law
+
+law "|Truncating quotient and residue recover their dividend| is
+  definition:
+    for all (x of type Int32) =>
+      let r = residue x 7 in
+        (quotient x 7) * 7 + r = x and r > -7 and r < 7 and (r = 0 or (r < 0) =
+          (x < 0))
+      end let
+    end for all
+  end definition
+end law
+
+law "|Euclidean and signed residues differ only below zero| is
+  definition:
+    for all (x of type Int32) =>
+      let r = residue x -7 in
+        let e = euclidean x -7 in
+          e >= 0 and e < 7 and e = if r < 0 then
+            r + 7
+          else
+            r
+          end if
+        end let
+      end let
+    end for all
+  end definition
+end law
+
+law "|Bounds preserve the interior and choose the nearest endpoint| is
+  definition:
+    for all (x of type Int32) =>
+      let y = bounded x -11 17 in
+        y = if x < -11 then
+          -11
+        else
+          if x > 17 then
+            17
+          else
+            x
+          end if
+        end if and bounded y -11 17 = y and bounded x 4 4 = 4
+      end let
+    end for all
+  end definition
+end law
+
+law "|A missing position uses the supplied fallback| is
+  definition:
+    for all (xs of type List Int32) (fallback of type Int32) =>
+      prelude.fromMaybe fallback (prelude.at (prelude.length xs) xs) = fallback
+    end for all
+  end definition
+end law
+
+law "|A present zero or negative value remains present| is
+  definition:
+    for all (x of type Int32) =>
+      prelude.fromMaybe 71 (prelude.at 0 [x]) = x and prelude.fromMaybe 71 (
+        prelude.at 0 [0]) = 0
+    end for all
+  end definition
+end law
+
+law "|Replay requires the original failing trial and reduction| is
+  definition:
+    for all (x of type Int32) =>
+      exactReplay x and not (changedReplay x)
+    end for all
+  end definition
+end law
+
+law "|Scalar boundaries preserve non-ASCII text and empty strings| is
+  definition:
+    scalarCount "" = 0 and scalarCount "é" = 1 and scalarCount "x🐢界" = 3 and
+      scalarCount "é" = 2 and rejoin "🐢β🐢" = "🐢β🐢"
+  end definition
+end law
+
+law "|Splitting and rejoining does not change a string| is
+  definition:
+    for all (s of type Text) (t of type Text) =>
+      rejoin s = s and scalarCount (s ++ t) = scalarCount s + scalarCount t and
+        prelude.textContains (s ++ t) t and prelude.textContains s ""
+    end for all
+  end definition
+end law
+
+end unit

@@ -10,27 +10,40 @@ function endpoints (values of type List UInt32) -> List UInt64 is
   end let
 end function
 
-function cap (value of type Integer) -> UInt64 is prelude.saturating value end function
-function total (value of type UInt64) -> UInt64 is value + 1 end function
-function exactValue (value of type Integer) -> Integer is value end function
+function cap (value of type Integer) -> UInt64 is
+  prelude.saturating value
+end function
+
+function total (value of type UInt64) -> UInt64 is
+  value + 1
+end function
+
+function exactValue (value of type Integer) -> Integer is
+  value
+end function
 
 law "|The unsigned maximum and its neighbours retain every bit| is
   definition:
-    endpoints [1, 2] = [2, 3, 18446744073709551615]
-      and cap 18446744073709551616 = 18446744073709551615
-      and cap -1 = 0 and total 18446744073709551614 = 18446744073709551615
-      and prelude.rem (cap 18446744073709551615) 4 = 3
-      and prelude.rem (exactValue -123456789012345678901234567890) 123456789012345678901234567889 = -1
+    endpoints [1, 2] = [2, 3, 18446744073709551615] and cap 18446744073709551616
+      = 18446744073709551615 and cap -1 = 0 and total 18446744073709551614 =
+      18446744073709551615 and prelude.rem (cap 18446744073709551615) 4 = 3 and
+      prelude.rem (exactValue -123456789012345678901234567890)
+      123456789012345678901234567889 = -1
   end definition
 end law
 
 law "|Nonempty lists have a valid remainder index| is
   definition:
     for all (word of type UInt64) (items of type List UInt32) =>
-      let selected = prelude.UInt64 (if prelude.isEmpty items then 0 else prelude.rem word (prelude.length items) end if) in
+      let selected = prelude.UInt64 (if prelude.isEmpty items then
+          0
+        else
+          prelude.rem word (prelude.length items)
+        end if) in
         prelude.isEmpty items or selected < prelude.length items
       end let
     end for all
   end definition
 end law
+
 end unit

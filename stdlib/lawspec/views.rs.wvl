@@ -34,7 +34,7 @@ struct Signature
 fn supported(d: Text) -> Bool
 {
     d == "rs" || d == "py" || d == "ml" || d == "logo" || d == "ex"
-        || d == "lisp"
+        || d == "lisp" || d == "law"
 }
 
 fn cat(a: Text, b: Text) -> Text
@@ -103,7 +103,7 @@ fn operator(d: Text, name: Text) -> Text
     }
     else
     {
-        if name == "==" && d == "lisp"
+        if name == "==" && (d == "lisp" || d == "law")
         {
             "="
         }
@@ -210,6 +210,18 @@ fn conditional(d: Text, n: Node, min: Int) -> Text
 fn branch(d: Text, test: Text, yes: Text, no: Text) -> Text
 {
     let head = cat("if ", test);
+    if d == "law"
+    {
+        join(head, join(" then ", yes, " else "), cat(no, " end if"))
+    }
+    else
+    {
+        otherBranch(d, head, test, yes, no)
+    }
+}
+
+fn otherBranch(d: Text, head: Text, test: Text, yes: Text, no: Text) -> Text
+{
     if d == "py"
     {
         join(yes, join(" if ", test, " else "), no)
@@ -550,7 +562,18 @@ fn field(d: Text, n: Node, sig: Signature, p: Node) -> Signature
     }
     else
     {
-        join(name, ": ", ty)
+        join(
+            name,
+            if d == "law"
+            {
+                " of type "
+            }
+            else
+            {
+                ": "
+            },
+            ty
+        )
     };
     let previous = Signature_names(sig);
     let comma = if previous == ""
@@ -585,9 +608,16 @@ fn header(d: Text, name: Text, sig: Signature, ty: Text) -> Text
     let params = Signature_names(sig);
     let result = cat(" -> ", ty);
     let typed = join(name, group(params), result);
-    if d == "rs"
+    if d == "rs" || d == "law"
     {
-        join("fn ", typed, "\n{\n")
+        if d == "law"
+        {
+            join("function ", typed, " is\n")
+        }
+        else
+        {
+            join("fn ", typed, "\n{\n")
+        }
     }
     else
     {
@@ -646,7 +676,7 @@ fn binding(d: Text, name: Text, value: Text, first: Bool) -> Text
         }
         else
         {
-            if d == "ml"
+            if d == "ml" || d == "law"
             {
                 join("  let ", assign, " in\n")
             }
@@ -741,6 +771,18 @@ fn block(d: Text, n: Node, i: Int, local: Bool, out: Text) -> Text
     }
 }
 
+fn closes(n: Node, i: Int) -> Text
+{
+    if i > 0 && Node_tag(at(n, i - 1)) == "let"
+    {
+        cat("\n  end let", closes(n, i - 1))
+    }
+    else
+    {
+        "\nend function\n"
+    }
+}
+
 fn line(
     d: Text,
     n: Node,
@@ -771,7 +813,14 @@ fn line(
         {
             if Node_tag(item) == "body" && i + 1 == size(n)
             {
-                cat(out, body(d, value, local))
+                if d == "law"
+                {
+                    join(out, cat("  ", value), closes(n, i))
+                }
+                else
+                {
+                    cat(out, body(d, value, local))
+                }
             }
             else
             {

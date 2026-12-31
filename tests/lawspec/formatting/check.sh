@@ -14,6 +14,9 @@ cp "$suite/formatting/demo.lawspec" "$demo"
 "$wvl" spec fmt --stdout "$demo" > "$work/preview"
 cmp "$demo" "$suite/formatting/demo.lawspec"
 "$wvl" spec generate "$demo" --target wavelet > "$work/before"
+# Generation formats the input. Restore the raw fixture for the read-only check.
+cmp "$work/preview" "$demo"
+cp "$suite/formatting/demo.lawspec" "$demo"
 if "$wvl" spec fmt --check "$work/valid" > "$work/list"; then
     echo 'missing pending changes' >&2
     exit 1

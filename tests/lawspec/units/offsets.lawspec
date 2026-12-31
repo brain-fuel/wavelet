@@ -30,4 +30,5 @@ law "|A computed rank keeps the declared optional width| is
     end for all
   end definition
 end law
+
 end unit

@@ -1,22 +1,49 @@
 unit shop.domain
-type Currency is one of Usd Gbp end type
-type Amount is a record { unitName of type Currency } end type
-function money (c of type Currency) -> Amount is Amount c end function
+
+type Currency is one of Usd Gbp
+end type
+
+type Amount is a record {
+  unitName of type Currency
+}
+end type
+
+function money (c of type Currency) -> Amount is
+  Amount c
+end function
+
 end unit
 
 unit shop.basket
+
 import shop.domain as prices
-type Currency is one of Usd Eur end type
-function dollar (ignored of type ()) -> prices.Amount is prices.money prices.Usd end function
+
+type Currency is one of Usd Eur
+end type
+
+function dollar (ignored of type ()) -> prices.Amount is
+  prices.money prices.Usd
+end function
+
 law "|Qualified constructors and models keep their owning types| is
- definition: dollar () = prices.Amount record{unitName = prices.Usd} and Usd != Eur end definition
+  definition:
+    dollar () = prices.Amount record {
+    unitName = prices.Usd
+  } and Usd != Eur
+  end definition
 end law
+
 end unit
 
 unit shop.market
+
 import shop.domain (Currency)
 import shop.basket as basket (dollar)
+
 law "|The alias and unqualified selection denote the same model| is
- definition: basket.dollar () = dollar () and dollar () = domain.money Usd end definition
+  definition:
+    basket.dollar () = dollar () and dollar () = domain.money Usd
+  end definition
 end law
+
 end unit

@@ -1,0 +1,93 @@
+module Bindings
+
+import ByteView (
+    Word,
+    view,
+    window,
+    cursor,
+    width,
+    scalar,
+    u16le,
+    i16le
+)
+import JsonStream (
+    Integer,
+    start,
+    integer,
+    isString,
+    isNumber,
+    textValue,
+    done,
+    next
+)
+import JsonWrite (
+    decimal,
+    quote
+)
+
+export
+    bind_unsigned,
+    bind_signed,
+    bind_prefixWidth,
+    bind_scalarAt,
+    bind_roundTrip,
+    bind_acceptNumber,
+    bind_showNumber,
+    bind_exactInteger
+
+fn value(w: Word) -> Int
+{
+    if Word_error(w) == ""
+    {
+        Word_value(w)
+    }
+    else
+    {
+        -1
+    }
+}
+
+fn bind_unsigned(s: Text, i: Int) -> Int
+{
+    value(u16le(window(view(utf8(s)), i, 2), 0))
+}
+
+fn bind_signed(s: Text, i: Int) -> Int
+{
+    value(i16le(view(utf8(s)), i))
+}
+
+fn bind_prefixWidth(s: Text, n: Int) -> Int
+{
+    width(cursor(window(view(utf8(s)), 0, n)))
+}
+
+fn bind_scalarAt(s: Text, i: Int) -> Int
+{
+    let b = utf8(s);
+    scalar(cursor(window(view(b), i, byte_len(b) - i)))
+}
+
+fn bind_roundTrip(s: Text) -> Bool
+{
+    let t = start(utf8(quote(s)));
+    isString(t) && textValue(t) == s && done(next(t))
+}
+
+fn bind_acceptNumber(s: Text) -> Bool
+{
+    let t = start(utf8(s));
+    isNumber(t) && done(next(t))
+}
+
+fn bind_showNumber(n: Int) -> Text
+{
+    decimal(n)
+}
+
+fn bind_exactInteger(n: Int) -> Bool
+{
+    let t = start(utf8(decimal(n)));
+    let x = integer(t);
+    Integer_error(x) == "" && Integer_value(x) == n && done(next(t))
+}

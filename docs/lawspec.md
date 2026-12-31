@@ -4,7 +4,7 @@ The design decision `DEC-wavelet-lawspec` puts specification, verification and p
 
 ## Run the compiler as a project
 
-Use the [LawSpec manifest](../compiler/lawspec/wavelet.rs.wvl) to select the structured reader, unary API, finite checks, [property testing](projects.md#run-a-property), suite reporting or six-view replay. Run all targets from the source root with the matching development kit.
+Use the [LawSpec manifest](../compiler/lawspec/wavelet.rs.wvl) to select the structured reader, unary API, finite checks, [property testing](projects.md#run-a-property), suite reporting or seven-view replay. Run all targets from the source root with the matching development kit.
 
 ```sh
 set -eu
@@ -14,7 +14,49 @@ do
 done
 ```
 
-The dedicated solver checks below use separate process grants. The project does not require a solver. Use the [combined bootstrap](targets.md#rebuild-from-the-beta3-seed) for the first build from a public beta.3 seed.
+The dedicated solver checks below use separate process grants. The project does not require a solver. Use the [bootstrap script](format.md#bootstrap-from-the-previous-npm-release) for the first build from beta.7.
+
+## Write laws in any Wavelet view
+
+The seven views are `rs`, `py`, `ml`, `logo`, `ex`, `lisp` and `law`.
+A [common reader](../compiler/driver/lawspec.rs.wvl) lowers the parsed
+declarations to one checked LawSpec unit. Start with
+[the two executable laws](../tests/lawspec/views/forms.rs.wvl). In the
+LawSpec-like Wavelet syntax, the Boolean example looks like this.
+
+```text
+function flip(x of type Bool) -> Bool is
+  (not x)
+end function
+
+law double_flip(x of type Bool) is
+  definition:
+    (flip(flip(x)) = x)
+    by cases x
+  end definition
+end law
+```
+
+```sh
+out=$(mktemp -d)
+wvl convert tests/lawspec/views/forms.rs.wvl --to law -o "$out/model"
+wvl spec emit "$out/model/forms.law.wvl" --view unit
+wvl spec test "$out/model/forms.law.wvl" --target browser --count 512
+wvl spec generate tests/lawspec/units/named.lawspec --view py -o "$out/lib.py.wvl"
+bash tests/lawspec/views/check.sh "$(command -v wvl)"
+```
+
+For a mixed directory of LawSpec units, name the source `name.VIEW.lawspec`.
+A module name becomes the unit name. Anonymous input defaults to
+`properties`. Ordinary `.lawspec` files retain structured LawSpec syntax.
+A Rust-like module returning a serialized unit is still supported.
+
+Direct declarations accept pure helper functions and single-parameter laws
+over Bool, Int (Int64) and Text. Use `by test` for sampling or `by cases x`
+to require the predicate for both Boolean values of x. Invalid tactics,
+effects and unsupported declarations are errors. Richer record, handle,
+import and adapter contracts use structured units. See the
+[formatter](law-format.md) and [acceptance criteria](conformance.md).
 
 ## Generate a Wavelet library
 
@@ -200,11 +242,11 @@ Use `wvl format` for Wavelet modules and `wvl spec fmt --check FILE.lawspec` for
 * **Generate and shrink** arbitrary integer predicate tests through [LawProperty](../stdlib/lawspec/property.rs.wvl). The result carries a seed, trial number, original failure, smaller failing value and shrink count. Shrinking may find a local minimum. [LawFinite](../stdlib/lawspec/finite.rs.wvl) and [LawConcrete](../stdlib/lawspec/finite_reader.rs.wvl) track actual coverage. Exhaustive results extend only to the named domain. Duplicate draws, overflow and insufficient budgets cannot count as full coverage.
 
 ```sh
-wvl exec VolumeSpecChecks.main stdlib/parsing/*.wvl stdlib/lawspec/{api,format,reader,finite,finite_reader}.rs.wvl examples/lawspec/model.rs.wvl tests/lawspec/api.rs.wvl
+wvl exec VolumeSpecChecks.main stdlib/compiler/*.wvl stdlib/parsing/*.wvl stdlib/lawspec/{api,format,reader,finite,finite_reader}.rs.wvl examples/lawspec/model.rs.wvl tests/lawspec/api.rs.wvl
 wvl exec UnaryLaws.main stdlib/parsing/*.wvl stdlib/lawspec/{reader,portable,finite,finite_reader}.rs.wvl tests/lawspec/unary.rs.wvl
 wvl prove-spec UnaryProofs.main stdlib/parsing/*.wvl stdlib/lawspec/{reader,portable,finite,finite_reader,solver_smt,solver}.rs.wvl tests/lawspec/{unary,solver_unary}.rs.wvl
-wvl exec PropertyTests.main stdlib/lawspec/property.rs.wvl tests/lawspec/property.rs.wvl
-wvl exec PropertyTests.failureMessage stdlib/lawspec/property.rs.wvl tests/lawspec/property.rs.wvl
+wvl exec PropertyTests.main stdlib/lawspec/{sampling,property}.rs.wvl tests/lawspec/property.rs.wvl
+wvl exec PropertyTests.failureMessage stdlib/lawspec/{sampling,property}.rs.wvl tests/lawspec/property.rs.wvl
 ```
 
 ## Targets and boundaries

@@ -25,21 +25,20 @@ end function
 law "|All four optional combinations retain their own values| is
   definition:
     for all (a of type Text) (b of type Text) =>
-      result (Pair (Present a) Absent) = a and
-      result (Pair Absent (Present b)) = b and
-      result (Pair Absent Absent) = "empty" and
-      result (Pair (Present a) (Present b)) = a ++ b
+      result (Pair (Present a) Absent) = a and result (Pair Absent (Present b))
+        = b and result (Pair Absent Absent) = "empty" and result (Pair (Present
+        a) (Present b)) = a ++ b
     end for all
   end definition
 end law
 
 law "|Check the length before reading each payload| is
   definition:
-    single [] = "missing" and single [Absent] = "missing" and
-    single [Present "yes"] = "yes" and single [Present "no", Absent] = "missing" and
-    both [] = "missing" and both [Present "a"] = "missing" and
-    both [Absent, Present "b"] = "missing" and both [Present "a", Absent] = "missing" and
-    both [Present "a", Present "b", Absent] = "ab"
+    single [] = "missing" and single [Absent] = "missing" and single [Present
+      "yes"] = "yes" and single [Present "no", Absent] = "missing" and both [] =
+      "missing" and both [Present "a"] = "missing" and both [Absent, Present "b"
+      ] = "missing" and both [Present "a", Absent] = "missing" and both [Present
+      "a", Present "b", Absent] = "ab"
   end definition
 end law
 

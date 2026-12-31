@@ -1,13 +1,17 @@
 # Wavelet
 
-Wavelet is a programming language with six syntax views. The **0.25.0-beta.7** compiler runs structured Wavelet programs, builds browser pages and checks specifications with LawSpec. Files ending in `.rs.wvl` use Wavelet’s Rust-like syntax.
+Wavelet is a programming language with seven syntax views. The **0.25.0-beta.8** compiler runs structured Wavelet programs, builds browser pages and checks specifications with LawSpec. Files ending in `.rs.wvl` use Wavelet’s Rust-like syntax.
+
+The [acceptance tests](docs/conformance.md) specify the language and standard
+library behavior checked by this tree. See [writing laws in seven views](docs/lawspec.md#write-laws-in-any-wavelet-view)
+and [distributing programs](docs/distribution.md).
 
 ## LawSpec and Wavelet
 
-This release includes [standalone LawSpec project checks](docs/lawspec.md#run-the-compiler-as-a-project), [typed property targets](docs/projects.md#run-a-property), [nine execution profiles](docs/targets.md), and [foreign calls and browser dependency bundling](docs/interop.md). Start with the [combined bootstrap](docs/targets.md#rebuild-from-the-beta3-seed). Read the [library coverage review](docs/library.md) for the Go baseline, evidence limits and remaining gaps. Install both GoForge packages together to use the matching standalone LawSpec command. The older unscoped lawspec package uses a separate CLI.
+This release includes [standalone LawSpec project checks](docs/lawspec.md#run-the-compiler-as-a-project), [typed property targets](docs/projects.md#run-a-property), [nine execution profiles](docs/targets.md), and [foreign calls and browser dependency bundling](docs/interop.md). Start with the [bootstrap from beta.7](docs/format.md#bootstrap-from-the-previous-npm-release). Read the [library coverage review](docs/library.md) for the Go baseline, evidence limits and remaining gaps. After publication, install both GoForge packages together to use the matching standalone LawSpec command. The older unscoped lawspec package uses a separate CLI.
 
 ```sh
-npm install --save-dev @goforgedev/wavelet@0.25.0-beta.7 @goforgedev/lawspec@0.25.0-beta.7
+npm install --save-dev @goforgedev/wavelet@0.25.0-beta.8 @goforgedev/lawspec@0.25.0-beta.8
 npx lawspec project --list
 npx lawspec project rules
 ```
@@ -56,7 +60,7 @@ wvl run --entry GrammarChecks.main tests/grammar/*.rs.wvl
 wvl project . runner
 ```
 
-The runner can follow a call across all six syntax views. Try the six-file example from the repository root. Both commands print `42`.
+The runner can follow a call across all seven syntax views. Try the six-file example from the repository root. Both commands print `42`.
 
 ```sh
 wvl run examples/armboot/six.rs.wvl
@@ -104,7 +108,7 @@ The portable kit handles structured Wavelet compilation to Node, browser modules
 
 ## Beta scope and releases
 
-The formatter handles all six views. The portable runner accepts structured modules and targets Node. Browser builds emit JavaScript. The earlier reference toolchain for [Studio and its JSON exercises](docs/studio.md), the REPL and other execution profiles is separate and is excluded from this beta.
+The formatter handles all seven views. The portable runner accepts structured modules and targets Node. Browser builds emit JavaScript. The earlier reference toolchain for [Studio and its JSON exercises](docs/studio.md), the REPL and other execution profiles is separate and is excluded from this beta.
 
 Read the [release guide](docs/release.md) to build, verify and publish a version. The [release graph](docs/roadmap/README.md) distinguishes historical evidence from current capabilities. Full Unison parity, a clean independent bootstrap, complete LawSpec compatibility and 1.0 qualification remain open.
 

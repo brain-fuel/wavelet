@@ -1,21 +1,32 @@
 unit checked.words
 
 function adjust (x of type UInt8) -> UInt8 is
-  if x = 255 then x - 1 else x + 1 end if
+  if x = 255 then
+    x - 1
+  else
+    x + 1
+  end if
 end function
 
-function double (x of type UInt32) -> UInt32 is 2 * x end function
+function double (x of type UInt32) -> UInt32 is
+  2 * x
+end function
 
-function plus (x of type Int16) -> Int16 is x + 1 end function
+function plus (x of type Int16) -> Int16 is
+  x + 1
+end function
 
-function half (x of type Int8) -> Int8 is x / 2 end function
+function half (x of type Int8) -> Int8 is
+  x / 2
+end function
 
 law "|Bounded operations include valid endpoints and respect branches| is
   definition:
     adjust 255 = 254 and adjust 254 = 255 and double 2147483647 = 4294967294 and
-    plus 32766 = 32767 and plus -32768 = -32767 and half -128 = -64
+      plus 32766 = 32767 and plus -32768 = -32767 and half -128 = -64
   end definition
 end law
+
 law "|All byte inputs have a representable neighbour| is
   definition:
     for all (x of type UInt8) =>
@@ -23,12 +34,13 @@ law "|All byte inputs have a representable neighbour| is
     end for all
   end definition
 end law
+
 law "|Wide expressions can leave and re-enter a bounded range| is
   definition:
     for all (x of type UInt8) =>
-      x + 1 > x and (x + 1) - 1 = x and
-      (x = 255 implies x + 1 = 256)
+      x + 1 > x and (x + 1) - 1 = x and (x = 255 implies x + 1 = 256)
     end for all
   end definition
 end law
+
 end unit

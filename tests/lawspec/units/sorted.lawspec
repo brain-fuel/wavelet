@@ -4,11 +4,12 @@ function ordered (values of type List Text) -> SortedSet Text is
   prelude.sortedSetOf values
 end function
 
-law "|Sorted iteration compares Unicode scalar values and places prefixes first| is
+law "|Sorted iteration compares Unicode scalar values and places prefixes\
+| first| is
   definition:
     let values = ["π", "ant", "🐢", "π", "an", "Ａ", ""] in
-      prelude.toList (ordered values) = ["", "an", "ant", "π", "Ａ", "🐢"]
-        and prelude.toList (prelude.setOf values) = ["π", "ant", "🐢", "an", "Ａ", ""]
+      prelude.toList (ordered values) = ["", "an", "ant", "π", "Ａ", "🐢"] and
+        prelude.toList (prelude.setOf values) = ["π", "ant", "🐢", "an", "Ａ", ""]
     end let
   end definition
 end law
@@ -17,13 +18,13 @@ law "|Set operations distinguish membership from iteration order| is
   definition:
     let left = prelude.sortedSetOf [3, 1, 1, 2] in
       let right = prelude.sortedSetInsert 4 (prelude.sortedSetOf [2, 3]) in
-        prelude.toList (prelude.sortedSetUnion left right) = [1, 2, 3, 4]
-          and prelude.toList (prelude.sortedSetDifference left right) = [1]
-          and prelude.toList (prelude.sortedSetIntersection left right) = [2, 3]
-          and prelude.sortedSetRemove 1 left = prelude.sortedSetRemove 4 right
-          and prelude.sortedSetMember 1 left and not (prelude.member 1 right)
-          and prelude.size left = 3
-          and prelude.isEmpty (prelude.sortedSetDifference right right)
+        prelude.toList (prelude.sortedSetUnion left right) = [1, 2, 3, 4] and
+          prelude.toList (prelude.sortedSetDifference left right) = [1] and
+          prelude.toList (prelude.sortedSetIntersection left right) = [2, 3] and
+          prelude.sortedSetRemove 1 left = prelude.sortedSetRemove 4 right and
+          prelude.sortedSetMember 1 left and not (prelude.member 1 right) and
+          prelude.size left = 3 and prelude.isEmpty (prelude.sortedSetDifference
+          right right)
       end let
     end let
   end definition
@@ -32,8 +33,10 @@ end law
 law "|A sampled set is already in canonical order| is
   definition:
     for all (xs of type SortedSet UInt8) =>
-      prelude.toList xs = prelude.toList (prelude.sortedSetOf (prelude.toList xs))
+      prelude.toList xs = prelude.toList (prelude.sortedSetOf (prelude.toList xs
+        ))
     end for all
   end definition
 end law
+
 end unit

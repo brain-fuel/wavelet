@@ -1,17 +1,17 @@
 # Release Wavelet
 
-Use the matching npm compiler or [bootstrap beta.7 from beta.6](format.md#bootstrap-from-the-previous-npm-release) before rebuilding a tree with physical continuations. Use Node 26, npm, Git, tar, zip, unzip, shasum, Z3, Chrome and an authenticated GitHub CLI. The tested build host is macOS on Apple Silicon.
+Use the matching npm compiler or [bootstrap from beta.7](format.md#bootstrap-from-the-previous-npm-release) before rebuilding a tree with physical continuations. Use Node 26, npm, Git, tar, zip, unzip, shasum, Z3, Chrome and an authenticated GitHub CLI. The tested build host is macOS on Apple Silicon.
 
 ## Prepare the source
 
 Use a clean clone of [brain-fuel/wavelet](https://github.com/brain-fuel/wavelet) with the changes for release already committed. Install the formatting hook once per clone with `wvl format --install-hook`. Run each block from the repository root and stop on any error.
 
-Set the version without a leading `v`. The example uses beta.7. Choose an unused version for a new publication.
+Set the version without a leading `v`. The example uses beta.8. Choose an unused version for a new publication.
 
 ```sh
 git switch main
 git pull --ff-only
-VERSION=0.25.0-beta.7
+VERSION=0.25.0-beta.8
 wvl release bump "$VERSION"
 wvl format --check .
 git diff -- README.md compiler/driver/kit.rs.wvl

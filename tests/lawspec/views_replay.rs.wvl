@@ -243,6 +243,7 @@ fn compareAll(xs: Children, src: Text) -> Bool needs { State }
         && check(xs, render(src, "logo"), 4) == ""
         && check(xs, render(src, "ex"), 5) == ""
         && check(xs, render(src, "lisp"), 6) == ""
+        && check(xs, render(src, "law"), 7) == ""
 }
 
 fn replay(src: Text) -> Bool needs { State }

@@ -1,26 +1,35 @@
 unit sample.shapes
-type Colour is one of Gold Blue end type
-type Entry is a record
-{
+
+type Colour is one of Gold Blue
+end type
+
+type Entry is a record {
   name of type Text
   colour of type Colour
 }
 end type
+
 function rows (x of type Text) -> List (Pair Text (Maybe Entry)) is
-  [Pair x (Present (Entry record{name = x, colour = Gold}))]
+  [Pair x (Present (Entry record {
+  name = x, colour = Gold
+}))]
 end function
+
 function result (x of type Text) -> Either Bool Text is
   Right x
 end function
+
 law "|Records compare inside nested products| is
   definition:
     for all (x of type Text) =>
-      rows x = [Pair x (Present (Entry record{name = x, colour = Gold}))]
-      and rows x != [Pair x Absent]
-      and result x = Right x and result x != Left false
+      rows x = [Pair x (Present (Entry record {
+      name = x, colour = Gold
+    }))] and rows x != [Pair x Absent] and result x = Right x and result x !=
+        Left false
     end for all
   end definition
 end law
+
 law "|Missing and present samples can both be observed| is
   definition:
     for all (x of type Maybe Int64) =>
@@ -28,6 +37,7 @@ law "|Missing and present samples can both be observed| is
     end for all
   end definition
 end law
+
 law "|A present sample can satisfy a guard| is
   definition:
     for all (x of type Maybe Int64) =>
@@ -35,4 +45,5 @@ law "|A present sample can satisfy a guard| is
     end for all
   end definition
 end law
+
 end unit

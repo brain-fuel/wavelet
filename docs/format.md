@@ -13,7 +13,7 @@ even when later type checking fails. Formatting errors stop compilation.
 Automatic formatting is silent on success. Installed package sources stay
 read-only. Use `wvl spec fmt` separately for LawSpec syntax.
 
-All six Wavelet forms use at most 80 Unicode code points per physical line.
+All seven Wavelet forms use at most 80 Unicode code points per physical line.
 The printer prefers ordinary syntax breaks. If the syntax requires a single
 logical line, including inside a long literal or comment, a trailing backslash
 followed by a newline and a bar in column one joins the two pieces. Only
@@ -33,23 +33,22 @@ compiler when opening a source tree that uses continuations.
 ## Check the command line
 
 Run `bash tests/format/cli.sh /absolute/path/to/wvl` to check automatic writes,
-errors, Unicode strings, CRLF and the six conversions. The formatter suites
+errors, Unicode strings, CRLF and the seven conversions. The formatter suites
 are `wvl project . format`, `wvl project . views` and `wvl project . lisp`.
 
 ## Bootstrap from the previous npm release
 
-An installed beta.7 compiler can rebuild this source directly. To start
-instead from a verified beta.6 installation, run these commands at the
-repository root with Bash, Node 26, Perl and npm installed.
+Use Node 26, npm and Bash at the repository root. The script adds the
+shared sampler to the first build, updates the CLI transport for syntax
+selection and standalone artifacts, and compares two successive builds.
 
 ```sh
 work=$(mktemp -d)
-npm install --prefix "$work" --ignore-scripts @goforgedev/wavelet@0.25.0-beta.6
-bash tools/format/from-beta6.sh "$work/node_modules/.bin/wvl" "$work/first"
+npm install --prefix "$work" --ignore-scripts @goforgedev/wavelet@0.25.0-beta.7
+bash tools/convert/from-beta7.sh "$work/node_modules/.bin/wvl" "$work/wvl"
 export WVL_STDLIB="$PWD/stdlib"
-"$work/first" rebuild -o "$work/second"
-cmp "$work/first" "$work/second"
+"$work/wvl" rebuild -o "$work/second"
+cmp "$work/wvl" "$work/second"
 ```
 
-The migration unfolds physical lines in temporary copies and installs the
-two CLI readers. The next rebuild retains both through the compiler frame.
+Use the [acceptance tests](conformance.md) before relying on the build.

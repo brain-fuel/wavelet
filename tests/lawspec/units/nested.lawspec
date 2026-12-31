@@ -1,7 +1,12 @@
 unit sample.nested
 
-type State is one of Paused Showing of type Text Hidden end type
-type Row is a record { shown of type Maybe State } end type
+type State is one of Paused Showing of type Text Hidden
+end type
+
+type Row is a record {
+  shown of type Maybe State
+}
+end type
 
 function describe (item of type Row) -> Text is
   first matching case of item.shown:
@@ -12,20 +17,26 @@ function describe (item of type Row) -> Text is
   end case
 end function
 
-function on (value of type Bool) -> Either Text Bool is Right value end function
+function on (value of type Bool) -> Either Text Bool is
+  Right value
+end function
 
 function grouped (value of type Bool) -> Bool is
   first matching case of Present (Pair (Pair value true) (Pair false true)):
-    when Present (Pair (Pair x a) (Pair b c)) then x = value and a and not b and c
+    when Present (Pair (Pair x a) (Pair b c)) then x = value and a and not b and
+      c
     when Absent then false
   end case
 end function
 
-function append (label of type Text) (total of type Text) (value of type Text) -> Text is
+function append (label of type Text) (total of type Text) (value of type Text)
+  -> Text is
   total ++ label ++ value
 end function
 
-function prefix (label of type Text) (value of type Text) -> Text is label ++ value end function
+function prefix (label of type Text) (value of type Text) -> Text is
+  label ++ value
+end function
 
 function firstTwo (values of type List (Pair Text Bool)) -> Bool is
   first matching case of values:
@@ -34,23 +45,27 @@ function firstTwo (values of type List (Pair Text Bool)) -> Bool is
   end case
 end function
 
-law "|The concrete choices have their own quantified arguments| (label of type Text) is
+law "|The concrete choices have their own quantified arguments| (label of type
+    Text) is
   definition:
     for all (value of type Text) (chosen of type Bool) =>
-      prelude.foldLeft (append label) "" [value] = label ++ value and grouped chosen
+      prelude.foldLeft (append label) "" [value] = label ++ value and grouped
+        chosen
     end for all
   end definition
 end law
+
 law "|A particular prefix| is
-  definition: apply law "|The concrete choices have their own quantified arguments| "hey"
+  definition:
+    apply law "|The concrete choices have their own quantified arguments| "hey"
   end definition
 end law
 
 law "|Nested variants preserve their payload| is
   definition:
     for all (item of type Row) (outcome of type Either Text (Maybe Bool)) =>
-      describe (Row (Present (Showing "abc"))) = "abc" and describe (Row Absent) = "missing"
-        and outcome = outcome and item = item
+      describe (Row (Present (Showing "abc"))) = "abc" and describe (Row Absent)
+        = "missing" and outcome = outcome and item = item
     end for all
   end definition
 end law
@@ -58,17 +73,23 @@ end law
 law "|Constructor maps use their expected result type| is
   definition:
     let flags = [true, false] in
-      Pair 1 (prelude.map Right flags) = Pair 1 (prelude.map on flags)
-        and prelude.map (prelude.map (prefix "x")) [["y"], ["z"]] = [["xy"], ["xz"]]
-        and firstTwo [Pair "a" true, Pair "b" false] and not (firstTwo [])
-        and not (firstTwo [Pair "a" true]) and not (firstTwo [Pair "a" true, Pair "b" false, Pair "c" true])
+      Pair 1 (prelude.map Right flags) = Pair 1 (prelude.map on flags) and
+        prelude.map (prelude.map (prefix "x")) [["y"], ["z"]] = [["xy"], ["xz"]]
+        and firstTwo [Pair "a" true, Pair "b" false] and not (firstTwo []) and
+        not (firstTwo [Pair "a" true]) and not (firstTwo [Pair "a" true, Pair
+        "b" false, Pair "c" true])
     end let
   end definition
 end law
 
 law "|Forward references retain the model type| is
-  definition: later true and not (later false) end definition
+  definition:
+    later true and not (later false)
+  end definition
 end law
 
-function later (value of type Bool) -> Bool is value end function
+function later (value of type Bool) -> Bool is
+  value
+end function
+
 end unit

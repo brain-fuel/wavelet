@@ -1,0 +1,28 @@
+fn flip(x: Bool) -> Bool
+{
+    !x
+}
+
+fn magnitude(x: Int) -> Int
+{
+    if x < 0
+    {
+        0 - x
+    }
+    else
+    {
+        x
+    }
+}
+
+law double_flip(x: Bool)
+{
+    flip(flip(x)) == x;
+    by cases x;
+}
+
+law nonnegative(x: Int)
+{
+    magnitude(x % 17) >= 0;
+    by test;
+}

@@ -49,6 +49,7 @@ export
     modelFiles,
     TargetInvocation,
     targetCommand,
+    artifactCommand,
     pageCommand
 
 // A seed supplies file transport and immutable host bindings. Command parsing,
@@ -70,7 +71,7 @@ struct TargetInvocation
 
 fn version() -> Text
 {
-    "0.25.0-beta.7"
+    "0.25.0-beta.8"
 }
 
 fn error(req: Request, reason: Text) -> Request
@@ -484,13 +485,16 @@ fn bootstrap() -> Names
     );
     let list86 = Names_push(list85, "stdlib/lawspec/numbers.rs.wvl");
     let list87 = Names_push(list86, "compiler/convert/convert.rs.wvl");
-    Names_push(list87, "compiler/convert/render.rs.wvl")
+    let list88 = Names_push(list87, "compiler/convert/render.rs.wvl");
+    Names_push(list88, "stdlib/lawspec/sampling.rs.wvl")
 }
 
 fn modelFiles() -> Names
 {
+    let bytes = Names_push(Names_empty(), "compiler/bytes.rs.wvl");
+    let scan = Names_push(bytes, "compiler/tokens.rs.wvl");
     let parse = Names_push(
-        Names_push(Names_empty(), "parsing/grammar.rs.wvl"),
+        Names_push(scan, "parsing/grammar.rs.wvl"),
         "parsing/grammar_source.rs.wvl"
     );
     Names_push(
@@ -594,7 +598,8 @@ fn pageCommand(o: Options, source: Text, library: Text, html: Text) ->
         0,
         text_len(library) - text_len("property.rs.wvl")
     );
-    let samples = lawRuntime(inputs, root, "property.rs.wvl");
+    let core = lawRuntime(inputs, root, "sampling.rs.wvl");
+    let samples = lawRuntime(core, root, "property.rs.wvl");
     let all = lawRuntime(samples, root, "numbers.rs.wvl");
     TargetInvocation(
         "module Properties\nexport main\n",
@@ -614,4 +619,13 @@ fn lawRuntime(inputs: Names, root: Text, file: Text) -> Names
     {
         Names_push(inputs, library)
     }
+}
+
+fn artifactCommand(o: Options, path: Text, library: Text) -> TargetInvocation
+{
+    let files = Options_bindings(o);
+    let core = lawRuntime(files, library, "sampling.rs.wvl");
+    let props = lawRuntime(core, library, "property.rs.wvl");
+    let all = lawRuntime(props, library, "numbers.rs.wvl");
+    targetCommand(with_Options_bindings(o, all), path)
 }

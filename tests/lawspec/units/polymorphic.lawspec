@@ -1,7 +1,10 @@
 unit sample.polymorphic
 
-type Mode is one of Missing Empty Filled end type
-type Choice is one of Pick of type Mode Both of type Pair Mode Text end type
+type Mode is one of Missing Empty Filled
+end type
+
+type Choice is one of Pick of type Mode Both of type Pair Mode Text
+end type
 
 function wrap (mode of type Mode) (item of type a) -> Maybe (Maybe a) is
   first matching case of mode:
@@ -38,24 +41,26 @@ end function
 law "|Generic results retain concrete payloads| is
   definition:
     for all (word of type Text) (flag of type Bool) =>
-      wrap Filled word = Present (Present word) and wrap Filled flag = Present (Present flag)
-        and wrap Empty word = Present Absent and wrap Missing flag = Absent
+      wrap Filled word = Present (Present word) and wrap Filled flag = Present (
+        Present flag) and wrap Empty word = Present Absent and wrap Missing flag
+        = Absent
     end for all
   end definition
 end law
 
 law "|Both optional slots contribute independently| is
   definition:
-    combine Absent Absent = "none" and combine (Present "a") Absent = "a"
-      and combine Absent (Present "b") = "b" and combine (Present "a") (Present "b") = "ab"
+    combine Absent Absent = "none" and combine (Present "a") Absent = "a" and
+      combine Absent (Present "b") = "b" and combine (Present "a") (Present "b")
+      = "ab"
   end definition
 end law
 
 law "|Specific payloads take precedence over defaults| is
   definition:
-    choose (Pick Missing) = Empty and choose (Pick Filled) = Filled
-      and ready (Both (Pair Filled "x")) and not (ready (Both (Pair Empty "x")))
-      and not (ready (Pick Filled))
+    choose (Pick Missing) = Empty and choose (Pick Filled) = Filled and ready (
+      Both (Pair Filled "x")) and not (ready (Both (Pair Empty "x"))) and not (
+      ready (Pick Filled))
   end definition
 end law
 
@@ -67,7 +72,9 @@ law "|An inferred pair retains the direction of an injected value| is
   end definition
 end law
 
-function accept (value of type Pair Bool (Either Text (Pair Bool Bool))) -> Bool is
+function accept (value of type Pair Bool (Either Text (Pair Bool Bool))) -> Bool
+  is
   value = Pair true (Right (Pair false true))
 end function
+
 end unit

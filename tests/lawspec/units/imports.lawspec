@@ -1,11 +1,15 @@
 unit sample.labels
+
 function decorate (x of type Text) -> Text is
   "[" ++ x ++ "]"
 end function
+
 end unit
 
 unit sample.use
+
 import sample.labels (decorate)
+
 law "|Imported functions preserve the supplied text| is
   definition:
     for all (x of type Text) =>
@@ -13,6 +17,7 @@ law "|Imported functions preserve the supplied text| is
     end for all
   end definition
 end law
+
 law "|Bounded signed integers are ordered| is
   definition:
     for all (x of type Int64) =>
@@ -20,4 +25,5 @@ law "|Bounded signed integers are ordered| is
     end for all
   end definition
 end law
+
 end unit

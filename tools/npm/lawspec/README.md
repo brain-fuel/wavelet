@@ -1,4 +1,16 @@
 # LawSpec for Wavelet
+Both `lawspec` and `wvl spec` format local inputs before checking, testing,
+proving, emitting or building. A suite formats its models. A graph or
+`--units` command formats every loaded unit in that directory tree. Explicit
+Wavelet models and bindings use their own syntax view. Installed sources in
+`node_modules` are left alone. Formatting is silent so generated code and
+JSON can be redirected safely. A formatting error stops the batch before
+writes. A later type error or a failed law leaves the formatted source
+in place.
+
+Use `lawspec fmt --check DIR` for a read-only check or
+`lawspec fmt --stdout FILE` for a preview. Both commands preserve the
+original files. Run `lawspec fmt DIR` to apply the changes.
 
 Install with Node 26 or later. The package pins its Wavelet compiler. The CLI launcher delegates to the Wavelet implementation in that package.
 

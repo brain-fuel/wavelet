@@ -10,24 +10,31 @@ end function
 
 function surround (word of type Text) -> Text is
   let word = "[" ++ word in
-    let word = word ++ "]" in word end let
+    let word = word ++ "]" in
+      word
+    end let
   end let
 end function
 
-law "|Substring search compares complete contiguous text, including empty text| is
+law "|Substring search compares complete contiguous text, including empty text|\
+| is
   definition:
-    prelude.textContains "" "" and prelude.textContains "x" ""
-      and not (prelude.textContains "" "x") and not (prelude.textContains "aa" "aaa")
-      and prelude.textContains "aaaab" "aaab" and prelude.textContains "a🌳β" "🌳β"
-      and not (prelude.textContains "a🌳β" "aβ") and not (prelude.textContains "A" "a")
-      and not (prelude.textContains "ab" "abc") and not (prelude.textContains "abc" "cba")
+    prelude.textContains "" "" and prelude.textContains "x" "" and not\
+| (prelude.textContains
+      "" "x") and not (prelude.textContains "aa" "aaa") and prelude.textContains
+      "aaaab" "aaab" and prelude.textContains "a🌳β" "🌳β" and not\
+| (prelude.textContains
+      "a🌳β" "aβ") and not (prelude.textContains "A" "a") and not\
+| (prelude.textContains
+      "ab" "abc") and not (prelude.textContains "abc" "cba")
   end definition
 end law
 
 law "|Wrapping a word preserves its exact contents| is
   definition:
     for all (word of type Text) =>
-      prelude.textContains (surround word) word and surround word == "[" ++ word ++ "]"
+      prelude.textContains (surround word) word and surround word == "[" ++ word
+        ++ "]"
     end for all
   end definition
 end law
@@ -35,19 +42,22 @@ end law
 law "|Integral patterns distinguish both boundaries and the fallback| is
   definition:
     for all (slot of type UInt8) =>
-      (label slot = "left") == (slot = 0)
-        and (label slot = "right") == (slot = 255)
-        and (label slot = "middle") == (slot != 0 and slot != 255)
+      (label slot = "left") == (slot = 0) and (label slot = "right") == (slot =
+        255) and (label slot = "middle") == (slot != 0 and slot != 255)
     end for all
   end definition
 end law
-function wide (value of type UInt64) -> Text is prelude.textOf value end function
+
+function wide (value of type UInt64) -> Text is
+  prelude.textOf value
+end function
 
 law "|Signed and unsigned decimal text retains every digit| is
   definition:
-    wide 18446744073709551615 = "18446744073709551615"
-      and prelude.textOf -123 = "-123" and prelude.textOf 0 = "0"
-      and prelude.map prelude.textOf [-180, 0, 90] = ["-180", "0", "90"]
+    wide 18446744073709551615 = "18446744073709551615" and prelude.textOf -123 =
+      "-123" and prelude.textOf 0 = "0" and prelude.map prelude.textOf [-180, 0,
+      90] = ["-180", "0", "90"]
   end definition
 end law
+
 end unit
