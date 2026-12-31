@@ -50,6 +50,7 @@ relative to the policy directory.
 
 The JS runtime checks directory identity and file identity, excludes symlinks
 and multiply linked files, and bounds traversal at depth 64 and 10,000 entries.
+The compiler also checks for [conflicting live files](#file-contention).
 Transfers are bounded at 1 MiB per operation and 32 MiB per stream. A smaller
 `maxTransfer` forces partial I/O. Close handles promptly. Revocation can close
 active streams, and the runtime cleans up remaining handles in reverse order.
@@ -98,9 +99,9 @@ the function body, so it cannot undo effects in argument expressions.
 ### How a helper affects its caller
 
 The compiler tracks each grant parameter by position. It computes which
-parameters a function closes or revokes, which literal grants it requires,
-and which named authorities it revokes. It repeats this analysis until the
-set stops growing, then checks each function against those summaries.
+parameters a function closes, revokes or returns, which literal grants it
+requires and which named authorities it revokes. It repeats this analysis
+until the set stops growing, then checks each function against the result.
 Declaration order is immaterial. The analysis follows imports, recursion,
 local transfers, ordinary function references and explicit `invoke` calls.
 It also checks whether evaluating a later argument closed an earlier one.
@@ -128,27 +129,66 @@ fn main() -> Int needs { Streams }
 }
 ```
 
-When a callback's implementation is unknown, the checker assumes that it
-may revoke a grant argument if its declared effects permit that operation.
-This can reject a callback that only reads. Summaries do not describe
-every possible return identity, captured authority or foreign operation.
-Computed names still need runtime checks. Different policy names remain
-distinct authorities even if they resolve to the same file.
+The [factory tests](../tests/resources/returns/factory.rs.wvl) distinguish
+a transfer from a fresh acquisition. If a function reads its first argument
+and returns its second, only the second moves. Returning a new reader need
+not move either input. A reader returned from a directory still depends on
+the directory grant. The checker also substitutes literal names passed
+through text parameters, including across imports.
 
-Run the [helper checks](../tests/resources/callees/check.sh) and
-[exit checks](../tests/resources/exits/check.sh) with the rebuilt compiler.
+An unknown callback may invalidate a matching grant argument if its
+declared effects permit revocation. The checker rejects unresolved
+effectful callbacks returning grants. These restrictions can reject valid
+programs. Computed names, captured authority and foreign operations still
+need runtime checks or an explicit boundary.
+
+### File contention
+
+For a saved JavaScript grant application, a file can have multiple live
+readers or one live writer. The runtime uses the device and inode reported
+by the open descriptor. A different policy name, a directory source or a
+renamed path cannot authorize a second conflicting access to that file.
+Replacing the file at the original path creates a different identity.
+Closing or revoking a grant releases its claim. Revocation remains scoped to
+the grant and does not revoke independent read rights to the same file.
+
+The check starts after the host opens the file and before the caller can
+use its stream. Existing exclusive-create and symlink rules still apply.
+This registry covers one invocation. Other processes and unrelated host
+code do not participate. It provides neither a distributed lock nor atomic
+publication of file contents.
+
+### Function exit and handoff
+
+A nested Wavelet function with the Streams effect owns the streams it opens.
+When the function exits, the generated JavaScript releases remaining local
+streams in reverse order. This includes an early return, cooperative
+cancellation, an expired deadline or an exception. A successful return
+transfers the returned stream to the caller after postconditions pass.
+A failed postcondition transfers nothing. Passing a stream into a helper
+does not by itself transfer ownership. An explicit close or revocation
+removes that stream from the owning scope, even in a nested call.
+
+The outermost invocation retains its existing cleanup guard. In the
+`--audit-grants` output, `closed` counts successful closes, including those
+inserted at nested function exit. `automatic` counts only final invocation
+cleanup. It excludes generated closes at nested function exit.
+
+The [exit tests](../tests/resources/exits/check.mjs) independently observe
+OS descriptors. Ninety-six successive calls to a helper that opens a
+reader peak at one descriptor. The tests check cancelled and expired
+transfers, a real timed-out child, a nested handoff and rejected
+postconditions. These checks do not cover asynchronous task cancellation,
+forced process termination or hardware failure.
+
+Run these checks with a compiler rebuilt from this checkout.
 
 ```sh
 bash tests/resources/callees/check.sh "$WVL"
+bash tests/resources/returns/check.sh "$WVL"
+bash tests/resources/contention/check.sh "$WVL"
 bash tests/resources/exits/check.sh "$WVL"
 ```
-
-The JavaScript grant runner closes remaining streams on return or a caught
-failure. The exit tests observe actual descriptor closures separately from
-the runner's audit counters. They cover policy failure, revocation, a failed
-postcondition, malformed input, failed process launch and a nonzero child
-exit. Cleanup at invocation exit does not ensure prompt lexical release,
-cancellation safety, or cleanup after forced process termination.
 
 ## Fresh identities
 
@@ -174,9 +214,18 @@ persist it, expose it as a credential or compare it between processes.
 Both counter implementations trap before wraparound. The scalar tests check
 freshness through repeated calls, equality across aliases, rejected casts,
 missing effects, arithmetic, ordering, printing and invalid entry results.
-See the [identity tests](../tests/resources/pool/identities.sh). The full
-[pool tests](../tests/resources/pool/README.md) use richer types and run on
-the structured JavaScript and web paths.
+All nine targets run the [same slot protocol](../stdlib/resources/pool_protocol.rs.wvl)
+used by the live pool. That covers checkout, release, capacity, retirement
+and draining. The [full pool](../tests/resources/pool/README.md) also needs
+linear closures and maps and runs on the structured JavaScript and web paths.
+Include both `pool_protocol.rs.wvl` and `pool.rs.wvl` in explicit input lists.
+
+Use `inspectState` to run a stateful continuation with the next owner
+and report. The [SQLite example](../tests/resources/transactions/README.md)
+checks a real connection out again after a successful rollback. A lost
+commit acknowledgement stops the one-slot pool before release. The
+[optional proofs](../tests/resources/pool/proof/README.md) cover individual
+slot decisions in the web output under explicit assumptions.
 
 Run `bash tests/resources/identity/check.sh /path/to/wvl`. The
 [fixtures](../tests/resources/identity/) check literal and computed names,

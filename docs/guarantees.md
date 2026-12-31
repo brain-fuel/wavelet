@@ -10,14 +10,15 @@ parts currently enforced from the remaining work.
 | Area | Passing checks | Remaining boundary |
 | --- | --- | --- |
 | Linear use | The checker rejects duplicate use, abandonment, inconsistent branches and short-circuit consumption. A one-use function can carry private state. | An explicit linear wrapper around an ordinary value alone cannot prevent copying that value before wrapping or after extraction. |
-| Affine use | Direct aliases of mutable handles and grants are rejected. Binding a returned handle retires possible source names through calls and conditional results. Read-only borrows can be copied. | No general zero-or-one-use type. Argument checks reject overlapping local sources. They cannot establish distinct underlying host identities. There is no general proof of exclusivity across tasks. |
+| Affine use | Direct aliases of mutable handles and grants are rejected. Binding a returned handle retires possible source names through calls and conditional results. Read-only borrows can be copied. | No general zero-or-one-use type. The JavaScript file guard checks physical contention within one invocation. Arbitrary host aliases remain open. There is no general proof of exclusivity across tasks. |
 | Authority | Effects are declared on functions. Grant checks cover named reads, exclusive creation, conflicting arguments, revocation and branch lifetimes. The [inventory](resources.md) tracks host operations. | Effects such as State identify a class of operations. They do not identify the particular resource instance. Raw host imports remain a trust boundary. |
 | Flow | The internal checker validates stack indices, equal branch exits, exclusive arena loans, matching owners and release. | The installed structured runner does not elaborate arbitrary source-level flow declarations. General lenses over paths, joins, suspension and cancellation are open. |
 | Refinements | Contracts check preconditions and postconditions at runtime. Structured LawSpec checks narrowing at declared integer boundaries. | General predicate types, subtyping by implication and static discharge of arbitrary caller obligations are open. |
 | Dependent types | The [kernel test](../tests/resources/kernel.rs.wvl) accepts a length-zero vector, rejects the same constructor at length one, and checks Boolean equality by dependent elimination. | This test constructs kernel terms explicitly. General elaboration of value-indexed application types in the seven source views remains open. |
 | Proofs | The kernel checks terms and rejects tampered replay metadata, false terms and exhausted fuel. Z3 discharges the volume model and identifies inconsistent or unsafe obligations in unary tests. | Structured LawSpec solver proofs, interactive proof authoring and end-to-end verification of emitted code are open. See [the trust inventory](../compiler/verify/replay.rs.wvl). |
 | SQL | [SqlRows](../stdlib/node/rows.rs.wvl) keeps a linear owner and lends an opaque result to a callback. Tests reject returning, storing and capturing the borrow. Eighty successive queries exceed the host's limit of 64 simultaneously live results and still pass, including nested reads. | This is a scoped API for the synchronous SQLite host. Raw SqlHost calls can bypass it. Aborting the whole request relies on the host's cleanup. |
-| Pools | The [pool laws](../tests/resources/pool/pool.lawspec) exercise capacity, generations, double return, wrong-pool return and draining. Each live opening has a fresh identity. The owner is single-use. A runtime precondition prevents finishing a live pool while occupied. | All nine scalar targets allocate fresh identities. The full linear pool runs on structured JavaScript and web. Production connectors, atomic handoff, cancellation, fairness and deadlock control remain open. |
+| Transactions | [ScopedTransaction](../stdlib/resources/transaction.rs.wvl) lends a view and consumes the owner at completion. Two SQLite connections exercise rollback, contention, retirement and reuse through a live lease. | The driver is trusted. This synchronous test adapter samples cancellation and relies on host cleanup after a trap. It supplies no distributed commit guarantee. |
+| Pools | The [pool laws](../tests/resources/pool/pool.lawspec) exercise capacity, generations, double return, wrong-pool return and draining. Each live opening has a fresh identity. The owner is single-use. A runtime precondition prevents finishing a live pool while occupied. | All nine scalar targets allocate fresh identities and run the same slot decisions. The full linear pool runs on structured JavaScript and web. Production connectors, atomic handoff, cancellation, fairness and deadlock control remain open. |
 
 Run the following in the checkout with the rebuilt compiler. These commands
 disable the reference fallback. The solver tests require Z3. The resource
@@ -30,9 +31,22 @@ bash tests/resources/aliases/check.sh
 bash tests/resources/inventory/check.sh "$WVL"
 bash tests/resources/identity/check.sh "$WVL"
 bash tests/resources/callees/check.sh "$WVL"
+bash tests/resources/returns/check.sh "$WVL"
+bash tests/resources/contention/check.sh "$WVL"
 bash tests/resources/exits/check.sh "$WVL"
+bash tests/resources/transactions/check.sh "$WVL"
 bash tests/resources/pool/check.sh "$WVL"
 bash tests/property/check.sh "$WVL"
+```
+
+An optional [pool proof](../tests/resources/pool/proof/README.md) checks
+16 single-transition claims over the generated web code with Z3. It uses
+npm to install Acorn in a temporary directory and replays a solver witness
+against a weakened guard. Its premises include valid capacity counts.
+It does not establish reachability, fairness or backend equivalence.
+
+```sh
+bash tests/resources/pool/proof/check.sh "$WVL"
 ```
 
 A passing Hegel run is sampled evidence. A proof requires a specific
@@ -52,9 +66,9 @@ the other stack usable. The [positive example](../tests/resources/aliases/transf
 and [reader rejection](../tests/resources/aliases/from-reader.rs.wvl) exercise
 these rules.
 
-This check conservatively treats same-type arguments as potential sources,
-including arguments to a function which actually returns a fresh handle.
-The same analysis rejects [two arguments](../tests/resources/aliases/arguments.rs.wvl)
+For grants, the checker follows which argument a helper returns. Acquiring
+a new cursor can leave all arguments usable. For other mutable values it
+can still treat same-type arguments as possible sources. The same analysis rejects [two arguments](../tests/resources/aliases/arguments.rs.wvl)
 that may refer to one mutable handle, even when a helper or a conditional
 selects the handle. Candidates within a single argument can overlap. Two
 distinct handles and a scalar read from either are [allowed](../tests/resources/aliases/distinct.rs.wvl).
@@ -63,9 +77,12 @@ The [grant checker](resources.md#grant-identity-and-lifetime) also tracks
 literal authority names and dynamically compares the grants passed to one
 JavaScript function. Summaries carry close and revoke effects through
 helpers, imports, recursion and known function values. An opaque callback
-can conservatively invalidate its grant arguments. Distinct authorities on
-one host file, precise returned identities and cross-task ownership remain
-open. The exit tests check invocation cleanup against OS descriptors.
+can conservatively invalidate its grant arguments. In a JavaScript grant
+application, a nested function closes streams it opened unless it returns
+one successfully. Descriptor tests check cancellation, timeout, explicit
+close and revocation. A file writer excludes other open access to the same
+device and inode inside that invocation. Ownership across independent
+processes, arbitrary foreign calls and asynchronous tasks remains open.
 
 ## Required resource semantics
 
@@ -97,10 +114,11 @@ values and identities. Treat these dimensions independently.
 
 The basis for the state transitions is Wilshaw and Hutton's
 [Flow Typing](https://zeramorphic.uk/research/2026-flow-typing.pdf).
-A useful next acceptance test is a transaction through a pool. A well-typed
-program must return a clean lease on success, roll back on failure, and retire
-the connection when its outcome is unknown. Competing checkouts and cancellation
-must be tested against a real driver.
+The [SQLite check](../tests/resources/transactions/README.md) exercises
+a single live slot against a competing database connection. Next, queue
+multiple callers for a bounded pool, cancel one during checkout and check
+that every successful handoff still yields one clean lease. Test shutdown
+with waiters and an uncertain commit in flight.
 
 ## Dependency order for the remaining work
 

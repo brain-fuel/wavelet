@@ -1,0 +1,144 @@
+module ScopedTransaction
+
+export
+    Driver,
+    Begin,
+    Action,
+    View,
+    Operation,
+    Outcome,
+    attempt,
+    stage
+
+// The adapter owns the connection and its exception boundary. A positive
+// begin result identifies a live transaction. Zero means busy before work
+// started. A negative result means the connection is unavailable.
+type Begin = fn() -> Int needs State
+
+type Action = fn(Int) -> Bool needs State
+
+struct Driver
+{
+    beginWrite: Begin,
+    applyWrite: Action,
+    cancelled: Action,
+    commitWrite: Action,
+    rollback: Action,
+    retire: Action
+}
+
+struct Ticket
+{
+    id: Int,
+    applyWrite: Action
+}
+
+type Owner = linear Ticket
+type View = borrow Ticket
+type Operation = fn(View) -> Bool needs State
+
+enum Outcome
+{
+    Done,
+    Refused,
+    Interrupted,
+    Busy,
+    Retired
+}
+
+// The operation sees only the adapter's designated write, never the
+// transaction identifier, commit, rollback or retirement functions.
+fn stage(view: View) -> Bool needs { State }
+{
+    let ticket = read(view);
+    let applyWrite = Ticket_applyWrite(ticket);
+    applyWrite(Ticket_id(ticket))
+}
+
+fn retired(closed: Bool) -> Outcome
+    requires
+    {
+        closed
+    }
+{
+    Retired()
+}
+
+fn handleFailure(d: Driver, id: Int, stop: Bool) -> Outcome needs { State }
+{
+    let rollback = Driver_rollback(d);
+    let retire = Driver_retire(d);
+    if rollback(id)
+    {
+        if stop
+        {
+            Interrupted()
+        }
+        else
+        {
+            Refused()
+        }
+    }
+    else
+    {
+        retired(retire(id))
+    }
+}
+
+// An unacknowledged commit may have succeeded. Never roll back or
+// replay through this handle when its final state is unknown.
+fn finish(d: Driver, owner: Owner, approved: Bool, interrupted: Bool) -> Outcome
+    needs { State }
+{
+    let id = Ticket_id(consume(owner));
+    let cancelled = Driver_cancelled(d);
+    let commitWrite = Driver_commitWrite(d);
+    let retire = Driver_retire(d);
+    let stop = interrupted || cancelled(id);
+    if stop || !approved
+    {
+        handleFailure(d, id, stop)
+    }
+    else
+    {
+        if commitWrite(id)
+        {
+            Done()
+        }
+        else
+        {
+            retired(retire(id))
+        }
+    }
+}
+
+fn scoped(d: Driver, action: Operation, id: Int) -> Outcome needs { State }
+{
+    let ticket = Ticket(id, Driver_applyWrite(d));
+    let owner = linear(ticket);
+    let cancelled = Driver_cancelled(d);
+    let before = cancelled(id);
+    let approved = !before && action(borrow(ticket));
+    finish(d, owner, approved, before)
+}
+
+fn attempt(d: Driver, action: Operation) -> Outcome needs { State }
+{
+    let beginWrite = Driver_beginWrite(d);
+    let id = beginWrite();
+    if id > 0
+    {
+        scoped(d, action, id)
+    }
+    else
+    {
+        if id == 0
+        {
+            Busy()
+        }
+        else
+        {
+            Retired()
+        }
+    }
+}

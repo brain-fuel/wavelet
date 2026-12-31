@@ -29,6 +29,7 @@ export
     slotOf,
     Report,
     Receiver,
+    StateReceiver,
     OnceReceiver,
     openPool,
     modelPool,
@@ -37,6 +38,7 @@ export
     probe,
     shutdown,
     inspect,
+    inspectState,
     inspectOnce,
     finish
 
@@ -94,6 +96,8 @@ type Owner = once fn(Access) -> State
 
 type Token = linear State
 type Receiver = fn(Owner, Report) -> Int
+
+type StateReceiver = fn(Owner, Report) -> Int needs State
 
 type OnceReceiver = once fn(Owner, Report) -> Int
 
@@ -374,6 +378,13 @@ fn shutdown(owner: Owner) -> Owner
 
 // A callback receives both the unique next owner and a copyable receipt.
 fn inspect(owner: Owner, next: Receiver) -> Int
+{
+    let s = invoke(owner, Resume());
+    next(seal(s), State_last(s))
+}
+
+// A stateful continuation may run a scoped driver while holding the slot.
+fn inspectState(owner: Owner, next: StateReceiver) -> Int needs { State }
 {
     let s = invoke(owner, Resume());
     next(seal(s), State_last(s))

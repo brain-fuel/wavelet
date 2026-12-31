@@ -1,5 +1,25 @@
 module Transactions
 
+import ScopedTransaction (
+    Driver,
+    View,
+    Operation,
+    Outcome,
+    attempt,
+    stage
+)
+import ResourcePool (
+    Owner,
+    Report,
+    Lease,
+    openPool,
+    checkout,
+    release,
+    inspectState,
+    shutdown,
+    finish,
+    generation
+)
 import ProbeHost (
     startWrite,
     stageRow,
@@ -11,27 +31,11 @@ import ProbeHost (
 )
 
 export
+    pooled,
     publish,
     publishOnce,
     refuse,
     crash
-
-struct Ticket
-{
-    id: Int
-}
-
-type View = borrow Ticket
-type Operation = fn(View) -> Bool
-
-enum Outcome
-{
-    Done,
-    Refused,
-    Interrupted,
-    Busy,
-    Retired
-}
 
 fn describe(outcome: Outcome) -> Text
 {
@@ -45,88 +49,48 @@ fn describe(outcome: Outcome) -> Text
     )
 }
 
-fn retired(closed: Bool) -> Outcome
-    requires
-    {
-        closed
-    }
+fn begin() -> Int needs { State }
 {
-    Retired()
+    startWrite()
 }
 
-fn undone(cancel: Bool, rolledBack: Bool) -> Outcome
-    requires
-    {
-        rolledBack
-    }
+fn insert(id: Int) -> Bool needs { State }
 {
-    if cancel
-    {
-        Interrupted()
-    }
-    else
-    {
-        Refused()
-    }
+    stageRow(id)
 }
 
-// A lost acknowledgement may mean the row is durable. Retire the connection
-// and stop here. Retrying could duplicate the write.
-fn finish(id: Int, approved: Bool) -> Outcome
+fn stop(id: Int) -> Bool needs { State }
 {
-    let stop = cancelled(id);
-    if stop || !approved
-    {
-        undone(stop, undoWrite(id))
-    }
-    else
-    {
-        if commitWrite(id)
-        {
-            Done()
-        }
-        else
-        {
-            retired(retireWrite(id))
-        }
-    }
+    cancelled(id)
 }
 
-fn scoped(action: Operation, id: Int) -> Outcome
+fn commit(id: Int) -> Bool needs { State }
 {
-    let ticket = Ticket(id);
-    let owner = linear(ticket);
-    let approved = action(borrow(ticket));
-    finish(Ticket_id(consume(owner)), approved)
+    commitWrite(id)
 }
 
-fn attempt(action: Operation) -> Outcome
+fn rollback(id: Int) -> Bool needs { State }
 {
-    let id = startWrite();
-    if id > 0
-    {
-        scoped(action, id)
-    }
-    else
-    {
-        if id == 0
-        {
-            Busy()
-        }
-        else
-        {
-            Retired()
-        }
-    }
+    undoWrite(id)
+}
+
+fn retire(id: Int) -> Bool needs { State }
+{
+    retireWrite(id)
+}
+
+fn driver() -> Driver
+{
+    Driver(begin, insert, stop, commit, rollback, retire)
 }
 
 // Release the test fixture's competing writer at this deterministic boundary.
 // Only a failed BEGIN is safe to retry, once, before any callback ran.
-fn retry(action: Operation) -> Text
+fn retry(action: Operation) -> Text needs { State }
 {
     if releasePeer()
     {
-        text_concat("busy then ", describe(attempt(action)))
+        text_concat("busy then ", describe(attempt(driver(), action)))
     }
     else
     {
@@ -134,9 +98,9 @@ fn retry(action: Operation) -> Text
     }
 }
 
-fn run(action: Operation) -> Text
+fn run(action: Operation) -> Text needs { State }
 {
-    let first = attempt(action);
+    let first = attempt(driver(), action);
     cases(
         first,
         Busy(), retry(action),
@@ -147,12 +111,7 @@ fn run(action: Operation) -> Text
     )
 }
 
-fn stage(view: View) -> Bool
-{
-    stageRow(Ticket_id(read(view)))
-}
-
-fn reject(view: View) -> Bool
+fn reject(view: View) -> Bool needs { State }
 {
     let inserted = stage(view);
     false
@@ -167,27 +126,101 @@ fn invalid(ok: Bool) -> Bool
     false
 }
 
-fn trap(view: View) -> Bool
+fn trap(view: View) -> Bool needs { State }
 {
     invalid(stage(view))
 }
 
-fn publishOnce() -> Text
+fn publishOnce() -> Text needs { State }
 {
-    describe(attempt(stage))
+    describe(attempt(driver(), stage))
 }
 
-fn publish() -> Text
+fn publish() -> Text needs { State }
 {
     run(stage)
 }
 
-fn refuse() -> Text
+fn refuse() -> Text needs { State }
 {
     run(reject)
 }
 
-fn crash() -> Text
+fn crash() -> Text needs { State }
 {
     run(trap)
+}
+
+// Check the same live slot again after an attempt. A clean rollback
+// permits a new receipt. Losing a commit acknowledgement closes the
+// one-connection pool before the old lease leaves the caller.
+fn reusable(old: Lease, owner: Owner, r: Report) -> Int needs { State }
+    requires
+    {
+        Report_status(r) == "granted" && Report_held(r) == 1
+    }
+{
+    let t = Report_ticket(r);
+    // A different operation deliberately rolls back. The competitor
+    // and cancellation token may still block it before staging.
+    let other = attempt(driver(), reject);
+    let clean = cases(
+        other,
+        Busy(), true,
+        Interrupted(), true,
+        Refused(), true,
+        Done(), false,
+        Retired(), false
+    );
+    let done = finish(shutdown(release(owner, t)));
+    if clean && generation(t) == generation(old) + 1 && Report_held(done) == 0
+    {
+        42
+    }
+    else
+    {
+        0
+    }
+}
+
+fn drained(owner: Owner, t: Lease) -> Int
+{
+    let stopped = release(shutdown(owner), t);
+    let report = finish(checkout(stopped, 0));
+    if Report_status(report) == "closed" && Report_held(report) == 0
+    {
+        43
+    }
+    else
+    {
+        0
+    }
+}
+
+fn reuse(owner: Owner, t: Lease) -> Int needs { State }
+{
+    inspectState(checkout(release(owner, t), 0), reusable(t))
+}
+
+fn leased(owner: Owner, r: Report) -> Int needs { State }
+    requires
+    {
+        Report_status(r) == "granted" && Report_held(r) == 1
+    }
+{
+    let t = Report_ticket(r);
+    let result = attempt(driver(), stage);
+    cases(
+        result,
+        Retired(), drained(owner, t),
+        Done(), reuse(owner, t),
+        Refused(), reuse(owner, t),
+        Busy(), reuse(owner, t),
+        Interrupted(), reuse(owner, t)
+    )
+}
+
+fn pooled() -> Int needs { State }
+{
+    inspectState(checkout(openPool(7, 1), 0), leased)
 }

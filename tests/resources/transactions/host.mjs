@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 
 let db, peer, serial = 0n, active = 0n
 export const events = []
-export const fault = {dropAck: false, cancel: null}
+export const fault = {dropAck: false, refuseRollback: false, cancel: null}
 
 export function attach(primary, competitor) {
   db = primary
@@ -56,6 +56,10 @@ export function cancelled(id) {
 
 export function undoWrite(id) {
   check(id)
+  if (fault.refuseRollback) {
+    events.push('rollback denied')
+    return false
+  }
   db.exec('ROLLBACK')
   active = 0n
   events.push('rollback')
@@ -75,7 +79,7 @@ export function commitWrite(id) {
 
 export function retireWrite(id) {
   assert.equal(id, active)
-  assert.equal(db.isTransaction, false)
+  assert.equal(db.isTransaction, fault.refuseRollback)
   db.close()
   active = 0n
   events.push('retired')
