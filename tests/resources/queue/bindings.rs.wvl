@@ -1,0 +1,136 @@
+module Bindings
+
+import ResourcePool (
+    Owner,
+    Lease,
+    Dispatch,
+    generation,
+    modelQueue,
+    submit,
+    cancel,
+    settle,
+    stopQueue,
+    finishQueue
+)
+
+export
+    Data_Plan,
+    Data_Receipt,
+    Data_Result,
+    bind_beginQueue,
+    bind_request,
+    bind_withdraw,
+    bind_giveBack,
+    bind_discard,
+    bind_shut,
+    bind_runPlan,
+    bind_generation
+
+struct Data_Result
+{
+    status: Text,
+    id: Int,
+    waiting: Int,
+    held: Int,
+    stopped: Bool,
+    ticket: Data_Receipt
+}
+
+struct Data_Receipt
+{
+    value: Lease
+}
+
+enum Action
+{
+    Ask(id: Int),
+    Leave(id: Int),
+    Give(t: Lease, retire: Bool),
+    Stop
+}
+
+type Script = Vec<Action>
+
+struct Data_Plan
+{
+    capacity: Int,
+    limit: Int,
+    steps: Script
+}
+
+fn bind_beginQueue(capacity: Int, limit: Int) -> Data_Plan
+{
+    Data_Plan(capacity, limit, Script_empty())
+}
+
+fn append(p: Data_Plan, a: Action) -> Data_Plan
+{
+    with_Data_Plan_steps(p, Script_push(Data_Plan_steps(p), a))
+}
+
+fn bind_request(p: Data_Plan, id: Int) -> Data_Plan
+{
+    append(p, Ask(id))
+}
+
+fn bind_withdraw(p: Data_Plan, id: Int) -> Data_Plan
+{
+    append(p, Leave(id))
+}
+
+fn bind_giveBack(p: Data_Plan, t: Data_Receipt) -> Data_Plan
+{
+    append(p, Give(Data_Receipt_value(t), false))
+}
+
+fn bind_discard(p: Data_Plan, t: Data_Receipt) -> Data_Plan
+{
+    append(p, Give(Data_Receipt_value(t), true))
+}
+
+fn bind_shut(p: Data_Plan) -> Data_Plan
+{
+    append(p, Stop())
+}
+
+fn bind_generation(t: Data_Receipt) -> Int
+{
+    generation(Data_Receipt_value(t))
+}
+
+fn step(o: Owner, a: Action) -> Owner
+{
+    cases(
+        a,
+        Ask(i), submit(o, i),
+        Leave(i), cancel(o, i),
+        Give(t, b), settle(o, t, b),
+        Stop(), stopQueue(o)
+    )
+}
+
+fn replay(o: Owner, xs: Script, i: Int) -> Dispatch
+{
+    if i == Script_len(xs)
+    {
+        finishQueue(o)
+    }
+    else
+    {
+        replay(step(o, Script_get(xs, i)), xs, i + 1)
+    }
+}
+
+fn bind_runPlan(p: Data_Plan) -> Data_Result
+{
+    let o = modelQueue(1, Data_Plan_capacity(p), Data_Plan_limit(p));
+    let r = replay(o, Data_Plan_steps(p), 0);
+    Data_Result(
+        Dispatch_status(r),
+        Dispatch_id(r),
+        Dispatch_waiting(r),
+        Dispatch_held(r),
+        Dispatch_stopped(r),
+        Data_Receipt(Dispatch_ticket(r))
+    )
+}

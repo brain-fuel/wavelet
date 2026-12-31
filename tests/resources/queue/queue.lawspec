@@ -1,0 +1,147 @@
+unit resources.queue
+
+handle Plan
+handle Receipt
+
+type Result is a record {
+  status of type Text
+  id of type Int32
+  waiting of type Int32
+  held of type Int32
+  stopped of type Bool
+  ticket of type Receipt
+}
+end type
+beginQueue of type Int32 -> Int32 -> Plan
+request of type Plan -> Int32 -> Plan
+withdraw of type Plan -> Int32 -> Plan
+giveBack of type Plan -> Receipt -> Plan
+discard of type Plan -> Receipt -> Plan
+shut of type Plan -> Plan
+runPlan of type Plan -> Result
+generation of type Receipt -> Int32
+
+law "|A full queue never lets a newcomer bypass either waiter| is
+  definition:
+    for all (key of type UInt16) =>
+      let n = Int32 key + 1 in
+        let a = request (beginQueue 1 2) n in
+          let b = request (request a (n + 1)) (n + 2) in
+            let c = request b (n + 3) in
+              let d = giveBack c (runPlan a).ticket in
+                let e = giveBack d (runPlan d).ticket in
+                  (runPlan c).status = "full" and (runPlan c).waiting = 2 and (
+                    runPlan d).status = "granted" and (runPlan d).id = n + 1 and
+                    (runPlan d).waiting = 1 and (runPlan e).id = n + 2 and (
+                    runPlan e).waiting = 0 and (runPlan e).held = 1
+                end let
+              end let
+            end let
+          end let
+        end let
+      end let
+    end for all
+  end definition
+end law
+
+law "|Withdrawing the first waiter frees one place and preserves order| is
+  definition:
+    for all (key of type UInt16) =>
+      let n = Int32 key + 1 in
+        let a = request (beginQueue 1 2) n in
+          let b = request (request a (n + 1)) (n + 2) in
+            let c = withdraw b (n + 1) in
+              let d = request c (n + 3) in
+                let e = giveBack d (runPlan a).ticket in
+                  (runPlan c).status = "cancelled" and (runPlan c).waiting = 1
+                    and (runPlan (withdraw c (n + 1))).status = "absent" and (
+                    runPlan d).status = "queued" and (runPlan e).id = n + 2 and
+                    (runPlan e).waiting = 1
+                end let
+              end let
+            end let
+          end let
+        end let
+      end let
+    end for all
+  end definition
+end law
+
+law "|Late cancellation and stale retirement cannot free the new lease| is
+  definition:
+    for all (key of type UInt16) =>
+      let n = Int32 key + 1 in
+        let a = request (beginQueue 1 1) n in
+          let old = (runPlan a).ticket in
+            let b = giveBack (request a (n + 1)) old in
+              let c = withdraw b (n + 1) in
+                let d = discard c old in
+                  generation (runPlan b).ticket = generation old + 1 and (
+                    runPlan c).status = "absent" and (runPlan c).held = 1 and (
+                    runPlan d).status = "stale" and (runPlan d).held = 1 and (
+                    runPlan (giveBack d (runPlan b).ticket)).held = 0
+                end let
+              end let
+            end let
+          end let
+        end let
+      end let
+    end for all
+  end definition
+end law
+
+law "|A retired connection cannot take its neighbour out of service| is
+  definition:
+    let a = request (beginQueue 2 2) 1 in
+      let b = request a 2 in
+        let c = discard (request b 3) (runPlan a).ticket in
+          let d = giveBack c (runPlan b).ticket in
+            let e = discard (request d 4) (runPlan d).ticket in
+              (runPlan c).status = "retired" and (runPlan c).held = 1 and (
+                runPlan c).waiting = 1 and (runPlan d).id = 3 and (runPlan\
+| d).status
+                = "granted" and (runPlan e).stopped and (runPlan e).held = 0 and
+                (runPlan e).waiting = 0 and (runPlan (request e 5)).status =
+                "closed"
+            end let
+          end let
+        end let
+      end let
+    end let
+  end definition
+end law
+
+law "|Shutdown wins before handoff and drains after handoff| is
+  definition:
+    let a = request (beginQueue 1 1) 1 in
+      let b = request a 2 in
+        let c = giveBack (shut b) (runPlan a).ticket in
+          let d = giveBack b (runPlan a).ticket in
+            let e = shut d in
+              (runPlan c).held = 0 and (runPlan c).waiting = 0 and (runPlan\
+| c).stopped
+                and (runPlan e).status = "draining" and (runPlan e).held = 1 and
+                (runPlan e).waiting = 0 and (runPlan (giveBack e (runPlan\
+| d).ticket
+                )).held = 0
+            end let
+          end let
+        end let
+      end let
+    end let
+  end definition
+end law
+
+law "|A cancelled request number cannot be recycled| is
+  definition:
+    let a = request (beginQueue 1 1) 1 in
+      let b = withdraw (request a 2) 2 in
+        (runPlan (request b 2)).status = "invalid" and (runPlan (request b\
+| 1)).status
+          = "invalid" and (runPlan (request b 3)).status = "queued"
+      end let
+    end let
+  end definition
+end law
+
+end unit

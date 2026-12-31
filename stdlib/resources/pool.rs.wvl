@@ -31,6 +31,16 @@ export
     Receiver,
     StateReceiver,
     OnceReceiver,
+    openQueue,
+    modelQueue,
+    Dispatch,
+    Listener,
+    submit,
+    cancel,
+    settle,
+    inspectQueue,
+    stopQueue,
+    finishQueue,
     openPool,
     modelPool,
     checkout,
@@ -76,12 +86,35 @@ struct Report
     ticket: Lease
 }
 
+type Requests = Vec<Int>
+
+// Negative limit denotes manual slot selection. A queued pool uses
+// positive, increasing request numbers, unique for the pool lifetime.
+struct Queue
+{
+    limit: Int,
+    latest: Int,
+    current: Int,
+    pending: Requests
+}
+
+struct Dispatch
+{
+    status: Text,
+    id: Int,
+    waiting: Int,
+    held: Int,
+    stopped: Bool,
+    ticket: Lease
+}
+
 struct State
 {
     id: Key,
     capacity: Int,
     retired: Int,
     stamps: Stamps,
+    queue: Queue,
     last: Report
 }
 
@@ -95,6 +128,8 @@ enum Access
 type Owner = once fn(Access) -> State
 
 type Token = linear State
+type Listener = fn(Owner, Dispatch) -> Int needs State
+
 type Receiver = fn(Owner, Report) -> Int
 
 type StateReceiver = fn(Owner, Report) -> Int needs State
@@ -176,12 +211,18 @@ fn start(id: Key, capacity: Int) -> Owner
         capacity >= 0
     }
 {
+    initial(id, capacity, -1)
+}
+
+fn initial(id: Key, capacity: Int, limit: Int) -> Owner
+{
     seal(
         State(
             id,
             capacity,
             0,
             Stamps_empty(),
+            Queue(limit, 0, 0, Requests_empty()),
             Report("ready", 0, false, blank())
         )
     )
@@ -271,7 +312,7 @@ fn receiptRefusal(code: Int) -> Text
     }
 }
 
-fn change(s: State, t: Lease, code: Int, value: Int) -> Owner
+fn changed(s: State, t: Lease, code: Int, value: Int) -> State
 {
     let r = State_last(s);
     let updated = Stamps_put(State_stamps(s), slotOf(t), value);
@@ -290,12 +331,28 @@ fn change(s: State, t: Lease, code: Int, value: Int) -> Owner
         t
     );
     let retired = nextRetired(State_retired(s), code, generation(t));
-    seal(State(State_id(s), State_capacity(s), retired, updated, result))
+    State(
+        State_id(s),
+        State_capacity(s),
+        retired,
+        updated,
+        State_queue(s),
+        result
+    )
+}
+
+fn manual(s: State) -> State
+    requires
+    {
+        Queue_limit(State_queue(s)) < 0
+    }
+{
+    s
 }
 
 fn checkout(owner: Owner, slot: Int) -> Owner
 {
-    let s = invoke(owner, Resume());
+    let s = manual(invoke(owner, Resume()));
     let r = State_last(s);
     let n = stamp(s, slot);
     let code = checkoutDecision(
@@ -309,7 +366,7 @@ fn checkout(owner: Owner, slot: Int) -> Owner
     let value = nextStamp(n, code);
     if code == granted()
     {
-        change(s, issue(State_id(s), slot, value), code, value)
+        seal(changed(s, issue(State_id(s), slot, value), code, value))
     }
     else
     {
@@ -331,12 +388,12 @@ fn validate(s: State, t: Lease, n: Int, returning: Bool) -> Int
 
 fn release(owner: Owner, t: Lease) -> Owner
 {
-    let s = invoke(owner, Resume());
+    let s = manual(invoke(owner, Resume()));
     let n = stamp(s, slotOf(t));
     let code = validate(s, t, n, true);
     if code == returned()
     {
-        change(s, t, code, nextStamp(n, code))
+        seal(changed(s, t, code, nextStamp(n, code)))
     }
     else
     {
@@ -346,7 +403,7 @@ fn release(owner: Owner, t: Lease) -> Owner
 
 fn probe(owner: Owner, t: Lease) -> Owner
 {
-    let s = invoke(owner, Resume());
+    let s = manual(invoke(owner, Resume()));
     let code = validate(s, t, stamp(s, slotOf(t)), false);
     note(
         s,
@@ -363,7 +420,7 @@ fn probe(owner: Owner, t: Lease) -> Owner
 
 fn shutdown(owner: Owner) -> Owner
 {
-    let s = invoke(owner, Resume());
+    let s = manual(invoke(owner, Resume()));
     let held = Report_held(State_last(s));
     let status = if shutdownDecision(held) == draining()
     {
@@ -413,4 +470,294 @@ fn finalReport(s: State) -> Report
 fn finish(owner: Owner) -> Report
 {
     finalReport(invoke(owner, Resume()))
+}
+
+// Bounded queues use the same slot decisions and receipt validation
+// as manual pools. The small bound also limits recursive scans.
+fn openQueue(id: Int, capacity: Int, limit: Int) -> Owner needs { State }
+    requires
+    {
+        capacity > 0 && capacity <= 256 && limit >= 0 && limit <= 256
+    }
+{
+    initial(Key(id, Live(fresh_resource())), capacity, limit)
+}
+
+fn modelQueue(id: Int, capacity: Int, limit: Int) -> Owner
+    requires
+    {
+        capacity > 0 && capacity <= 256 && limit >= 0 && limit <= 256
+    }
+{
+    initial(Key(id, Replay()), capacity, limit)
+}
+
+fn queued(s: State) -> State
+    requires
+    {
+        Queue_limit(State_queue(s)) >= 0
+    }
+{
+    s
+}
+
+fn pending(s: State) -> Requests
+{
+    Queue_pending(State_queue(s))
+}
+
+fn event(s: State, id: Int, xs: Requests) -> State
+{
+    let q = State_queue(s);
+    with_State_queue(s, Queue(Queue_limit(q), Queue_latest(q), id, xs))
+}
+
+fn available(s: State, i: Int) -> Int
+{
+    let r = State_last(s);
+    let code = checkoutDecision(
+        State_capacity(s),
+        Report_held(r),
+        State_retired(s),
+        Report_stopped(r),
+        i,
+        stamp(s, i)
+    );
+    if i == State_capacity(s)
+    {
+        -1
+    }
+    else
+    {
+        if code == granted()
+        {
+            i
+        }
+        else
+        {
+            available(s, i + 1)
+        }
+    }
+}
+
+fn assign(s: State, slot: Int) -> Owner
+{
+    let value = nextStamp(stamp(s, slot), granted());
+    let ticket = issue(State_id(s), slot, value);
+    seal(changed(s, ticket, granted(), value))
+}
+
+fn admit(s: State, id: Int) -> Owner
+{
+    let q = State_queue(s);
+    let xs = pending(s);
+    let next = with_State_queue(s, with_Queue_latest(q, id));
+    let slot = available(next, 0);
+    if slot >= 0
+    {
+        assign(next, slot)
+    }
+    else
+    {
+        if Requests_len(xs) == Queue_limit(q)
+        {
+            note(next, "full")
+        }
+        else
+        {
+            note(event(next, id, Requests_push(xs, id)), "queued")
+        }
+    }
+}
+
+fn submit(owner: Owner, id: Int) -> Owner
+{
+    let s = queued(invoke(owner, Resume()));
+    let next = event(s, id, pending(s));
+    if Report_stopped(State_last(s))
+    {
+        note(next, "closed")
+    }
+    else
+    {
+        if id <= Queue_latest(State_queue(s))
+        {
+            note(next, "invalid")
+        }
+        else
+        {
+            admit(next, id)
+        }
+    }
+}
+
+fn without(xs: Requests, id: Int, i: Int, kept: Requests) -> Requests
+{
+    if i == Requests_len(xs)
+    {
+        kept
+    }
+    else
+    {
+        copyNext(xs, id, i, kept)
+    }
+}
+
+fn copyNext(xs: Requests, id: Int, i: Int, kept: Requests) -> Requests
+{
+    let v = Requests_get(xs, i);
+    let next = if v == id
+    {
+        kept
+    }
+    else
+    {
+        Requests_push(kept, v)
+    };
+    without(xs, id, i + 1, next)
+}
+
+// Once granted, a request is no longer in the queue. The holder must
+// settle the lease, even if the task is cancelled before its first use.
+fn cancel(owner: Owner, id: Int) -> Owner
+{
+    let s = queued(invoke(owner, Resume()));
+    let xs = pending(s);
+    let kept = without(xs, id, 0, Requests_empty());
+    let status = if Requests_len(kept) == Requests_len(xs)
+    {
+        "absent"
+    }
+    else
+    {
+        "cancelled"
+    };
+    note(event(s, id, kept), status)
+}
+
+fn stopped(s: State, status: Text) -> Owner
+{
+    let held = Report_held(State_last(s));
+    let next = event(s, 0, Requests_empty());
+    seal(with_State_last(next, Report(status, held, true, blank())))
+}
+
+fn stopQueue(owner: Owner) -> Owner
+{
+    let s = queued(invoke(owner, Resume()));
+    let code = shutdownDecision(Report_held(State_last(s)));
+    stopped(
+        s,
+        if code == draining()
+        {
+            "draining"
+        }
+        else
+        {
+            "closed"
+        }
+    )
+}
+
+// Mark the slot exhausted permanently. A receipt for an earlier
+// generation cannot retire the current holder.
+fn quarantine(s: State, ticket: Lease) -> Owner
+{
+    let last = 9223372036854775807;
+    let xs = Stamps_put(State_stamps(s), slotOf(ticket), -last);
+    let count = nextRetired(State_retired(s), returned(), last);
+    let state = with_State_retired(with_State_stamps(s, xs), count);
+    if count == State_capacity(s)
+    {
+        stopped(state, "retired")
+    }
+    else
+    {
+        note(state, "retired")
+    }
+}
+
+fn give(s: State, t: Lease, retire: Bool) -> Owner
+{
+    let n = generation(t);
+    let last = 9223372036854775807;
+    let released = changed(s, t, returned(), nextStamp(n, returned()));
+    let xs = pending(s);
+    if n == last
+    {
+        if State_retired(released) == State_capacity(s)
+        {
+            stopped(released, "retired")
+        }
+        else
+        {
+            note(released, "retired")
+        }
+    }
+    else
+    {
+        if retire
+        {
+            quarantine(released, t)
+        }
+        else
+        {
+            if Requests_len(xs) == 0
+            {
+                seal(released)
+            }
+            else
+            {
+                handoff(released, slotOf(t), xs)
+            }
+        }
+    }
+}
+
+fn handoff(s: State, slot: Int, xs: Requests) -> Owner
+{
+    let id = Requests_get(xs, 0);
+    let rest = without(xs, id, 0, Requests_empty());
+    assign(event(s, id, rest), slot)
+}
+
+fn settle(owner: Owner, t: Lease, retire: Bool) -> Owner
+{
+    let prior = queued(invoke(owner, Resume()));
+    let s = event(prior, 0, pending(prior));
+    let code = validate(s, t, stamp(s, slotOf(t)), true);
+    if code == returned()
+    {
+        give(s, t, retire)
+    }
+    else
+    {
+        note(s, refusal(code))
+    }
+}
+
+fn dispatch(s: State) -> Dispatch
+{
+    let r = State_last(s);
+    Dispatch(
+        Report_status(r),
+        Queue_current(State_queue(s)),
+        Requests_len(pending(s)),
+        Report_held(r),
+        Report_stopped(r),
+        Report_ticket(r)
+    )
+}
+
+fn inspectQueue(owner: Owner, next: Listener) -> Int needs { State }
+{
+    let s = queued(invoke(owner, Resume()));
+    next(seal(s), dispatch(s))
+}
+
+fn finishQueue(owner: Owner) -> Dispatch
+{
+    let s = queued(invoke(owner, Resume()));
+    let checked = finalReport(s);
+    dispatch(s)
 }
