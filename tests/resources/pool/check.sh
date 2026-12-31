@@ -96,14 +96,7 @@ assert.throws(first, WebAssembly.RuntimeError)
 assert.throws(first, WebAssembly.RuntimeError)
 assert.equal(entry(testModule)(), 42n)
 JS
-for target in arm64-macos x86_64-linux; do
-    if "$wvl" build --target "$target" "$d/token.rs.wvl" -o "$work/token" >"$work/log" 2>&1; then
-        echo "Unexpectedly lowered ResourceId for $target" >&2
-        exit 1
-    fi
-    grep -Fq 'unsupported signature' "$work/log"
-    test ! -e "$work/token"
-done
+bash "$d/native.sh" "$wvl"
 sample() {
     "$wvl" spec test "$d/pool.lawspec" --bindings "$d/bindings.rs.wvl" \
         --bindings "$1" --count 512 --seed 42
