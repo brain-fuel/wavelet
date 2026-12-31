@@ -1,0 +1,78 @@
+module Edges
+
+export
+    main,
+    quotient,
+    overflow,
+    badPost,
+    trapped,
+    truth,
+    silent
+
+fn least() -> Int
+{
+    -9223372036854775807 - 1
+}
+
+fn probe(n: Int) -> Int needs { Console }
+{
+    let event = print(n);
+    n
+}
+
+fn pack(a: Int, b: Int, c: Int, d: Int, e: Int, f: Int) -> Int
+{
+    (a + b) * c + (d - e) * f
+}
+
+fn choose(n: Int) -> Bool
+{
+    n == 0 || (100 / n > 5 && 1 / n == 0)
+}
+
+fn quotient() -> Int
+{
+    least() / -1
+}
+
+fn overflow() -> Int
+{
+    -1 * least()
+}
+
+fn trapped() -> Int
+{
+    7 % 0
+}
+
+fn badPost() -> Int
+    ensures
+    {
+        result < 0
+    }
+{
+    3
+}
+
+fn truth() -> Bool
+{
+    least() % -1 == 0 && least() / 2 == -4611686018427387904 && -7 % 3 == -1
+        && 7 / -3 == -2 && choose(0) && choose(4) && !(false && trapped() == 2)
+}
+
+fn silent() -> Unit needs { Console }
+{
+    print(123)
+}
+
+fn main() -> Int needs { Console }
+{
+    if truth()
+    {
+        pack(probe(5), probe(7), probe(4), probe(3), probe(6), probe(2))
+    }
+    else
+    {
+        quotient()
+    }
+}

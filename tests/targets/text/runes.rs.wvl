@@ -1,0 +1,62 @@
+module Runes
+
+export
+    main,
+    greet,
+    under,
+    over,
+    reversed
+
+fn wrap(s: Text, left: Bool) -> Text
+    ensures
+    {
+        text_len(result) == text_len(s) + 1
+    }
+{
+    if left
+    {
+        text_concat("Ω", s)
+    }
+    else
+    {
+        text_concat(s, "🐢")
+    }
+}
+
+fn greet() -> Text
+{
+    wrap(wrap("e\u0301", true), false)
+}
+
+fn under() -> Text
+{
+    text_slice(greet(), -1, 1)
+}
+
+fn over() -> Text
+{
+    text_slice(greet(), 0, 4294967300)
+}
+
+fn reversed() -> Text
+{
+    text_slice(greet(), 3, 1)
+}
+
+fn main() -> Int
+{
+    let name = greet();
+    let tricky = "a\"\\\n\0\U0001f422";
+    if name == "Ωe\u0301🐢" && text_len(name) == 4 && name != "Ωé🐢"
+        && text_slice(name, 3, 4) == "🐢" && text_slice(name, 4, 4) == ""
+        && text_len(tricky) == 6 && text_slice(tricky, 1, 5) == "\"\\\n\0"
+        && text_slice(tricky, 5, 6) == text_slice(name, 3, 4)
+        && text_concat("", name) == name
+    {
+        42
+    }
+    else
+    {
+        0
+    }
+}

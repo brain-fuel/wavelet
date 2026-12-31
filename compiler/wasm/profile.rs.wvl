@@ -21,7 +21,7 @@ export
     Procedures,
     Frame,
     inspect,
-    inspectGo,
+    inspectHosted,
     has_console,
     targets,
     operator,
@@ -47,15 +47,18 @@ struct Frame
     locals: FlagsByName
 }
 
-fn scalar(ty: Text, go: Bool) -> Bool
+fn scalar(ty: Text, textEnabled: Bool) -> Bool
 {
-    ty == "Int" || ty == "Bool" || ty == "Unit" || (go && ty == "Text")
+    ty == "Int" || ty == "Bool" || ty == "Unit" || (textEnabled && ty == "Text")
 }
 
-fn supported(args: Names, i: Int, go: Bool) -> Bool
+fn supported(args: Names, i: Int, textEnabled: Bool) -> Bool
 {
     i == Names_len(args)
-        || (scalar(Names_get(args, i), go) && supported(args, i + 1, go))
+        || (
+        scalar(Names_get(args, i), textEnabled)
+            && supported(args, i + 1, textEnabled)
+    )
 }
 
 fn call_op(k: Text) -> Bool
@@ -145,12 +148,13 @@ fn linked(p: Procedure, name: Text) -> Text
     }
 }
 
-fn instruction(p: Procedure, table: FlagsByName, op: Op, go: Bool) -> Text
+fn instruction(p: Procedure, table: FlagsByName, op: Op, textEnabled: Bool) ->
+    Text
 {
     let k = Op_code(op);
     let value = Op_value(op);
     let ty = Op_ty(op);
-    if Ty_kind(ty) != "name" || !scalar(Ty_name(ty), go)
+    if Ty_kind(ty) != "name" || !scalar(Ty_name(ty), textEnabled)
     {
         "unsupported result type"
     }
@@ -161,7 +165,7 @@ fn instruction(p: Procedure, table: FlagsByName, op: Op, go: Bool) -> Text
             if FlagsByName_has(table, linked(p, value))
                 || (value == "print" && Regs_len(Op_inputs(op)) == 1)
                 || (
-                go
+                textEnabled
                     && (
                     value == "text_len" || value == "text_concat"
                         || value == "text_slice"
@@ -178,7 +182,10 @@ fn instruction(p: Procedure, table: FlagsByName, op: Op, go: Bool) -> Text
         else
         {
             if known(k)
-                || (go && (k == "const.Text" || k == "==Text" || k == "!=Text"))
+                || (
+                textEnabled
+                    && (k == "const.Text" || k == "==Text" || k == "!=Text")
+            )
             {
                 ""
             }
@@ -196,7 +203,7 @@ fn instructions(
     ops: Ops,
     i: Int,
     error: Text,
-    go: Bool
+    textEnabled: Bool
 ) -> Text
 {
     if i == Ops_len(ops) || error != ""
@@ -210,13 +217,13 @@ fn instructions(
             table,
             ops,
             i + 1,
-            instruction(p, table, Ops_get(ops, i), go),
-            go
+            instruction(p, table, Ops_get(ops, i), textEnabled),
+            textEnabled
         )
     }
 }
 
-fn check_proc(p: Procedure, table: FlagsByName, go: Bool) -> Text
+fn check_proc(p: Procedure, table: FlagsByName, textEnabled: Bool) -> Text
 {
     let b = Procedure_block(p);
     let args = Procedure_signature(p);
@@ -226,15 +233,15 @@ fn check_proc(p: Procedure, table: FlagsByName, go: Bool) -> Text
     }
     else
     {
-        if !scalar(Procedure_output(p), go)
+        if !scalar(Procedure_output(p), textEnabled)
             || Names_len(args) != Names_len(Block_params(b))
-            || !supported(args, 0, go)
+            || !supported(args, 0, textEnabled)
         {
             "unsupported signature"
         }
         else
         {
-            instructions(p, table, Block_code(b), 0, "", go)
+            instructions(p, table, Block_code(b), 0, "", textEnabled)
         }
     }
 }
@@ -246,7 +253,8 @@ fn inspect(fs: Procedures, table: FlagsByName, i: Int) -> Text
 
 // A Go binding has an independently checked signature and its body is
 // supplied by GoBindings. Only the exact qualified declaration is exempt.
-fn inspectGo(fs: Procedures, table: FlagsByName, bindings: NamesByOp) -> Text
+fn inspectHosted(fs: Procedures, table: FlagsByName, bindings: NamesByOp) ->
+    Text
 {
     inspectProfile(fs, table, 0, true, bindings)
 }
@@ -255,7 +263,7 @@ fn inspectProfile(
     fs: Procedures,
     table: FlagsByName,
     i: Int,
-    go: Bool,
+    textEnabled: Bool,
     bindings: NamesByOp
 ) -> Text
 {
@@ -265,7 +273,7 @@ fn inspectProfile(
     }
     else
     {
-        next_proc(fs, table, i, Procedures_get(fs, i), go, bindings)
+        next_proc(fs, table, i, Procedures_get(fs, i), textEnabled, bindings)
     }
 }
 
@@ -274,7 +282,7 @@ fn next_proc(
     table: FlagsByName,
     i: Int,
     p: Procedure,
-    go: Bool,
+    textEnabled: Bool,
     bindings: NamesByOp
 ) -> Text
 {
@@ -284,11 +292,11 @@ fn next_proc(
     }
     else
     {
-        check_proc(p, table, go)
+        check_proc(p, table, textEnabled)
     };
     if error == ""
     {
-        inspectProfile(fs, table, i + 1, go, bindings)
+        inspectProfile(fs, table, i + 1, textEnabled, bindings)
     }
     else
     {

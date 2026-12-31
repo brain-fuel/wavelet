@@ -21,7 +21,7 @@ import InterfaceIndex (
 
 export
     Values,
-    goText,
+    scalarCodes,
     collect_values
 
 struct Values
@@ -426,17 +426,11 @@ fn collect_values(values: Values, n: Node) -> Values
     }
 }
 
-// Reuse the checked escape decoder. Only numeric scalar values enter Go
-// source, even for backticks, embedded NUL, quotes or non-BMP characters.
-fn goText(s: Text) -> Text
+// Only numeric Unicode scalars enter hosted source, even for embedded
+// quotes, newlines, NUL and characters outside the BMP.
+fn scalarCodes(s: Text) -> Text
 {
     let src = utf8(s);
-    let out = scan(
-        src,
-        Decoded(1, 0, "string([]rune{"),
-        byte_len(src) - 1,
-        false,
-        false
-    );
-    cat(Decoded_text(out), "})")
+    let out = scan(src, Decoded(1, 0, ""), byte_len(src) - 1, false, false);
+    Decoded_text(out)
 }

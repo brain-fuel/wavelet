@@ -14,7 +14,7 @@ import WasmProfile (
     Procedure,
     Procedures,
     inspect,
-    inspectGo,
+    inspectHosted,
     targets
 )
 import HostedExpressions (
@@ -477,14 +477,7 @@ fn result_code(defs: Text, arms: Text) -> Artifact
 fn emitProgram(t: Text, fs: Procedures, bindings: NamesByOp) -> Artifact
 {
     let table = targets(fs, 0, 0, FlagsByName_empty());
-    let error = if t == "go"
-    {
-        inspectGo(fs, table, bindings)
-    }
-    else
-    {
-        inspect(fs, table, 0)
-    };
+    let error = inspectHosted(fs, table, bindings);
     if error == ""
     {
         Artifact(definitions(t, fs, table, 0, "", bindings), "", "")

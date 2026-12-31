@@ -1,7 +1,7 @@
 module HostedExpressions
 
 import InterfaceLiterals (
-    goText
+    scalarCodes
 )
 import TypeData (
     Ty,
@@ -109,7 +109,7 @@ fn managed(t: Text) -> Bool
     t == "jvm" || t == "clr"
 }
 
-fn scalar(target: Text, ty: Text) -> Text
+fn primitive(target: Text, ty: Text) -> Text
 {
     if managed(target)
     {
@@ -131,19 +131,43 @@ fn scalar(target: Text, ty: Text) -> Text
     }
     else
     {
-        hostedType(target, ty)
+        simpleType(target, ty)
     }
 }
 
-fn hostedType(target: Text, ty: Text) -> Text
+fn scalar(target: Text, ty: Text) -> Text
 {
-    if ty == "Text" && target == "go"
+    if ty == "Text"
     {
-        "string"
+        if target == "jvm"
+        {
+            "String"
+        }
+        else
+        {
+            choose(target, "string", "list()", "string")
+        }
     }
     else
     {
-        simpleType(target, ty)
+        primitive(target, ty)
+    }
+}
+
+fn textLiteral(t: Text, s: Text) -> Text
+{
+    let codes = scalarCodes(s);
+    if managed(t)
+    {
+        join("w_text(new int[]{", codes, "})")
+    }
+    else
+    {
+        join(
+            choose(t, "string([]rune{", "[", "w_text(["),
+            codes,
+            choose(t, "})", "]", "])")
+        )
     }
 }
 
@@ -510,7 +534,7 @@ fn target_id(c: Body, op: Op) -> Text
     }
 }
 
-fn comparison(c: Body, op: Op, k: Text) -> Text
+fn primitiveComparison(c: Body, op: Op, k: Text) -> Text
 {
     let target = Body_target(c);
     let token = symbol(target, k);
@@ -524,6 +548,29 @@ fn comparison(c: Body, op: Op, k: Text) -> Text
     else
     {
         surround(join(arg(c, op, 0), token, arg(c, op, 1)))
+    }
+}
+
+fn comparison(c: Body, op: Op, k: Text) -> Text
+{
+    if Body_target(c) == "jvm" && (k == "==Text" || k == "!=Text")
+    {
+        join(
+            if k == "!=Text"
+            {
+                "!"
+            }
+            else
+            {
+                ""
+            },
+            surround(arg(c, op, 0)),
+            cat(".equals", surround(arg(c, op, 1)))
+        )
+    }
+    else
+    {
+        primitiveComparison(c, op, k)
     }
 }
 
@@ -610,9 +657,9 @@ fn expression(c: Body, i: Int) -> Text
             }
             else
             {
-                if k == "const.Text" && Body_target(c) == "go"
+                if k == "const.Text"
                 {
-                    goText(value)
+                    textLiteral(Body_target(c), value)
                 }
                 else
                 {

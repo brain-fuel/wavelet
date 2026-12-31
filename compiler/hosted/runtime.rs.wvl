@@ -52,7 +52,29 @@ fn tsRuntime() -> Text
         line7,
         "function w_print(n:bigint){console.log(String(n));return null}\n"
     );
-    line8
+    let text0 = cat(
+        line8,
+        "function w_text(a:number[]){return a.map(c=>String.fromCodePoint(c)).j\
+|oin(\"\")}\n"
+    );
+    let text1 = cat(
+        text0,
+        "function w_text_len(s:string){return BigInt(Array.from(s).length)}\n"
+    );
+    let text2 = cat(
+        text1,
+        "function w_text_concat(a:string,b:string){return a+b}\n"
+    );
+    let text3 = cat(
+        text2,
+        "function w_text_slice(s:string,i:bigint,j:bigint){\n"
+    );
+    let text4 = cat(text3, "  const a=Array.from(s)\n");
+    let text5 = cat(text4, "  w_check(i>=0n&&i<=j&&j<=BigInt(a.length))\n");
+    let text6 = cat(text5, "  return a.slice(Number(i),Number(j)).join(\"\")\n"\
+|);
+    let text7 = cat(text6, "}\n");
+    text7
 }
 
 fn goRuntime(imports: Text) -> Text
@@ -118,7 +140,15 @@ fn beamRuntime() -> Text
     let line9 = cat(line8, "w_rem(A,B)->A rem B.\n");
     let line10 = cat(line9, "w_neg(A)->w_i(-A).\n");
     let line11 = cat(line10, "w_print(N)->io:format(\"~p~n\",[N]),unit.\n");
-    line11
+    let text0 = cat(line11, "w_text_len(S)->length(S).\n");
+    let text1 = cat(text0, "w_text_concat(A,B)->A++B.\n");
+    let text2 = cat(text1, "w_text_slice(S,I,J)->\n");
+    let text3 = cat(
+        text2,
+        "    w_check(I>=0 andalso I=<J andalso J=<length(S)),\n"
+    );
+    let text4 = cat(text3, "    lists:sublist(S,I+1,J-I).\n");
+    text4
 }
 
 fn jvmRuntime() -> Text
@@ -155,12 +185,36 @@ fn jvmRuntime() -> Text
         line7,
         "static long w_print(long n){System.out.println(n);return 0;}\n"
     );
-    line8
+    let text0 = cat(
+        line8,
+        "static String w_text(int[] a){return new String(a,0,a.length);}\n"
+    );
+    let text1 = cat(
+        text0,
+        "static long w_text_len(String s){return s.codePointCount(0,s.length())\
+|;}\n"
+    );
+    let text2 = cat(
+        text1,
+        "static String w_text_concat(String a,String b){return a+b;}\n"
+    );
+    let text3 = cat(
+        text2,
+        "static String w_text_slice(String s,long i,long j){\n"
+    );
+    let text4 = cat(text3, "  w_check(i>=0&&i<=j&&j<=w_text_len(s));\n");
+    let text5 = cat(
+        text4,
+        "  return s.substring(s.offsetByCodePoints(0,(int)i),s.offsetByCodePoin\
+|ts(0,(int)j));\n"
+    );
+    let text6 = cat(text5, "}\n");
+    text6
 }
 
 fn clrRuntime() -> Text
 {
-    let line0 = "using System;\n";
+    let line0 = "using System;\nusing System.Text;\n";
     let line1 = cat(line0, "class WaveletMain {\n");
     let line2 = cat(
         line1,
@@ -177,7 +231,39 @@ fn clrRuntime() -> Text
         line8,
         "static long w_print(long n){Console.WriteLine(n);return 0;}\n"
     );
-    line9
+    let text0 = cat(line9, "static string w_text(int[] a){\n");
+    let text1 = cat(text0, "  var s=new StringBuilder();\n");
+    let text2 = cat(
+        text1,
+        "  foreach(int c in a)s.Append(char.ConvertFromUtf32(c));\n"
+    );
+    let text3 = cat(text2, "  return s.ToString();\n");
+    let text4 = cat(text3, "}\n");
+    let text5 = cat(text4, "static long w_text_len(string s){\n");
+    let text6 = cat(text5, "  long n=0;\n");
+    let text7 = cat(text6, "  foreach(var r in s.EnumerateRunes())n++;\n");
+    let text8 = cat(text7, "  return n;\n");
+    let text9 = cat(text8, "}\n");
+    let text10 = cat(
+        text9,
+        "static string w_text_concat(string a,string b)=>a+b;\n"
+    );
+    let text11 = cat(
+        text10,
+        "static string w_text_slice(string s,long i,long j){\n"
+    );
+    let text12 = cat(text11, "  w_check(i>=0&&i<=j);\n");
+    let text13 = cat(text12, "  var b=new StringBuilder();\n");
+    let text14 = cat(text13, "  long n=0;\n");
+    let text15 = cat(text14, "  foreach(var r in s.EnumerateRunes()){\n");
+    let text16 = cat(text15, "    if(n==j)break;\n");
+    let text17 = cat(text16, "    if(n>=i)b.Append(r.ToString());\n");
+    let text18 = cat(text17, "    n++;\n");
+    let text19 = cat(text18, "  }\n");
+    let text20 = cat(text19, "  w_check(n==j);\n");
+    let text21 = cat(text20, "  return b.ToString();\n");
+    let text22 = cat(text21, "}\n");
+    text22
 }
 
 fn start(t: Text, imports: Text) -> Text
@@ -245,7 +331,18 @@ fn entry(t: Text, call: Text, ty: Text) -> Text
     }
     else
     {
-        hostedEntry(t, call, ty == "Unit")
+        if t == "beam" && ty == "Text"
+        {
+            join(
+                "main() -> io:setopts(standard_io,[{encoding,unicode}]), ",
+                "io:format(\"~ts~n\",[",
+                cat(call, "]).\n")
+            )
+        }
+        else
+        {
+            hostedEntry(t, call, ty == "Unit")
+        }
     }
 }
 
