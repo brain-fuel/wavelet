@@ -1196,7 +1196,16 @@ fn primitiveValue(env: Context, c: Cursor, hint: Text, n: Text) -> Term
                 {
                     if n == "Present"
                     {
-                        present(atom(env, take(c, 1), inner(hint)))
+                        present(
+                            if prefix(hint, "Maybe_")
+                            {
+                                argument(env, take(c, 1), inner(hint))
+                            }
+                            else
+                            {
+                                atom(env, take(c, 1), inner(hint))
+                            }
+                        )
                     }
                     else
                     {

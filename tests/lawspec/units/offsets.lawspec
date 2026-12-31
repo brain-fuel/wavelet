@@ -1,12 +1,31 @@
 unit checked.offsets
 
-function scalar (value of type UInt64) -> UInt64 is value end function
+function scalar (value of type UInt64) -> UInt64 is
+  value
+end function
+
+function ranked (value of type Maybe UInt32) -> Bool is
+  first matching case of value:
+    when Absent then false
+    when Present rank then rank > 0
+  end case
+end function
 
 law "|Unsigned remainders can be used as scalar offsets| is
   definition:
     for all (start of type UInt8) =>
       let first = prelude.rem start (prelude.length [1, 2, 3] + 1) in
         scalar first < 4
+      end let
+    end for all
+  end definition
+end law
+
+law "|A computed rank keeps the declared optional width| is
+  definition:
+    for all (lo of type UInt16) (step of type UInt16) =>
+      let large = UInt32 lo + UInt32 step + 1 in
+        ranked (Present large)
       end let
     end for all
   end definition
