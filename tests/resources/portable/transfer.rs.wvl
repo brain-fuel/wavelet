@@ -1,0 +1,70 @@
+module Transfer
+
+export
+    Amount,
+    Ticket,
+    reserve,
+    credit,
+    handoff,
+    redeem,
+    ticket,
+    pass,
+    identify
+
+type Amount = linear Int
+type Ticket = linear ResourceId
+
+fn reserve(n: Int) -> Amount
+{
+    linear(n)
+}
+
+fn credit(value: Amount, n: Int) -> Amount
+{
+    reserve(consume(value) + n)
+}
+
+// A move through either branch consumes exactly the incoming value.
+fn handoff(original: Amount, boost: Bool) -> Amount
+{
+    if boost
+    {
+        credit(original, 1)
+    }
+    else
+    {
+        original
+    }
+}
+
+fn redeem(value: Amount) -> Int
+{
+    consume(value)
+}
+
+fn ticket() -> Ticket needs { State }
+{
+    linear(fresh_resource())
+}
+
+// Recursion transfers the ticket without observing or replacing its key.
+fn pass(source: Ticket, hops: Int) -> Ticket
+    requires
+    {
+        hops >= 0
+    }
+{
+    if hops == 0
+    {
+        source
+    }
+    else
+    {
+        pass(source, hops - 1)
+    }
+}
+
+fn identify(owner: Ticket) -> ResourceId
+{
+    consume(owner)
+}

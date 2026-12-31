@@ -1,0 +1,47 @@
+module MoveTrace
+
+import Transfer (
+    Amount,
+    Ticket,
+    reserve,
+    handoff,
+    redeem,
+    ticket,
+    pass,
+    identify
+)
+
+export
+    main
+
+fn verify(permit: Ticket, key: ResourceId, amount: Amount) -> Int
+{
+    let moved = pass(permit, 32);
+    let same = identify(moved) == key;
+    if same
+    {
+        redeem(amount)
+    }
+    else
+    {
+        -redeem(amount)
+    }
+}
+
+fn main() -> Int needs { State }
+{
+    let original = fresh_resource();
+    let owner = linear(original);
+    let moved = owner;
+    let funds = handoff(reserve(40), false);
+    let accepted = verify(moved, original, handoff(funds, true));
+    let refused = verify(ticket(), original, reserve(1));
+    if accepted == 41 && refused == -1
+    {
+        accepted - refused
+    }
+    else
+    {
+        0
+    }
+}

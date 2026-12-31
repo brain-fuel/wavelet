@@ -464,7 +464,37 @@ fn moduleInput(src: Source, iface: Interface, collecting: Bool, ends: Endings)
     ModuleInput(src, iface, links, ends)
 }
 
-fn parameters(args: Args, i: Int, names: Names) -> Names
+// Only called for checked procedures. Match the scalar operands that
+// IRLower already emits for linear and consume. Keep borrows, closures
+// and other linear payloads outside the scalar calling convention.
+// Entry validation sees the declared type. Never erase a linear type
+// on that boundary, even if the set of permitted entry types changes.
+fn scalarCarrier(t: Ty, entry: Bool) -> Text
+{
+    if !entry && Ty_kind(t) == "linear"
+    {
+        linearCarrier(Args_get(Ty_args(t), 0))
+    }
+    else
+    {
+        Ty_name(t)
+    }
+}
+
+fn linearCarrier(t: Ty) -> Text
+{
+    let n = Ty_name(t);
+    if Ty_kind(t) == "name" && (n == "Int" || n == "ResourceId")
+    {
+        n
+    }
+    else
+    {
+        ""
+    }
+}
+
+fn parameters(args: Args, i: Int, names: Names, entry: Bool) -> Names
 {
     if i == Args_len(args)
     {
@@ -472,7 +502,12 @@ fn parameters(args: Args, i: Int, names: Names) -> Names
     }
     else
     {
-        parameters(args, i + 1, Names_push(names, Ty_name(Args_get(args, i))))
+        parameters(
+            args,
+            i + 1,
+            Names_push(names, scalarCarrier(Args_get(args, i), entry)),
+            entry
+        )
     }
 }
 
@@ -506,12 +541,13 @@ fn appendBlock(m: ModuleInput, n: Node, block: Block, out: Output, found: Bool)
     let key = Node_value(n);
     let sig = Globals_get(World_globals(Interface_world(iface)), key);
     let name = join(unit_name(src), ".", key);
+    let entry = name == Output_entry(out);
     let proc = Procedure(
         block,
         name,
-        parameters(Ty_args(sig), 0, Names_empty()),
-        Ty_name(result_type(sig)),
-        name == Output_entry(out),
+        parameters(Ty_args(sig), 0, Names_empty(), entry),
+        scalarCarrier(result_type(sig), entry),
+        entry,
         ModuleInput_links(m)
     );
     with_Output_procedures(
