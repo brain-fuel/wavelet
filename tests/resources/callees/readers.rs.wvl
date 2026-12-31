@@ -1,0 +1,56 @@
+module Probe
+grants
+
+export
+    main
+
+fn stop(a: Reader) -> Unit needs { Streams }
+{
+    close_reader(a)
+}
+
+fn ban(a: Reader) -> Unit needs { Streams }
+{
+    revoke_reader(a)
+}
+
+fn chain(a: Reader) -> Unit needs { Streams }
+{
+    stop(a)
+}
+
+fn count(a: Reader) -> Int needs { Streams }
+{
+    byte_len(read_all_bytes(a))
+}
+
+fn second(c: Reader, a: Reader) -> Unit needs { Streams }
+{
+    close_reader(a)
+}
+
+fn both(flag: Bool, a: Reader) -> Unit needs { Streams }
+{
+    if flag
+    {
+        close_reader(a)
+    }
+    else
+    {
+        close_reader(a)
+    }
+}
+
+fn main() -> Int needs { Streams }
+{
+    let a = reader("one");
+    let b = reader("one");
+    let c = reader("two");
+    let done = stop(a);
+    byte_len(read_all_bytes(b))
+}
+
+fn later(value: Reader) -> Unit needs { Streams }
+{
+    close_reader(value)
+}
