@@ -26,6 +26,7 @@ sed 's/Stamps_empty()/Stamps_put(Stamps_empty(), 0, -9223372036854775806)/' \
 "$wvl" web ResourcePool "$protocol" "$work/near.rs.wvl" -o "$work/near.mjs"
 node "$d/schedules.mjs" "$work/live.mjs" "$work/near.mjs"
 node "$d/progress.mjs" "$work/live.mjs"
+node "$d/scan.mjs" "$work/live.mjs"
 mutant() {
     sed "$1" "$pool" > "$work/broken.rs.wvl"
     if sample "$work/broken.rs.wvl" 42 >"$work/log" 2>&1; then
@@ -38,3 +39,5 @@ mutant 's/Requests_get(xs, 0)/Requests_get(xs, Requests_len(xs) - 1)/' \
     'A full queue never lets a newcomer'
 mutant 's/let kept = without(xs, id,/let kept = without(xs, -1,/' 'Withdrawing the first waiter'
 mutant 's/note(next, "full")/note(s, "full")/' 'A full refusal consumes'
+mutant 's/assign(next, available(next, 0))/assign(next, if State_capacity(s) == 3 \&\& stamp(s, 0) == -1 \&\& stamp(s, 2) == -1 {2} else {available(next, 0)})/' \
+    'The lowest reusable slot wins'

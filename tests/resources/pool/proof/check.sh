@@ -84,6 +84,15 @@ sed 's/Requests_get(xs, 0)/Requests_get(xs, Requests_len(xs) - 1)/' \
 "$wvl" web ResourcePool "$src" lifo.rs.wvl -o lifo.mjs
 if node collections.cjs lifo.mjs >log 2>&1; then exit 1; fi
 grep -Fq 'counterexample: handoff chooses the head' log || { cat log >&2; exit 1; }
+# Break reachability and the stamp view separately in the actual source.
+scan_mutant() {
+    sed "$1" "$root/stdlib/resources/pool.rs.wvl" > scan.rs.wvl
+    "$wvl" web ResourcePool "$src" scan.rs.wvl -o "$3.mjs"
+    if node collections.cjs "$3.mjs" >log 2>&1; then exit 1; fi
+    grep -Fq "$2" log || { cat log >&2; exit 1; }
+}
+scan_mutant 's/available(s, i + 1)/available(s, i + 2)/' 'available $result' stride
+scan_mutant 's/Stamps_get(xs, slot)/Stamps_get(xs, 0)/' 'stamp $result' lookup
 # Exercise failure modes independently of the pool's expected answer.
 sed '/^    requires$/,/^    }$/d' "$src" > unconstrained.rs.wvl
 "$wvl" web PoolProtocol unconstrained.rs.wvl -o unconstrained.mjs

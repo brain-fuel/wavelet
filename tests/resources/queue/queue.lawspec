@@ -20,6 +20,7 @@ discard of type Plan -> Receipt -> Plan
 shut of type Plan -> Plan
 runPlan of type Plan -> Result
 generation of type Receipt -> Int32
+slot of type Receipt -> Int32
 
 law "|A full queue never lets a newcomer bypass either waiter| is
   definition:
@@ -176,6 +177,54 @@ law "|Retirement and middle cancellation preserve the next two grants| is
                       runPlan e).id = n + 2 and (runPlan e).waiting = 2 and (
                       runPlan f).id = n + 4 and (runPlan f).waiting = 1
                   end let
+                end let
+              end let
+            end let
+          end let
+        end let
+      end let
+    end for all
+  end definition
+end law
+
+law "|The lowest reusable slot wins regardless of return order| is
+  definition:
+    for all (key of type UInt16) =>
+      let n = Int32 key + 1 in
+        let a = request (beginQueue 3 0) n in
+          let b = request a (n + 1) in
+            let c = request b (n + 2) in
+              let d = giveBack (giveBack c (runPlan c).ticket) (runPlan\
+| a).ticket
+                in
+                let e = request d (n + 3) in
+                  let f = request e (n + 4) in
+                    (runPlan e).status = "granted" and slot (runPlan e).ticket =
+                      0 and generation (runPlan e).ticket = 2 and slot (runPlan
+                      f).ticket = 2 and (runPlan f).held = 3
+                  end let
+                end let
+              end let
+            end let
+          end let
+        end let
+      end let
+    end for all
+  end definition
+end law
+
+law "|Search skips retired and occupied slots to reach the last opening| is
+  definition:
+    for all (key of type UInt16) =>
+      let n = Int32 key + 1 in
+        let a = request (beginQueue 3 1) n in
+          let b = request a (n + 1) in
+            let c = discard b (runPlan a).ticket in
+              let d = request c (n + 2) in
+                let e = request d (n + 3) in
+                  (runPlan d).status = "granted" and slot (runPlan d).ticket = 2
+                    and generation (runPlan d).ticket = 1 and (runPlan e).held =
+                    2 and (runPlan e).waiting = 1
                 end let
               end let
             end let

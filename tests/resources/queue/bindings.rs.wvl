@@ -5,6 +5,7 @@ import ResourcePool (
     Lease,
     Dispatch,
     generation,
+    slotOf,
     modelQueue,
     submit,
     cancel,
@@ -24,7 +25,8 @@ export
     bind_discard,
     bind_shut,
     bind_runPlan,
-    bind_generation
+    bind_generation,
+    bind_slot
 
 struct Data_Result
 {
@@ -96,6 +98,11 @@ fn bind_shut(p: Data_Plan) -> Data_Plan
 fn bind_generation(t: Data_Receipt) -> Int
 {
     generation(Data_Receipt_value(t))
+}
+
+fn bind_slot(t: Data_Receipt) -> Int
+{
+    slotOf(Data_Receipt_value(t))
 }
 
 fn step(o: Owner, a: Action) -> Owner

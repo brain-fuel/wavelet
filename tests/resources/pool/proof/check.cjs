@@ -129,7 +129,7 @@ const header = `
 (declare-const task Bool)
 (declare-const waiting Int)
 (assert ${inRange('waiting')})
-${['c','h','r','i','n','g','pos','cut','limit','candidate','withdrawn','latest','deadline','observed','now','later'].map(k => '(declare-const ' + k + ' Int)\n(assert ' + inRange(k) + ')').join('\n')}
+${['c','h','r','i','n','g','ph','pr','pos','cut','limit','candidate','withdrawn','latest','deadline','observed','now','later'].map(k => '(declare-const ' + k + ' Int)\n(assert ' + inRange(k) + ')').join('\n')}
 (assert (and (>= h 0) (>= r 0) (<= (+ h r) c)))
 (assert (>= n (- ${max})))
 `
@@ -150,7 +150,7 @@ function prove(name, assumptions, goal) {
     const script = premise + '(check-sat)\n' + negation + '(check-sat)\n'
     const answers = solve(script)
     if (answers === 'sat\nsat') {
-        const model = solve(script + '(get-value (c h r i n g pos cut limit waiting stopped replay returning a b candidate withdrawn latest deadline observed now later))\n')
+        const model = solve(script + '(get-value (c h r i n g ph pr pos cut limit waiting stopped replay returning a b candidate withdrawn latest deadline observed now later))\n')
         assert(model.startsWith('sat\nsat\n(('))
         console.error('counterexample: ' + name + ' ' + model.slice(8).replace(/\s+/g,' '))
         process.exit(1)
@@ -385,4 +385,31 @@ prove('each valid completion grants, closes or reduces the waiter bound',
             (and (<= 0 ${p}) (< ${p} ${w}) (<= 1 ${rank(p,r2)})
                 (= ${rank(p,r2)} (- ${bound} 1)))))`
 })
+// At scan index i every earlier slot was held or retired. ph and pr
+// count these two classes in [0,i). The map prefix proofs justify
+// extending the counts with the actual stamp read at this index.
+const prefix = (i,ph,pr) => `(and (<= 0 ${ph} h) (<= 0 ${pr} r)
+    (= ${i} (+ ${ph} ${pr})) (<= 0 ${i}) (< ${i} c))`
+const startScan = `(and (<= 1 c 256) (not stopped) (< (+ h r) c))`
+const scan = `(and ${startScan} ${prefix('i','ph','pr')}
+    (<= (+ ph ${heldAt('n')}) h) (<= (+ pr ${retiredAt('n')}) r))`
+const chosen = () => `(= ${request()} ${f('granted')})`
+prove('free capacity starts an in-range scan',startScan,
+    () => prefix('0','0','0'))
+prove('scan selects exactly a reusable stamp',scan, () =>
+    `(= ${chosen()} (and (> n (- ${max})) (<= n 0)))`)
+prove('a skipped slot preserves the prefix and decreases the search bound',
+    `(and ${scan} (or (> n 0) (= n (- ${max}))))`, () => {
+        const j = '(+ i 1)'
+        const next = prefix(j,`(+ ph ${heldAt('n')})`,`(+ pr ${retiredAt('n')})`)
+        return `(and (not ${chosen()}) ${next} ${inRange(j)}
+            (<= 0 (- (+ h r) ${j})) (< (- (+ h r) ${j}) (- (+ h r) i)))`
+    })
+prove('the scan must succeed by index held plus retired',
+    `(and ${scan} (= i (+ h r)))`,chosen)
+prove('the chosen slot can issue a fresh positive generation',
+    `(and ${scan} (< (- ${max}) n) (<= n 0))`, () => {
+        const value = f('nextStamp','n',request())
+        return `(and ${chosen()} (= ${value} (- 1 n)) (<= 1 ${value} ${max}))`
+    })
 assert.deepEqual(used, new Set(defs.keys()), 'unverified function')

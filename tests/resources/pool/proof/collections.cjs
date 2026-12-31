@@ -45,7 +45,7 @@ function tree(n) {
         return String(n.value)
     }
     if (n.type === 'UnaryExpression') return [n.operator,tree(n.argument)]
-    if (n.type === 'BinaryExpression') return [n.operator,tree(n.left),tree(n.right)]
+    if (n.type === 'BinaryExpression' || n.type === 'LogicalExpression') return [n.operator,tree(n.left),tree(n.right)]
     if (n.type === 'ConditionalExpression')
         return ['if',tree(n.test),tree(n.consequent),tree(n.alternate)]
     assert.equal(n.type,'CallExpression')
@@ -152,6 +152,37 @@ match('changed','$result',['State',['State_id','v_s'],capacity,'v_retired',
     'v_updated',['State_queue','v_s'],'v_result'])
 match('assign','$result',['seal',['changed','v_s','v_ticket',granted,'v_value']])
 
+// Constrain the map view and the recursive search used by admission.
+// Reject changes in evaluation, layout or index order before applying
+// the prefix argument. A missing stamp reads as zero.
+assert.equal(code(fn('Stamps_has')),'(xs,k)=>xs.has(k)')
+assert.equal(code(fn('Stamps_get')),
+    '(xs,k)=>{if(!xs.has(k))throw Error("missing key");return xs.get(k)}')
+for (const [field,index] of Object.entries({
+    State_capacity:2, State_retired:3, State_stamps:4, State_last:6,
+    Report_held:2, Report_stopped:3, Proof_slot:2, Proof_generation:3
+})) assert.equal(code(fn(field)), 'x=>x['+index+']')
+match('initial','$result',['seal',['State','v_id','v_capacity',zero,['Stamps_empty'],
+    ['Queue','v_limit',zero,zero,['Requests_empty'],['Claims_empty']],
+    ['Report',label('ready'),zero,'false',['blank']]]])
+assert.equal(fn('stamp').body.body.length,3)
+match('stamp','v_xs',['State_stamps','v_s'])
+match('stamp','$result',['if',['Stamps_has','v_xs','v_slot'],
+    ['Stamps_get','v_xs','v_slot'],zero])
+const search = fn('available').body.body
+assert.equal(search.length,5)
+assert(search[0].type === 'IfStatement' && !search[0].alternate &&
+    search[0].consequent.type === 'ThrowStatement')
+assert.deepEqual(tree(search[0].test),['!',['&&',['>=','v_i',zero],['<','v_i',capacity]]])
+match('available','v_r',['State_last','v_s'])
+match('available','v_code',['PoolProtocol.checkoutDecision',...remaining.slice(1),
+    'v_i',['stamp','v_s','v_i']])
+match('available','$result',['if',['===','v_code',granted],'v_i',
+    ['available','v_s',['word',['+','v_i','1']]]])
+match('assign','v_value',['PoolProtocol.nextStamp',['stamp','v_s','v_slot'],granted])
+match('assign','v_ticket',['issue',['State_id','v_s'],'v_slot','v_value'])
+match('changed','v_r',['State_last','v_s'])
+
 const start = ['without','v_xs','v_id',zero,['Requests_empty']]
 match('changed','v_updated',
     ['Stamps_put',['State_stamps','v_s'],['slotOf','v_t'],'v_value'])
@@ -244,3 +275,28 @@ prove('handoff chooses the head','(> n 0)',`(= ${index(head[2])} 0)`)
 prove('a surviving waiter advances one place',
     '(and (= d 0) (> j 0) (< j n))',
     '(and (= (size n) (- n 1)) (= (original (- j 1)) j) (< (- j 1) j))')
+
+// The two sums below count held and retired stamps in the half-open
+// prefix [0,i). The map defaults to zero. For an arbitrary replacement
+// at key, prove the contribution delta by induction on prefix length.
+// At i = n this gives the whole pool's count after each map update.
+const inMap = '(and (<= 0 key) (< key n))'
+const nextCell = '(select (store xs key value) i)'
+function delta(weight, end) {
+    return `(ite (< key ${end}) (- ${weight('value')} ${weight('(select xs key)')}) 0)`
+}
+const held = stamp => `(ite (> ${stamp} 0) 1 0)`
+const retired = stamp => `(ite (= ${stamp} (- 9223372036854775807)) 1 0)`
+prove('missing slots contribute no occupancy','true',
+    `(and (= ${held('0')} 0) (= ${retired('0')} 0))`)
+prove('stamp contributions are disjoint','true',
+    `(<= 0 (+ ${held('value')} ${retired('value')}) 1)`)
+for (const [label,weight] of [['held',held],['retired',retired]]) {
+    const diff = `(- ${weight('value')} ${weight('(select xs key)')})`
+    prove(label+' count change at empty and complete prefixes',inMap,
+        `(and (= ${delta(weight,'0')} 0) (= ${delta(weight,'n')} ${diff}))`)
+    prove(label+' count change extends across one more map entry',
+        `(and ${inMap} (<= 0 i) (< i n))`,
+        `(= (+ ${delta(weight,'i')} (- ${weight(nextCell)} ${weight('(select xs i)')}))
+            ${delta(weight,'(+ i 1)')})`)
+}

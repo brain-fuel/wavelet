@@ -551,7 +551,13 @@ fn event(s: State, id: Int, xs: Requests) -> State
     )
 }
 
+// Admission has already checked the free count. Each rejected index
+// consumes one held or retired slot. Never look up a slot past the end.
 fn available(s: State, i: Int) -> Int
+    requires
+    {
+        i >= 0 && i < State_capacity(s)
+    }
 {
     let r = State_last(s);
     let code = checkoutDecision(
@@ -562,20 +568,13 @@ fn available(s: State, i: Int) -> Int
         i,
         stamp(s, i)
     );
-    if i == State_capacity(s)
+    if code == granted()
     {
-        -1
+        i
     }
     else
     {
-        if code == granted()
-        {
-            i
-        }
-        else
-        {
-            available(s, i + 1)
-        }
+        available(s, i + 1)
     }
 }
 
