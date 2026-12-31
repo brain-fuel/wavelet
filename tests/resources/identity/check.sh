@@ -54,6 +54,27 @@ for resource in Reader Writer Directory Tool; do
     esac
     invalid "$overlap" "
 fn pair(x: $resource, y: $resource) -> Int {42}
+fn probe() -> Int needs {$effect} {
+    let a = $acquire(\"key\");
+    let prefix = text_concat(\"k\",\"e\");
+    let alias = prefix;
+    pair(a,$acquire(text_concat(alias,\"y\")))
+}"
+    invalid "$stale" "
+fn probe() -> Unit needs {$effect} {
+    let a = $acquire(text_concat(\"k\",text_concat(\"e\",\"y\")));
+    let b = $acquire(\"key\");
+    let done = revoke_$acquire(a);
+    revoke_$acquire(b)
+}"
+    invalid 'reacquisition of revoked grant' "
+fn probe() -> $resource needs {$effect} {
+    let a = $acquire(\"key\");
+    let done = revoke_$acquire(a);
+    $acquire(text_concat(\"\",\"key\"))
+}"
+    invalid "$overlap" "
+fn pair(x: $resource, y: $resource) -> Int {42}
 fn pass(x: $resource) -> $resource {x}
 fn probe() -> Int needs {$effect} {
     let a = $acquire(\"key\");

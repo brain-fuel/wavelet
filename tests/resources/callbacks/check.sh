@@ -165,6 +165,27 @@ probe factory-distinct 1 \
 # Mutable captures remain forbidden. Unknown closures are conservative.
 probe partial-mutable 'escaping borrow or mutable capture' 'bind(closeLast,a)' "$b"
 probe partial-unknown "$stale" 'dispatch(bind(partial,1+2),a)' "$b"
+# Equality follows decoded scalar values. Concatenate individual values,
+# never the raw spellings of adjacent escape sequences.
+probe concat-revoke "$stale" 'cancel(text_concat("o","ne"))' "$b"
+probe concat-independent 2 'cancel(text_concat("o","ne"))' "$c"
+probe concat-escape "$stale" 'cancel(text_concat("\x74","\u0077o"))' "$c"
+probe concat-octal "$stale" 'cancel(text_concat("\157","ne"))' "$a"
+probe concat-empty "$stale" 'cancel(text_concat("two",""))' "$c"
+probe concat-alias "$stale" 'text_concat("t","w"); let x=cancel(text_concat(done,"o"))' "$c"
+probe concat-private "$stale" 'dispatch(bind(revokeNamed,text_concat("t","wo")),a)' "$c"
+probe concat-private-other 1 'dispatch(bind(revokeNamed,text_concat("t","wo")),a)' "$a"
+probe concat-implicit "$stale" 'dispatch(revokeNamed(text_concat("t","wo")),a)' "$c"
+probe concat-factory "$stale" 'dispatch(makeCancel(text_concat("t","wo")),a)' "$c"
+probe concat-factory-other 1 'dispatch(makeCancel(text_concat("t","wo")),a)' "$a"
+probe concat-open 2 'invoke(makeOpen(text_concat("t","wo")),1)' 'byte_len(read_all_bytes(done))'
+probe concat-open-revoked "$stale" \
+    'invoke(makeOpen(text_concat("t","wo")),1); let x=revoke_reader(c)' \
+    'byte_len(read_all_bytes(done))'
+probe concat-arm "$stale" 'cancel(if false {"one"} else {text_concat("tw","o")})' "$c"
+probe concat-cases "$stale" 'cancel(cases(Left(),Left(),"two",Right(),text_concat("t","wo")))' "$c" '
+enum Flag { Left, Right }'
+# A callback with no known implementation remains conservative.
 probe unresolved "$stale" '0' '42' '
 type Action = fn(Reader) -> Unit needs Streams
 fn invalid(f: Action,r: Reader) -> Int needs { Streams } {

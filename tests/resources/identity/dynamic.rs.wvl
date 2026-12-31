@@ -27,7 +27,15 @@ fn compare(a: Directory, b: Directory) -> Int needs { Files, Streams }
 fn same() -> Int needs { Files, Streams }
 {
     let a = get("tree");
-    let b = get(text_concat("tr", "ee"));
+    let suffix = if source_count(a) > 0
+    {
+        "ee"
+    }
+    else
+    {
+        "ace"
+    };
+    let b = get(text_concat("tr", suffix));
     compare(a, b)
 }
 
@@ -52,7 +60,16 @@ fn independent() -> Int needs { Files, Streams }
 
 fn named() -> Int needs { Streams }
 {
-    readBoth(reader("one"), reader(text_concat("o", "ne")))
+    let a = reader("one");
+    let suffix = if byte_len(read_some(a, 1)) > 0
+    {
+        "ne"
+    }
+    else
+    {
+        "ther"
+    };
+    readBoth(a, reader(text_concat("o", suffix)))
 }
 
 fn distinct() -> Int needs { Streams }

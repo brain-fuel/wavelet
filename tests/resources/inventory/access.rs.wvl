@@ -31,7 +31,15 @@ fn afterRevoke() -> Int needs { Streams }
     let input = reader("input");
     // The same grant resolves dynamically. Keep runtime denial covered
     // in addition to the compile-time literal checks in identity/.
-    let alias = reader(text_concat("in", "put"));
+    let prefix = if byte_len(read_some(input, 1)) > 0
+    {
+        "in"
+    }
+    else
+    {
+        "out"
+    };
+    let alias = reader(text_concat(prefix, "put"));
     let stop = revoke_reader(input);
     byte_len(read_all_bytes(alias))
 }

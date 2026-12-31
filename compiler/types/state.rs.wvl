@@ -1,5 +1,8 @@
 module TypeState
 
+import InterfaceLiterals (
+    scalarCodes
+)
 import Syntax (
     Node,
     Children
@@ -21,6 +24,7 @@ import TypeData (
     GrantTargets,
     GrantBindings,
     NamesByOp,
+    FlagsByName,
     World,
     Trace,
     Context,
@@ -380,8 +384,7 @@ fn may_return(c: Context, k: Text, t: Ty) -> Bool
 }
 
 // Only a builtin with the corresponding grant result can name a right.
-// The marker cannot be spelled as a local identifier. Different literal
-// spellings and computed names are compared by the target at entry.
+// The marker cannot be spelled as a local identifier.
 fn literalRight(c: Context, n: Node, k: Text, t: Ty, offset: Int) -> Text
 {
     let kind = Ty_name(t);
@@ -400,6 +403,169 @@ fn literalRight(c: Context, n: Node, k: Text, t: Ty, offset: Int) -> Text
     }
 }
 
+// A resolved name uses # followed by comma-separated Unicode scalars.
+// Reuse the literal decoder so escaped text, including octal escapes
+// next to digits in a separate operand, has runtime equality. Empty text
+// is "#" and an unknown expression is "". Keep large direct literals
+// intact but do not expand a doubling chain of aliases without bound.
+fn constantText(c: Context, n: Node) -> Text
+{
+    let tag = Node_tag(n);
+    let k = Node_value(n);
+    if tag == "literal"
+    {
+        constantLiteral(k)
+    }
+    else
+    {
+        if tag == "var" && Globals_has(Context_locals(c), k)
+            && NamesByOp_has(Context_literalNames(c), k)
+        {
+            NamesByOp_get(Context_literalNames(c), k)
+        }
+        else
+        {
+            computedText(c, n, tag, k)
+        }
+    }
+}
+
+fn constantLiteral(s: Text) -> Text
+{
+    if starts(s, "#")
+    {
+        s
+    }
+    else
+    {
+        if text_len(s) >= 2 && char_code(text_at(s, 0)) == 34
+        {
+            if text_len(s) > 4096
+            {
+                s
+            }
+            else
+            {
+                text_concat("#", scalarCodes(s))
+            }
+        }
+        else
+        {
+            ""
+        }
+    }
+}
+
+fn computedText(c: Context, n: Node, tag: Text, k: Text) -> Text
+{
+    let count = Children_len(Node_children(n));
+    if tag == "call" && k == "text_concat" && count == 2
+        && !Globals_has(Context_locals(c), k)
+        && !NamesByOp_has(Calls_links(Context_calls(c)), k)
+        && !World_provider(Context_world(c))
+    {
+        joinText(constantText(c, operand(n, 0)), constantText(c, operand(n, 1)))
+    }
+    else
+    {
+        if tag == "if" && count == 3
+        {
+            branchText(c, n, operand(n, 0))
+        }
+        else
+        {
+            if tag == "call"
+                && FlagsByName_has(World_forms(Context_world(c)), k)
+                && count >= 3 && count % 2 == 1
+            {
+                commonText(c, n, 4, constantText(c, operand(n, 2)))
+            }
+            else
+            {
+                ""
+            }
+        }
+    }
+}
+
+fn branchText(c: Context, n: Node, test: Node) -> Text
+{
+    let k = Node_value(test);
+    if Node_tag(test) == "literal" && (k == "true" || k == "True")
+    {
+        constantText(c, operand(n, 1))
+    }
+    else
+    {
+        if Node_tag(test) == "literal" && (k == "false" || k == "False")
+        {
+            constantText(c, operand(n, 2))
+        }
+        else
+        {
+            commonText(c, n, 2, constantText(c, operand(n, 1)))
+        }
+    }
+}
+
+fn commonText(c: Context, n: Node, i: Int, name: Text) -> Text
+{
+    if name == "" || i >= Children_len(Node_children(n))
+    {
+        name
+    }
+    else
+    {
+        if name == constantText(c, operand(n, i))
+        {
+            commonText(c, n, i + 2, name)
+        }
+        else
+        {
+            ""
+        }
+    }
+}
+
+fn joinText(a: Text, b: Text) -> Text
+{
+    if !starts(a, "#") || !starts(b, "#") || text_len(a) + text_len(b) > 4096
+    {
+        ""
+    }
+    else
+    {
+        if a == "#"
+        {
+            b
+        }
+        else
+        {
+            if b == "#"
+            {
+                a
+            }
+            else
+            {
+                text_concat(a, text_concat(",", text_slice(b, 1, text_len(b))))
+            }
+        }
+    }
+}
+
+fn captureValue(c: Context, n: Node) -> BoundValue
+{
+    let value = constantText(c, n);
+    if value != ""
+    {
+        BoundValue("literal", value)
+    }
+    else
+    {
+        BoundValue(Node_tag(n), Node_value(n))
+    }
+}
+
 // A helper can forward a name rather than a handle. Preserve the formal
 // index as @?i:<grant kind> until a call supplies the literal. Computed
 // names without a static identity remain subject to the runtime guard.
@@ -407,25 +573,10 @@ fn rightAt(c: Context, n: Node, kind: Text) -> Text
 {
     let refs = Context_authorities(c);
     let k = Node_value(n);
-    let known = Context_literalNames(c);
-    let alias = Node_tag(n) == "var" && NamesByOp_has(known, k)
-        && Globals_has(Context_locals(c), k);
-    if Node_tag(n) == "literal" || alias
+    let value = constantText(c, n);
+    if value != ""
     {
-        text_concat(
-            kind,
-            text_concat(
-                ":",
-                if alias
-                {
-                    NamesByOp_get(known, k)
-                }
-                else
-                {
-                    k
-                }
-            )
-        )
+        text_concat(kind, text_concat(":", value))
     }
     else
     {
@@ -926,12 +1077,12 @@ fn instantiateAt(c: Context, n: Node, ends: Endings, key: Text) -> GrantTarget
         }
         else
         {
-            decodeClosure(n, fact, 1)
+            decodeClosure(c, n, fact, 1)
         }
     }
 }
 
-fn decodeClosure(n: Node, s: Text, i: Int) -> GrantTarget
+fn decodeClosure(c: Context, n: Node, s: Text, i: Int) -> GrantTarget
 {
     if i == text_len(s)
     {
@@ -951,6 +1102,7 @@ fn decodeClosure(n: Node, s: Text, i: Int) -> GrantTarget
             if char_code(text_at(s, i)) == 63
             {
                 closureArgument(
+                    c,
                     n,
                     text_slice(s, 0, i),
                     Slots_get(callbackSlots(s, i + 1, 0, Slots_empty()), 0)
@@ -958,17 +1110,17 @@ fn decodeClosure(n: Node, s: Text, i: Int) -> GrantTarget
             }
             else
             {
-                decodeClosure(n, s, i + 1)
+                decodeClosure(c, n, s, i + 1)
             }
         }
     }
 }
 
-fn closureArgument(n: Node, key: Text, index: Int) -> GrantTarget
+fn closureArgument(c: Context, n: Node, key: Text, index: Int) -> GrantTarget
 {
     if index < Children_len(Node_children(n))
     {
-        scalarArgument(key, operand(n, index))
+        scalarArgument(key, captureValue(c, operand(n, index)))
     }
     else
     {
@@ -976,11 +1128,11 @@ fn closureArgument(n: Node, key: Text, index: Int) -> GrantTarget
     }
 }
 
-fn scalarArgument(key: Text, arg: Node) -> GrantTarget
+fn scalarArgument(key: Text, arg: BoundValue) -> GrantTarget
 {
-    if Node_tag(arg) == "literal" || Node_tag(arg) == "var"
+    if BoundValue_tag(arg) == "literal" || BoundValue_tag(arg) == "var"
     {
-        closedOver(key, BoundValue(Node_tag(arg), Node_value(arg)))
+        closedOver(key, arg)
     }
     else
     {
@@ -1639,9 +1791,8 @@ fn bindValues(c: Context, n: Node, ref: GrantTarget, i: Int) -> GrantTarget
 fn bindValue(c: Context, n: Node, ref: GrantTarget, i: Int, item: Node) ->
     GrantTarget
 {
-    let tag = Node_tag(item);
-    let k = Node_value(item);
-    let value = BoundValue(tag, k);
+    let value = captureValue(c, item);
+    let tag = BoundValue_tag(value);
     if tag == "var" || tag == "literal"
     {
         bindValues(
@@ -1706,32 +1857,26 @@ fn appendInputs(n: Node, i: Int, out: Children) -> Children
     }
 }
 
+fn namesNeeded(c: Context) -> Bool
+{
+    let effects = Context_allowed(c);
+    Calls_survey(Context_calls(c)) || contains(effects, "Streams", 0)
+        || contains(effects, "Files", 0) || contains(effects, "Process", 0)
+}
+
 fn literalBinding(c: Context, item: Node, source: Node) -> Context
 {
-    let names = Context_literalNames(c);
-    let k = Node_value(source);
-    if Node_tag(source) == "literal"
-        || (Node_tag(source) == "var" && NamesByOp_has(names, k))
+    let name = constantText(c, source);
+    if name == ""
     {
-        with_Context_literalNames(
-            c,
-            NamesByOp_put(
-                names,
-                Node_value(item),
-                if Node_tag(source) == "literal"
-                {
-                    k
-                }
-                else
-                {
-                    NamesByOp_get(names, k)
-                }
-            )
-        )
+        c
     }
     else
     {
-        c
+        with_Context_literalNames(
+            c,
+            NamesByOp_put(Context_literalNames(c), Node_value(item), name)
+        )
     }
 }
 
@@ -1750,7 +1895,7 @@ fn functionBinding(c: Context, item: Node, t: Ty) -> Context
     }
     else
     {
-        if !bad(c) && Ty_name(t) == "Text"
+        if !bad(c) && Ty_name(t) == "Text" && namesNeeded(c)
         {
             literalBinding(c, item, operand(item, 0))
         }

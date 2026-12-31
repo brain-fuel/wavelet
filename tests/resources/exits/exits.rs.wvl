@@ -109,10 +109,19 @@ fn forbidden(a: Reader, b: Reader) -> Int needs { Streams }
     write_all(out, read_all_bytes(a)) + write_all(out, read_all_bytes(b))
 }
 
-fn overlap() -> Int needs { Streams }
+fn overlap() -> Int needs { Streams, Files }
 {
     let a = handoff();
-    let b = reader(text_concat("in", "put"));
+    // Determine the name at runtime without consuming either cursor.
+    let prefix = if source_count(directory("tree")) > 0
+    {
+        "in"
+    }
+    else
+    {
+        "out"
+    };
+    let b = reader(text_concat(prefix, "put"));
     forbidden(a, b)
 }
 
