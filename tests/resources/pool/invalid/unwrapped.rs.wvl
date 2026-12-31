@@ -1,0 +1,21 @@
+module Unwrapped
+
+import ResourcePool (
+    Owner,
+    Report,
+    openPool,
+    checkout,
+    finish
+)
+
+export
+    main
+
+fn main() -> Int
+{
+    let owner = openPool(1, 1);
+    let s = consume(owner);
+    let a = finish(checkout(linear(s), 0));
+    let b = finish(checkout(linear(s), 0));
+    Report_held(a) + Report_held(b)
+}

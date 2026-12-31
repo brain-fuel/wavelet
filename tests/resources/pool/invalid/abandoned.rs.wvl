@@ -1,0 +1,16 @@
+module Abandoned
+
+import ResourcePool (
+    Owner,
+    openPool,
+    checkout
+)
+
+export
+    main
+
+fn main() -> Int
+{
+    let active = checkout(openPool(1, 1), 0);
+    0
+}

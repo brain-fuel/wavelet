@@ -1,0 +1,20 @@
+module Twice
+
+import ResourcePool (
+    Owner,
+    Report,
+    openPool,
+    checkout,
+    finish
+)
+
+export
+    main
+
+fn main() -> Int
+{
+    let owner = openPool(1, 2);
+    let a = finish(checkout(owner, 0));
+    let b = finish(checkout(owner, 1));
+    Report_held(a) + Report_held(b)
+}

@@ -1,0 +1,21 @@
+module Alias
+
+import ResourcePool (
+    Owner,
+    Report,
+    openPool,
+    checkout,
+    finish
+)
+
+export
+    main
+
+fn main() -> Int
+{
+    let owner = openPool(1, 1);
+    let other = owner;
+    let a = finish(checkout(owner, 0));
+    let b = finish(checkout(other, 0));
+    Report_held(a) + Report_held(b)
+}

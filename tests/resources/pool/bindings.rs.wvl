@@ -1,0 +1,127 @@
+module Bindings
+
+import ResourcePool (
+    Owner,
+    Lease,
+    generation,
+    Report,
+    openPool,
+    checkout,
+    release,
+    probe,
+    shutdown,
+    finish
+)
+
+export
+    Data_Plan,
+    Data_Receipt,
+    Data_Result,
+    bind_beginPool,
+    bind_takeSlot,
+    bind_giveBack,
+    bind_probe,
+    bind_shut,
+    bind_generation,
+    bind_runPlan
+
+struct Data_Receipt
+{
+    value: Lease
+}
+
+struct Data_Result
+{
+    status: Text,
+    held: Int,
+    stopped: Bool,
+    ticket: Data_Receipt
+}
+
+// A plan is replayable. Every execution creates one fresh linear owner.
+enum Action
+{
+    Take(slot: Int),
+    Give(ticket: Lease),
+    Check(ticket: Lease),
+    Stop
+}
+
+type Script = Vec<Action>
+
+struct Data_Plan
+{
+    id: Int,
+    capacity: Int,
+    steps: Script
+}
+
+fn bind_beginPool(id: Int, capacity: Int) -> Data_Plan
+{
+    Data_Plan(id, capacity, Script_empty())
+}
+
+fn append(p: Data_Plan, act: Action) -> Data_Plan
+{
+    with_Data_Plan_steps(p, Script_push(Data_Plan_steps(p), act))
+}
+
+fn bind_generation(r: Data_Receipt) -> Int
+{
+    generation(Data_Receipt_value(r))
+}
+
+fn bind_takeSlot(p: Data_Plan, i: Int) -> Data_Plan
+{
+    append(p, Take(i))
+}
+
+fn bind_giveBack(p: Data_Plan, t: Data_Receipt) -> Data_Plan
+{
+    append(p, Give(Data_Receipt_value(t)))
+}
+
+fn bind_probe(p: Data_Plan, t: Data_Receipt) -> Data_Plan
+{
+    append(p, Check(Data_Receipt_value(t)))
+}
+
+fn bind_shut(p: Data_Plan) -> Data_Plan
+{
+    append(p, Stop())
+}
+
+fn step(owner: Owner, a: Action) -> Owner
+{
+    cases(
+        a,
+        Take(i), checkout(owner, i),
+        Give(t), release(owner, t),
+        Check(t), probe(owner, t),
+        Stop(), shutdown(owner)
+    )
+}
+
+fn replay(owner: Owner, steps: Script, i: Int) -> Report
+{
+    if i == Script_len(steps)
+    {
+        finish(owner)
+    }
+    else
+    {
+        replay(step(owner, Script_get(steps, i)), steps, i + 1)
+    }
+}
+
+fn bind_runPlan(p: Data_Plan) -> Data_Result
+{
+    let r = replay(
+        openPool(Data_Plan_id(p), Data_Plan_capacity(p)),
+        Data_Plan_steps(p),
+        0
+    );
+    let t = Report_ticket(r);
+    let receipt = Data_Receipt(t);
+    Data_Result(Report_status(r), Report_held(r), Report_stopped(r), receipt)
+}

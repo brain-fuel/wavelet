@@ -1,0 +1,254 @@
+module ResourcePool
+
+export
+    Owner,
+    Lease,
+    generation,
+    slotOf,
+    Report,
+    Receiver,
+    openPool,
+    checkout,
+    release,
+    probe,
+    shutdown,
+    inspect,
+    finish
+
+// An application assigns a distinct identity to each pool incarnation.
+// A positive stamp denotes a live checkout. Negating it retires all aliases.
+type Stamps = Map<Int,
+    Int>
+type Lease = fn(Access) -> Proof
+
+struct Proof
+{
+    pool: Int,
+    slot: Int,
+    generation: Int
+}
+
+struct Report
+{
+    status: Text,
+    held: Int,
+    stopped: Bool,
+    ticket: Lease
+}
+
+struct State
+{
+    id: Int,
+    capacity: Int,
+    stamps: Stamps,
+    last: Report
+}
+
+// Bind the private state into a one-use function. A bare linear State
+// would allow consumers to unwrap, copy, and rewrap the state.
+enum Access
+{
+    Resume
+}
+
+type Owner = once fn(Access) -> State
+
+type Token = linear State
+type Receiver = fn(Owner, Report) -> Int
+
+fn unlock(t: Token, key: Access) -> State
+{
+    consume(t)
+}
+
+fn seal(s: State) -> Owner
+{
+    bind(unlock, linear(s))
+}
+
+fn reveal(value: Proof, key: Access) -> Proof
+{
+    value
+}
+
+fn issue(id: Int, slot: Int, g: Int) -> Lease
+{
+    reveal(Proof(id, slot, g))
+}
+
+fn generation(t: Lease) -> Int
+{
+    Proof_generation(t(Resume()))
+}
+
+fn slotOf(t: Lease) -> Int
+{
+    Proof_slot(t(Resume()))
+}
+
+fn blank() -> Lease
+{
+    issue(0, -1, 0)
+}
+
+fn openPool(id: Int, capacity: Int) -> Owner
+    requires
+    {
+        capacity >= 0
+    }
+{
+    seal(
+        State(id, capacity, Stamps_empty(), Report("ready", 0, false, blank()))
+    )
+}
+
+fn stamp(s: State, slot: Int) -> Int
+{
+    let xs = State_stamps(s);
+    if Stamps_has(xs, slot)
+    {
+        Stamps_get(xs, slot)
+    }
+    else
+    {
+        0
+    }
+}
+
+fn note(s: State, status: Text) -> Owner
+{
+    let r = State_last(s);
+    seal(
+        with_State_last(
+            s,
+            Report(status, Report_held(r), Report_stopped(r), blank())
+        )
+    )
+}
+
+fn change(s: State, t: Lease, delta: Int, status: Text) -> Owner
+{
+    let r = State_last(s);
+    let updated = Stamps_put(State_stamps(s), slotOf(t), delta * generation(t));
+    let result = Report(status, Report_held(r) + delta, Report_stopped(r), t);
+    seal(State(State_id(s), State_capacity(s), updated, result))
+}
+
+fn checkout(owner: Owner, slot: Int) -> Owner
+{
+    let s = invoke(owner, Resume());
+    let n = stamp(s, slot);
+    if Report_stopped(State_last(s))
+    {
+        note(s, "closed")
+    }
+    else
+    {
+        if slot < 0 || slot >= State_capacity(s)
+        {
+            note(s, "invalid")
+        }
+        else
+        {
+            if n > 0
+            {
+                note(s, "busy")
+            }
+            else
+            {
+                if n == -9223372036854775807
+                {
+                    note(s, "exhausted")
+                }
+                else
+                {
+                    change(s, issue(State_id(s), slot, 1 - n), 1, "granted")
+                }
+            }
+        }
+    }
+}
+
+fn validate(s: State, t: Lease) -> Text
+{
+    let i = slotOf(t);
+    let n = stamp(s, i);
+    let g = generation(t);
+    if State_id(s) != Proof_pool(t(Resume()))
+    {
+        "wrongPool"
+    }
+    else
+    {
+        if i < 0 || i >= State_capacity(s) || g <= 0
+        {
+            "invalid"
+        }
+        else
+        {
+            if n == g
+            {
+                "live"
+            }
+            else
+            {
+                if n == -g
+                {
+                    "returnedAlready"
+                }
+                else
+                {
+                    "stale"
+                }
+            }
+        }
+    }
+}
+
+fn release(owner: Owner, t: Lease) -> Owner
+{
+    let s = invoke(owner, Resume());
+    let status = validate(s, t);
+    if status == "live"
+    {
+        change(s, t, -1, "returned")
+    }
+    else
+    {
+        note(s, status)
+    }
+}
+
+fn probe(owner: Owner, t: Lease) -> Owner
+{
+    let s = invoke(owner, Resume());
+    note(s, validate(s, t))
+}
+
+fn shutdown(owner: Owner) -> Owner
+{
+    let s = invoke(owner, Resume());
+    let held = Report_held(State_last(s));
+    let status = if held == 0
+    {
+        "closed"
+    }
+    else
+    {
+        "draining"
+    };
+    seal(with_State_last(s, Report(status, held, true, blank())))
+}
+
+// A callback receives both the unique next owner and a copyable receipt.
+fn inspect(owner: Owner, next: Receiver) -> Int
+{
+    let s = invoke(owner, Resume());
+    next(seal(s), State_last(s))
+}
+
+// Retire the owner and read its final observation. No further operations run.
+fn finish(owner: Owner) -> Report
+{
+    State_last(invoke(owner, Resume()))
+}

@@ -1,0 +1,20 @@
+module Forged
+
+import ResourcePool (
+    Lease,
+    Owner,
+    openPool,
+    checkout,
+    release,
+    finish,
+    Report
+)
+
+export
+    main
+
+fn main() -> Int
+{
+    let owner = checkout(openPool(2, 1), 0);
+    Report_held(finish(release(owner, Lease(2, 0, 1))))
+}

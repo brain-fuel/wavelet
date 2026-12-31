@@ -1,0 +1,47 @@
+module PoolSmoke
+
+import ResourcePool (
+    Owner,
+    generation,
+    Report,
+    openPool,
+    checkout,
+    probe,
+    release,
+    inspect,
+    shutdown,
+    finish
+)
+
+export
+    main
+
+fn observe(p: Owner, report: Report) -> Int
+{
+    let ticket = Report_ticket(report);
+    let a = probe(p, ticket);
+    let b = release(a, ticket);
+    let r = finish(shutdown(b));
+    if Report_held(r) == 0 && Report_status(r) == "closed" && Report_stopped(r)
+        && generation(ticket) == 1
+    {
+        42
+    }
+    else
+    {
+        0
+    }
+}
+
+fn main() -> Int
+{
+    let zero = finish(checkout(openPool(1, 0), 0));
+    if Report_status(zero) == "invalid"
+    {
+        inspect(checkout(openPool(17, 1), 0), observe)
+    }
+    else
+    {
+        0
+    }
+}
