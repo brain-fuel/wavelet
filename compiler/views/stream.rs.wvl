@@ -212,7 +212,8 @@ fn leaf(c: Pos, tag: Text) -> Node
 
 fn start(c: Pos) -> Bool
 {
-    Pos_offset(c) == 0 || Token_kind(Tokens_get(Pos_tokens(c), Pos_offset(c) - 1)) == 4
+    Pos_offset(c) == 0
+        || Token_kind(Tokens_get(Pos_tokens(c), Pos_offset(c) - 1)) == 4
 }
 
 fn last(c: Pos) -> Pos
@@ -240,7 +241,8 @@ fn last(c: Pos) -> Pos
 // Keep diagnostic anchors distinct from the half-open range of a whole parse.
 fn widths(c: Pos) -> Node
 {
-    // Match stage zero, which uses canonical token spelling after generic folding.
+    // Match stage zero, which uses canonical token spelling after generic\
+| folding.
     let size = if kind(c) < 4
     {
         text_len(here(c))
@@ -350,7 +352,10 @@ fn generic(c: Pos, begin: Pos, target: Text) -> Read
     let stack = here(c) == "Stack";
     if kind(begin) != 1 && !(stack && kind(begin) == 2)
     {
-        Read(fail(begin, "!expected type argument or stack index"), leaf(c, "error"))
+        Read(
+            fail(begin, "!expected type argument or stack index"),
+            leaf(c, "error")
+        )
     }
     else
     {
@@ -358,14 +363,20 @@ fn generic(c: Pos, begin: Pos, target: Text) -> Read
         {
             if kind(begin) != 1 || kind(n) != 2
             {
-                Read(fail(n, "!expected a symbolic length plus a Whole offset"), leaf(c, "error"))
+                Read(
+                    fail(n, "!expected a symbolic length plus a Whole offset"),
+                    leaf(c, "error")
+                )
             }
             else
             {
                 close_type(
                     c,
                     next(n),
-                    text_concat(here(begin), text_concat("__wvl_plus__", here(n))),
+                    text_concat(
+                        here(begin),
+                        text_concat("__wvl_plus__", here(n))
+                    ),
                     target
                 )
             }
@@ -380,7 +391,8 @@ fn generic(c: Pos, begin: Pos, target: Text) -> Read
 fn fold_at(c: Pos) -> Read
 {
     let q = next(c);
-    let adjacent = row(c) == row(q) && column(c) + text_len(here(c)) == column(q);
+    let adjacent = row(c) == row(q)
+        && column(c) + text_len(here(c)) == column(q);
     let rust = style(c) == 1;
     if kind(c) != 1 || !adjacent
     {
@@ -400,7 +412,8 @@ fn fold_at(c: Pos) -> Read
             }
             else
             {
-                if rust && peek(q, ":") && peek(next(q), ":") && peek(next(next(q)), "<")
+                if rust && peek(q, ":") && peek(next(q), ":")
+                    && peek(next(next(q)), "<")
                 {
                     generic(c, next(next(next(q))), ">")
                 }
@@ -421,11 +434,13 @@ fn reserved(key: Text, i: Int) -> Bool
     }
     else
     {
-        text_slice(key, i, i + 12) == "__wvl_type__" || text_slice(key, i, i + 12) == "__wvl_plus__"
+        text_slice(key, i, i + 12) == "__wvl_type__"
+            || text_slice(key, i, i + 12) == "__wvl_plus__"
             || reserved(key, i + 1)
     }
 }
-// Split scans into blocks so the call stack grows logarithmically with file size.
+// Split scans into blocks so the call stack grows logarithmically with file\
+| size.
 fn validate(c: Pos, end: Int) -> Pos
 {
     let i = Pos_offset(c);

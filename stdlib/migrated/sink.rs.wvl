@@ -1,7 +1,11 @@
 // Callback views exist for a single write. The host releases them on unwind.
 fn sink(provider: Int) -> Int
 {
-    write(write(allocate("ByteSink"), "provider", provider), "active", boolean(false))
+    write(
+        write(allocate("ByteSink"), "provider", provider),
+        "active",
+        boolean(false)
+    )
 }
 
 fn result_pair(n: Int, error: Int) -> Int

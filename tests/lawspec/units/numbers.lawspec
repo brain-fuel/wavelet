@@ -1,0 +1,29 @@
+unit example.numbers
+
+function big (ignored of type ()) -> Integer is
+  99999999999999999999999999999999999999999999999999
+end function
+
+function unsigned (ignored of type ()) -> UInt64 is
+  18446744073709551615
+end function
+
+law "|Addition and subtraction carry through every digit| is
+  definition:
+    big () + 1 = 100000000000000000000000000000000000000000000000000
+      and 1 - big () = -99999999999999999999999999999999999999999999999998
+      and big () - big () = 0
+      and (big () + 1) * -2 = -200000000000000000000000000000000000000000000000000
+  end definition
+end law
+
+law "|A signed offset can be recovered over the full unsigned range| is
+  definition:
+    for all (word of type UInt64) (amount of type Int64) =>
+      let total = prelude.Integer word + prelude.Integer amount in
+        word <= unsigned () and total - prelude.Integer amount = prelude.Integer word
+      end let
+    end for all
+  end definition
+end law
+end unit

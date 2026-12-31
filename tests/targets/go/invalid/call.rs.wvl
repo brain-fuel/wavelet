@@ -1,0 +1,13 @@
+module WrongCall
+
+import GoStrings (
+    ToUpper
+)
+
+export
+    failCheck
+
+fn failCheck() -> Text
+{
+    ToUpper(42)
+}

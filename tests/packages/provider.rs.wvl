@@ -1,0 +1,4 @@
+foreign Geography "atlas-geometry"
+{
+    fn describe(Text) -> Text
+}

@@ -8,6 +8,12 @@ import DOM (
 )
 import DOMHost (
     domReplaceQuery,
+    domLink,
+    domScrollTop,
+    domSetScrollTop,
+    domAddress,
+    domPathPart,
+    domSearch,
     domModal,
     domDialogResult,
     domIcon,
@@ -43,6 +49,14 @@ export
     setTitle,
     query,
     hasQuery,
+    linkStyle,
+    linkIcon,
+    scrollTop,
+    setScrollTop,
+    pathPart,
+    searchString,
+    pushAddress,
+    replaceAddress,
     replaceQuery,
     removeQuery,
     location,
@@ -120,7 +134,8 @@ fn retain(batch: Int, children: Elements, i: Int, end: Int) -> Bool
 fn reconcile(parent: Element, children: Elements) -> Bool
 {
     let batch = domKeys(Element_handle(parent));
-    batch != 0 && domCommit(batch, retain(batch, children, 0, Elements_len(children)))
+    batch != 0
+        && domCommit(batch, retain(batch, children, 0, Elements_len(children)))
 }
 
 fn title() -> Text
@@ -171,4 +186,44 @@ fn viewportWidth() -> Float64
 fn viewportHeight() -> Float64
 {
     domViewportHeight()
+}
+
+fn pushAddress(address: Text) -> Bool
+{
+    domAddress(address, false)
+}
+
+fn replaceAddress(address: Text) -> Bool
+{
+    domAddress(address, true)
+}
+
+fn linkStyle(path: Text) -> Bool
+{
+    domLink(path, false)
+}
+
+fn linkIcon(path: Text) -> Bool
+{
+    domLink(path, true)
+}
+
+fn scrollTop(e: Element) -> Int
+{
+    domScrollTop(Element_handle(e))
+}
+
+fn setScrollTop(e: Element, offset: Int) -> Bool
+{
+    domSetScrollTop(Element_handle(e), offset)
+}
+
+fn pathPart(index: Int) -> Text
+{
+    domPathPart(index)
+}
+
+fn searchString() -> Text
+{
+    domSearch()
 }

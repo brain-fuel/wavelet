@@ -22,7 +22,9 @@ fn main() -> Bool needs { Process }
     let none = verifyText(impossible());
     let unsafeResult = verifyText(unsafe());
     let expected =
-        "same predicate — proved\nvalid flags — proved\nflags round trip — proved\non valid tags — proved\n";
-    all == expected && good == "bound — proved\n" && none == "bound — inconsistent\n"
+        "same predicate — proved\nvalid flags — proved\nflags round trip —\
+| proved\non valid tags — proved\n";
+    all == expected && good == "bound — proved\n"
+        && none == "bound — inconsistent\n"
         && unsafeResult == "bound — possible undefined operation\n"
 }

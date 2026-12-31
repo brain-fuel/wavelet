@@ -1,0 +1,62 @@
+module HistoryCheck
+
+import DOM (
+    create,
+    append,
+    setStyle,
+    find,
+    setText
+)
+import DOMPage (
+    linkStyle,
+    linkIcon,
+    scrollTop,
+    setScrollTop,
+    pathPart,
+    searchString,
+    pushAddress,
+    replaceAddress,
+    location,
+    query
+)
+
+export
+    main
+
+fn main() -> Bool
+{
+    let pane = create("div");
+    let child = create("div");
+    let mounted = append(find("app"), pane) && append(pane, child)
+        && setStyle(pane, "height", "32px")
+        && setStyle(pane, "overflow", "auto")
+        && setStyle(child, "height", "200px");
+    let scrolled = mounted && setScrollTop(pane, 77) && scrollTop(pane) == 77
+        && setScrollTop(pane, 999) && scrollTop(pane) == 168
+        && setScrollTop(pane, -1) && scrollTop(pane) == 0
+        && !setScrollTop(find("missing"), 22);
+    let safe = !linkStyle("https://example.org/theme.css")
+        && !linkIcon("data:text/plain,hi") && !linkStyle("javascript:void(0)")
+        && !linkIcon("//example.org/app.ico");
+    let initial = location();
+    let refused = !pushAddress("https://example.org/other")
+        && !pushAddress("javascript:void(0)") && !pushAddress("//example.org")
+        && location() == initial;
+    let made = pushAddress("/read/ISA/1?pane=reader")
+        && query("pane") == "reader" && pathPart(0) == "read"
+        && pathPart(1) == "ISA" && pathPart(3) == ""
+        && searchString() == "?pane=reader";
+    let changed = replaceAddress("/search?q=olive") && query("q") == "olive";
+    let home = replaceAddress(initial);
+    setText(
+        find("app"),
+        if safe && scrolled && refused && made && changed && home
+        {
+            "Address checks passed"
+        }
+        else
+        {
+            "Address mismatch"
+        }
+    )
+}

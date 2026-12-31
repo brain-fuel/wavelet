@@ -222,13 +222,15 @@ fn apply_op(f: Frame, op: Op, k: Text, s: Stream) -> Stream
                         }
                         else
                         {
-                            if k == "+" || k == "-" || k == "*" || k == "/" || k == "%"
+                            if k == "+" || k == "-" || k == "*" || k == "/"
+                                || k == "%"
                             {
                                 add(s, k, "", 0)
                             }
                             else
                             {
-                                if k == "call" || k == "call0" || k == "call1" || k == "call2"
+                                if k == "call" || k == "call0" || k == "call1"
+                                    || k == "call2"
                                 {
                                     if v == "print"
                                     {
@@ -304,7 +306,11 @@ fn roots(f: Frame, items: Roots, i: Int, s: Stream, n: Int) -> Plan
 {
     if i == Roots_len(items)
     {
-        Plan(add(add(s, "load", "", slot(f, "result")), "return", "", 0), n, Frame_next(f) - n)
+        Plan(
+            add(add(s, "load", "", slot(f, "result")), "return", "", 0),
+            n,
+            Frame_next(f) - n
+        )
     }
     else
     {
@@ -325,7 +331,11 @@ fn step(f: Frame, items: Roots, i: Int, s: Stream, n: Int, root: Root) -> Plan
         Root_name(root)
     };
     let index = Frame_next(f);
-    let next = Frame(Frame_proc(f), FlagsByName_put(Frame_slots(f), name, index), index + 1);
+    let next = Frame(
+        Frame_proc(f),
+        FlagsByName_put(Frame_slots(f), name, index),
+        index + 1
+    );
     if action == "requires" || action == "ensures"
     {
         roots(f, items, i + 1, add(code, action, "", 0), n)

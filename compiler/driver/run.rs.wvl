@@ -14,6 +14,8 @@ import BuildLinks (
 )
 import Reader (
     first,
+    next,
+    here,
     peek
 )
 import Header (
@@ -83,7 +85,8 @@ struct Catalog
 fn flatPaths(args: Names) -> Names
 {
     let o = options(args, 1, Options(Names_empty(), "", false));
-    if Options_legacy(o) || (Options_entry(o) != "" && Options_entry(o) != "main")
+    if Options_legacy(o)
+        || (Options_entry(o) != "" && Options_entry(o) != "main")
     {
         Names_empty()
     }
@@ -95,7 +98,8 @@ fn flatPaths(args: Names) -> Names
 
 fn structured(xs: Names, i: Int) -> Bool
 {
-    i == Names_len(xs) || (sourcePath(Names_get(xs, i)) && structured(xs, i + 1))
+    i == Names_len(xs)
+        || (sourcePath(Names_get(xs, i)) && structured(xs, i + 1))
 }
 
 fn sourcePath(s: Text) -> Bool
@@ -143,7 +147,11 @@ fn option(args: Names, i: Int, o: Options, s: Text) -> Options
             if text_len(s) > 4 && text_slice(s, 0, 1) != "-"
                 && text_slice(s, text_len(s) - 4, text_len(s)) == ".wvl"
             {
-                options(args, i + 1, with_Options_paths(o, Names_push(Options_paths(o), s)))
+                options(
+                    args,
+                    i + 1,
+                    with_Options_paths(o, Names_push(Options_paths(o), s))
+                )
             }
             else
             {
@@ -164,7 +172,14 @@ fn moduleName(b: Bytes) -> Text
     }
     else
     {
-        ""
+        if peek(c, "foreign")
+        {
+            here(next(c))
+        }
+        else
+        {
+            ""
+        }
     }
 }
 
@@ -191,7 +206,13 @@ fn indexFile(table: Index, name: Text, path: Text) -> Index
     }
 }
 
-fn indexRange(xs: Names, start: Int, end: Int, loadSource: ReadSource, table: Index) -> Index
+fn indexRange(
+    xs: Names,
+    start: Int,
+    end: Int,
+    loadSource: ReadSource,
+    table: Index
+) -> Index
 {
     let middle = start + (end - start) / 2;
     if start >= end
@@ -202,7 +223,11 @@ fn indexRange(xs: Names, start: Int, end: Int, loadSource: ReadSource, table: In
     {
         if end - start == 1
         {
-            indexFile(table, moduleName(loadSource(Names_get(xs, start))), Names_get(xs, start))
+            indexFile(
+                table,
+                moduleName(loadSource(Names_get(xs, start))),
+                Names_get(xs, start)
+            )
         }
         else
         {
@@ -250,16 +275,31 @@ fn inspect(s: Scan, src: Source, i: Int, explicit: Bool) -> Scan
     }
     else
     {
-        inspect(inspectNode(s, src, item(src, i), explicit), src, i + 1, explicit)
+        inspect(
+            inspectNode(s, src, item(src, i), explicit),
+            src,
+            i + 1,
+            explicit
+        )
     }
 }
 
 fn add(s: Scan, path: Text, b: Bytes, explicit: Bool) -> Scan
 {
-    let src = Source(path, "", Report_declarations(parse_source(b)), Table_empty());
+    let src = Source(
+        path,
+        "",
+        Report_declarations(parse_source(b)),
+        Table_empty()
+    );
     let files = Names_push(Scan_files(s), path);
-    let modules = Names_push(Scan_modules(s), unit_name(src));
-    inspect(Scan(files, modules, Scan_imports(s), Scan_entries(s)), src, 0, explicit)
+    let modules = Names_push(Scan_modules(s), moduleName(b));
+    inspect(
+        Scan(files, modules, Scan_imports(s), Scan_entries(s)),
+        src,
+        0,
+        explicit
+    )
 }
 
 fn roots(s: Scan, paths: Names, i: Int, loadSource: ReadSource) -> Scan
@@ -302,7 +342,8 @@ fn fail(message: Text) -> Invocation
     Invocation(Names_empty(), message)
 }
 
-fn link(s: Scan, entry: Text, loadSource: ReadSource, c: Catalog, i: Int) -> Invocation
+fn link(s: Scan, entry: Text, loadSource: ReadSource, c: Catalog, i: Int) ->
+    Invocation
 {
     if Names_len(Scan_files(s)) > 256
     {
@@ -316,12 +357,26 @@ fn link(s: Scan, entry: Text, loadSource: ReadSource, c: Catalog, i: Int) -> Inv
         }
         else
         {
-            dependency(s, entry, loadSource, c, i, Names_get(Scan_imports(s), i))
+            dependency(
+                s,
+                entry,
+                loadSource,
+                c,
+                i,
+                Names_get(Scan_imports(s), i)
+            )
         }
     }
 }
 
-fn dependency(s: Scan, entry: Text, loadSource: ReadSource, c: Catalog, i: Int, name: Text) -> Invocation
+fn dependency(
+    s: Scan,
+    entry: Text,
+    loadSource: ReadSource,
+    c: Catalog,
+    i: Int,
+    name: Text
+) -> Invocation
 {
     let table = if Index_has(Catalog_siblings(c), name)
     {
@@ -342,12 +397,25 @@ fn dependency(s: Scan, entry: Text, loadSource: ReadSource, c: Catalog, i: Int, 
     }
 }
 
-fn include(s: Scan, entry: Text, loadSource: ReadSource, c: Catalog, i: Int, name: Text, path: Text)
-    -> Invocation
+fn include(
+    s: Scan,
+    entry: Text,
+    loadSource: ReadSource,
+    c: Catalog,
+    i: Int,
+    name: Text,
+    path: Text
+) -> Invocation
 {
     if path == ""
     {
-        fail(join("ambiguous module ", name, ". Pass the desired file explicitly"))
+        fail(
+            join(
+                "ambiguous module ",
+                name,
+                ". Pass the desired file explicitly"
+            )
+        )
     }
     else
     {
@@ -355,7 +423,8 @@ fn include(s: Scan, entry: Text, loadSource: ReadSource, c: Catalog, i: Int, nam
     }
 }
 
-fn resolve(s: Scan, entry: Text, loadSource: ReadSource, list: ListSources) -> Invocation
+fn resolve(s: Scan, entry: Text, loadSource: ReadSource, list: ListSources) ->
+    Invocation
 {
     let paths = Scan_files(s);
     if Names_len(Scan_imports(s)) == 0
@@ -368,13 +437,17 @@ fn resolve(s: Scan, entry: Text, loadSource: ReadSource, list: ListSources) -> I
             s,
             entry,
             loadSource,
-            Catalog(index(list(paths, false), loadSource), index(list(paths, true), loadSource)),
+            Catalog(
+                index(list(paths, false), loadSource),
+                index(list(paths, true), loadSource)
+            ),
             0
         )
     }
 }
 
-fn choose(s: Scan, entry: Text, loadSource: ReadSource, list: ListSources) -> Invocation
+fn choose(s: Scan, entry: Text, loadSource: ReadSource, list: ListSources) ->
+    Invocation
 {
     let matches = Scan_entries(s);
     let firstName = Names_get(Scan_modules(s), 0);
@@ -438,13 +511,19 @@ fn command(args: Names, loadSource: ReadSource, list: ListSources) -> Invocation
         }
         else
         {
-            if !structured(paths, 0) || moduleName(loadSource(Names_get(paths, 0))) == ""
+            if !structured(paths, 0)
+                || moduleName(loadSource(Names_get(paths, 0))) == ""
             {
                 Invocation(args, "")
             }
             else
             {
-                choose(roots(start, paths, 0, loadSource), Options_entry(o), loadSource, list)
+                choose(
+                    roots(start, paths, 0, loadSource),
+                    Options_entry(o),
+                    loadSource,
+                    list
+                )
             }
         }
     }

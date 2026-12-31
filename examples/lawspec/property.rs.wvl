@@ -1,0 +1,55 @@
+module DivisionProperty
+
+import LawProperty (
+    Plan,
+    forAll,
+    forAllWhen
+)
+
+export
+    main,
+    broken,
+    vacuous
+
+fn reconstruct(x: Int) -> Bool
+{
+    x / 7 * 7 + x % 7 == x
+}
+
+fn nonzero(x: Int) -> Bool
+{
+    x != 0
+}
+
+fn main() -> Text
+{
+    forAll(
+        "division and remainder recover the dividend",
+        Plan(42, 100, -10000, 10000),
+        reconstruct
+    )
+}
+
+fn losesRemainder(x: Int) -> Bool
+{
+    x / 7 * 7 == x
+}
+
+fn broken() -> Text
+{
+    forAll(
+        "discarding the remainder loses information",
+        Plan(42, 100, -10000, 10000),
+        losesRemainder
+    )
+}
+
+fn vacuous() -> Text
+{
+    forAllWhen(
+        "no eligible dividends",
+        Plan(42, 10, 0, 0),
+        nonzero,
+        reconstruct
+    )
+}

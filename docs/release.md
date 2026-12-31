@@ -1,17 +1,17 @@
 # Release Wavelet
 
-Start with the [beta.3 compiler](https://github.com/brain-fuel/wavelet/releases/tag/v0.25.0-beta.3) on PATH. Earlier seeds use different bootstrap paths and lack the directory and browser transports required by the structured LawSpec runner. The release commands use its file and process bindings. Use Node 26, npm, Git, tar, zip, unzip, shasum, Z3, Chrome and an authenticated GitHub CLI. The tested build host is macOS on Apple Silicon.
+Use the matching npm compiler or [bootstrap beta.7 from beta.6](format.md#bootstrap-from-the-previous-npm-release) before rebuilding a tree with physical continuations. Use Node 26, npm, Git, tar, zip, unzip, shasum, Z3, Chrome and an authenticated GitHub CLI. The tested build host is macOS on Apple Silicon.
 
 ## Prepare the source
 
 Use a clean clone of [brain-fuel/wavelet](https://github.com/brain-fuel/wavelet) with the changes for release already committed. Install the formatting hook once per clone with `wvl format --install-hook`. Run each block from the repository root and stop on any error.
 
-Set the version without a leading `v`. The example uses beta.3. Choose an unused version for a new publication.
+Set the version without a leading `v`. The example uses beta.7. Choose an unused version for a new publication.
 
 ```sh
 git switch main
 git pull --ff-only
-VERSION=0.25.0-beta.3
+VERSION=0.25.0-beta.7
 wvl release bump "$VERSION"
 wvl format --check .
 git diff -- README.md compiler/driver/kit.rs.wvl
@@ -28,7 +28,7 @@ BUNDLE=".artifacts/$VERSION/release"
 cat "$BUNDLE/manifest.json"
 ```
 
-Build exports the committed tree, rebuilds the compiler, emits example pages and packages a ZIP and an npm tarball. The [release plan](../compiler/driver/release.rs.wvl) defines the package metadata and acceptance commands. Checks compare the commit, checksums, license, compiler stages and installed executables. They exercise both packages in temporary directories with reference-toolchain fallback disabled. The ZIP also runs the proof, formatter, browser and WebGL checks.
+Build exports the committed tree, rebuilds the compiler, emits example pages and packages a ZIP and an npm tarball. The [release plan](../compiler/driver/release.rs.wvl) defines the package metadata and acceptance commands. Checks compare the commit, checksums, license, compiler stages and installed executables. They exercise both packages in temporary directories with reference-toolchain fallback disabled. Both archives check Wasm execution and an alternate entry. The ZIP also runs the proof, formatter, browser and WebGL checks. Run the [target matrix](targets.md#check-a-package) with the packaged executable on hosts with the corresponding tools.
 
 Build refuses to overwrite a bundle. If a check fails after a source change, move the old bundle aside, commit the fix and build again. Give any already published version a new number.
 
@@ -78,3 +78,9 @@ test "$("$PREFIX/bin/wvl" --version)" = "Wavelet $VERSION"
 ```
 
 The GitHub release also hosts the same tarball at `https://github.com/brain-fuel/wavelet/releases/download/v$VERSION/wavelet-$VERSION.tgz`.
+
+## Companion LawSpec package
+
+For a paired release, update both version fields in tools/npm/lawspec/package.json alongside the Wavelet version. The dependency is an exact pin. From tools/npm/lawspec run `npm pack --ignore-scripts`. Install both local tarballs into an empty npm project and run `npx lawspec project rules`, `npx lawspec project counter` and `npx wvl --version`. Run the [browser table test](../tests/browser/table.rs.wvl) with `wvl page TableChecks tests/browser/table.rs.wvl -o "$out/table.html"` and `wvl test-page "$out/table.html" --assets tests/browser/tables --expect 'Table checks passed'` from the source checkout using a fresh output directory.
+
+Check the Wavelet archive is installable from the registry before publishing the companion package. Keep application data out of both packages.

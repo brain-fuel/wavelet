@@ -42,7 +42,13 @@ export
 
 fn start(world: World, effects: Names) -> Context
 {
-    let trace = Trace(Names_empty(), Names_empty(), Flags_empty(), Names_empty(), Args_empty());
+    let trace = Trace(
+        Names_empty(),
+        Names_empty(),
+        Flags_empty(),
+        Names_empty(),
+        Args_empty()
+    );
     Context(world, Globals_empty(), NameSet_empty(), effects, trace, "", 0, 0)
 }
 
@@ -60,7 +66,10 @@ fn fail_at(c: Context, n: Node, error: Text) -> Context
     else
     {
         with_Context_error(
-            with_Context_line(with_Context_column(c, Node_column(n)), Node_line(n)),
+            with_Context_line(
+                with_Context_column(c, Node_column(n)),
+                Node_line(n)
+            ),
             error
         )
     }
@@ -108,7 +117,10 @@ fn record(v: Value) -> Value
     else
     {
         Value(
-            with_Context_trace(c, with_Trace_types(tr, Args_push(Trace_types(tr), Value_ty(v)))),
+            with_Context_trace(
+                c,
+                with_Trace_types(tr, Args_push(Trace_types(tr), Value_ty(v)))
+            ),
             Value_ty(v)
         )
     }
@@ -127,7 +139,10 @@ fn define(c: Context, n: Node, k: Text, t: Ty) -> Context
     {
         if linear_ty(t)
         {
-            with_Context_remaining(bound, NameSet_insert(Context_remaining(c), k))
+            with_Context_remaining(
+                bound,
+                NameSet_insert(Context_remaining(c), k)
+            )
         }
         else
         {
@@ -141,7 +156,10 @@ fn take(c: Context, n: Node, t: Ty) -> Value
     let k = Node_value(n);
     let tr = Context_trace(c);
     let pool = Context_remaining(c);
-    let next = with_Context_trace(c, with_Trace_consumed(tr, Names_push(Trace_consumed(tr), k)));
+    let next = with_Context_trace(
+        c,
+        with_Trace_consumed(tr, Names_push(Trace_consumed(tr), k))
+    );
     if !linear_ty(t)
     {
         Value(c, t)
@@ -217,13 +235,19 @@ fn allow(c: Context, n: Node, effects: Names, i: Int) -> Context
 fn capture(c: Context, once: Bool) -> Context
 {
     let tr = Context_trace(c);
-    with_Context_trace(c, with_Trace_captures(tr, Flags_push(Trace_captures(tr), once)))
+    with_Context_trace(
+        c,
+        with_Trace_captures(tr, Flags_push(Trace_captures(tr), once))
+    )
 }
 
 fn contract(c: Context, phase: Text) -> Context
 {
     let tr = Context_trace(c);
-    with_Context_trace(c, with_Trace_contracts(tr, Names_push(Trace_contracts(tr), phase)))
+    with_Context_trace(
+        c,
+        with_Trace_contracts(tr, Names_push(Trace_contracts(tr), phase))
+    )
 }
 // Branches begin from the same lexical environment and linear inputs.
 // Keep all the events emitted by the preceding branch for differential checks.

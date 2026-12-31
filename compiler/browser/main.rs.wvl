@@ -15,7 +15,7 @@ import BuildDriver (
 )
 import BuildGraph (
     Graph,
-    graph
+    graphWith
 )
 import BrowserProfile (
     Profile,
@@ -63,12 +63,15 @@ import AppTarget (
     lifetime
 )
 import BrowserRuntime (
-    emit
+    runtime,
+    Host,
+    materialize
 )
 import WebImports (
     Linked,
     prepare,
-    materialize
+    Packages,
+    selectPackages
 )
 
 export
@@ -139,7 +142,8 @@ fn dependencies(files: Files, src: Source, i: Int, seen: NameSet) -> NameSet
     }
 }
 
-fn dependency(files: Files, src: Source, i: Int, seen: NameSet, n: Node) -> NameSet
+fn dependency(files: Files, src: Source, i: Int, seen: NameSet, n: Node) ->
+    NameSet
 {
     let next = if Node_tag(n) == "import"
     {
@@ -181,7 +185,13 @@ fn visit(table: Index, owner: Text, name: Text, seen: NameSet) -> NameSet
     {
         if Definitions_has(defs, key)
         {
-            descend(table, from, Definitions_get(defs, key), 0, NameSet_insert(seen, key))
+            descend(
+                table,
+                from,
+                Definitions_get(defs, key),
+                0,
+                NameSet_insert(seen, key)
+            )
         }
         else
         {
@@ -219,7 +229,13 @@ fn descend(table: Index, owner: Text, n: Node, i: Int, seen: NameSet) -> NameSet
     }
     else
     {
-        descend(table, owner, n, i + 1, inspectNode(table, owner, child(n, i), seen))
+        descend(
+            table,
+            owner,
+            n,
+            i + 1,
+            inspectNode(table, owner, child(n, i), seen)
+        )
     }
 }
 
@@ -235,7 +251,8 @@ fn exportsOf(table: Index, src: Source, i: Int, seen: NameSet) -> NameSet
     }
 }
 
-fn exported(table: Index, src: Source, i: Int, seen: NameSet, n: Node) -> NameSet
+fn exported(table: Index, src: Source, i: Int, seen: NameSet, n: Node) ->
+    NameSet
 {
     let keep = Node_tag(n) == "fn" && public(src, Node_value(n), 0);
     let next = if keep
@@ -321,9 +338,11 @@ fn prune(src: Source, used: NameSet, i: Int, tree: Children) -> Source
     }
 }
 
-fn keepNode(src: Source, used: NameSet, i: Int, tree: Children, n: Node) -> Source
+fn keepNode(src: Source, used: NameSet, i: Int, tree: Children, n: Node) ->
+    Source
 {
-    let keep = Node_tag(n) != "fn" || NameSet_has(used, qualify(unit_name(src), Node_value(n)));
+    let keep = Node_tag(n) != "fn"
+        || NameSet_has(used, qualify(unit_name(src), Node_value(n)));
     prune(
         src,
         used,
@@ -339,7 +358,8 @@ fn keepNode(src: Source, used: NameSet, i: Int, tree: Children, n: Node) -> Sour
     )
 }
 
-fn select(files: Files, modules: NameSet, used: NameSet, i: Int, out: Selection) -> Selection
+fn select(files: Files, modules: NameSet, used: NameSet, i: Int, out: Selection)
+    -> Selection
 {
     if i == Files_len(files)
     {
@@ -351,8 +371,14 @@ fn select(files: Files, modules: NameSet, used: NameSet, i: Int, out: Selection)
     }
 }
 
-fn selectModule(files: Files, modules: NameSet, used: NameSet, i: Int, out: Selection, src: Source)
-    -> Selection
+fn selectModule(
+    files: Files,
+    modules: NameSet,
+    used: NameSet,
+    i: Int,
+    out: Selection,
+    src: Source
+) -> Selection
 {
     let keep = NameSet_has(modules, unit_name(src));
     let sources = Files_push(Selection_sources(out), src);
@@ -380,7 +406,8 @@ fn selectModule(files: Files, modules: NameSet, used: NameSet, i: Int, out: Sele
     )
 }
 
-fn application(c: Context, files: Files, src: Source, tail: Text, live: Bool) -> Result
+fn application(c: Context, files: Files, src: Source, tail: Text, live: Bool) ->
+    Result
 {
     let dom = live && !public(src, "render", 0);
     let direct = include(files, unit_name(src), NameSet_empty());
@@ -401,7 +428,13 @@ fn application(c: Context, files: Files, src: Source, tail: Text, live: Bool) ->
         model
     };
     let used = roots(index(files), src, live, dom);
-    let kept = select(files, modules, used, 0, Selection(Files_empty(), Files_empty()));
+    let kept = select(
+        files,
+        modules,
+        used,
+        0,
+        Selection(Files_empty(), Files_empty())
+    );
     let reduced = compile(c, Selection_sources(kept), Selection_bodies(kept));
     if Result_status(reduced) != 0
     {
@@ -409,11 +442,30 @@ fn application(c: Context, files: Files, src: Source, tail: Text, live: Bool) ->
     }
     else
     {
-        bundle(c, reduced, tail, materialize(Context_linked(c), false, used, 0), live, startup())
+        bundle(
+            c,
+            reduced,
+            tail,
+            selectPackages(
+                Linked_packages(Context_linked(c)),
+                used,
+                0,
+                Packages_empty()
+            ),
+            live,
+            startup()
+        )
     }
 }
 
-fn bundle(c: Context, r: Result, tail: Text, linked: Linked, live: Bool, boot: Text) -> Result
+fn bundle(
+    c: Context,
+    r: Result,
+    tail: Text,
+    packages: Packages,
+    live: Bool,
+    boot: Text
+) -> Result
 {
     let start = if live
     {
@@ -431,8 +483,16 @@ fn bundle(c: Context, r: Result, tail: Text, linked: Linked, live: Bool, boot: T
     {
         boot
     };
-    let js = cat(join(emit(), Result_artifact(r), "\n"), tail);
-    Result(0, "", join(Linked_imports(linked), start, join(js, Linked_header(linked), end)))
+    let linked = materialize(packages);
+    let js = cat(
+        join(runtime(Packages_len(packages) > 0), Result_artifact(r), "\n"),
+        tail
+    );
+    Result(
+        0,
+        "",
+        join(Host_imports(linked), start, join(js, Host_header(linked), end))
+    )
 }
 
 fn finish(c: Context, files: Files, checked: Result) -> Result
@@ -443,7 +503,12 @@ fn finish(c: Context, files: Files, checked: Result) -> Result
     let app = text_len(entry) > 4 && text_slice(entry, 0, 4) == "app ";
     if tail == ""
     {
-        Result(1, "missing public module or invalid application main or event signature", "")
+        Result(
+            1,
+            "missing public module or invalid application main or event\
+| signature",
+            ""
+        )
     }
     else
     {
@@ -458,7 +523,14 @@ fn finish(c: Context, files: Files, checked: Result) -> Result
                 application(
                     c,
                     files,
-                    Files_get(files, position(files, text_slice(entry, 4, text_len(entry)), 0)),
+                    Files_get(
+                        files,
+                        position(
+                            files,
+                            text_slice(entry, 4, text_len(entry)),
+                            0
+                        )
+                    ),
                     tail,
                     retained(files, entry, 0)
                 )
@@ -469,7 +541,7 @@ fn finish(c: Context, files: Files, checked: Result) -> Result
                     c,
                     checked,
                     tail,
-                    materialize(Context_linked(c), true, NameSet_empty(), 0),
+                    Linked_packages(Context_linked(c)),
                     false,
                     ""
                 )
@@ -512,7 +584,7 @@ fn resolve(input: Inputs, linked: Linked) -> Result
     let core = Profile_core(p);
     let table = Profile_sites(p);
     let rt = Runtime(table, table, core, core, "", "", "", "");
-    let g = graph(with_Inputs_sources(input, Linked_sources(linked)), table, table);
+    let g = graphWith(input, table, table, Linked_trees(linked));
     if Inputs_problem(input) != ""
     {
         Result(1, Inputs_problem(input), "")
@@ -527,7 +599,11 @@ fn resolve(input: Inputs, linked: Linked) -> Result
         {
             if Graph_granted(g)
             {
-                Result(1, "browser libraries cannot require filesystem grants", "")
+                Result(
+                    1,
+                    "browser libraries cannot require filesystem grants",
+                    ""
+                )
             }
             else
             {

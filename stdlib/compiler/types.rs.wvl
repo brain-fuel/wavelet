@@ -123,39 +123,50 @@ fn borrowed(t: Ty) -> Bool
 fn transient(t: Ty) -> Bool
 {
     let n = Ty_name(t);
-    borrowed(t) || n == "Buffer" || n == "Stack" || n == "Arena" || n == "ExprId"
-        || n == "WriteLease" || n == "Checkpoint"
+    borrowed(t) || n == "Buffer" || n == "Stack" || n == "Arena"
+        || n == "ExprId" || n == "WriteLease" || n == "Checkpoint"
         || (text_len(n) >= 7 && text_slice(n, 0, 7) == "@grant.")
 }
 
 fn contains(items: Names, name: Text, i: Int) -> Bool
 {
-    i < Names_len(items) && (Names_get(items, i) == name || contains(items, name, i + 1))
+    i < Names_len(items)
+        && (Names_get(items, i) == name || contains(items, name, i + 1))
 }
 
 fn same_names(a: Names, b: Names, i: Int) -> Bool
 {
     Names_len(a) == Names_len(b)
-        && (i == Names_len(a) || (Names_get(a, i) == Names_get(b, i) && same_names(a, b, i + 1)))
+        && (
+        i == Names_len(a)
+            || (Names_get(a, i) == Names_get(b, i) && same_names(a, b, i + 1))
+    )
 }
 
 fn same_args(a: Args, b: Args, i: Int) -> Bool
 {
     Args_len(a) == Args_len(b)
-        && (i == Args_len(a) || (equal(Args_get(a, i), Args_get(b, i)) && same_args(a, b, i + 1)))
+        && (
+        i == Args_len(a)
+            || (equal(Args_get(a, i), Args_get(b, i)) && same_args(a, b, i + 1))
+    )
 }
 
 fn equal(a: Ty, b: Ty) -> Bool
 {
-    Ty_kind(a) == Ty_kind(b) && Ty_name(a) == Ty_name(b) && Ty_once(a) == Ty_once(b)
-        && same_args(Ty_args(a), Ty_args(b), 0) && same_args(Ty_returns(a), Ty_returns(b), 0)
+    Ty_kind(a) == Ty_kind(b) && Ty_name(a) == Ty_name(b)
+        && Ty_once(a) == Ty_once(b) && same_args(Ty_args(a), Ty_args(b), 0)
+        && same_args(Ty_returns(a), Ty_returns(b), 0)
         && same_names(Ty_needs(a), Ty_needs(b), 0)
 }
 
 fn subset(items: NameIter, pool: NameSet) -> Bool
 {
     NameIter_done(items)
-        || (NameSet_has(pool, NameIter_item(items)) && subset(NameIter_next(items), pool))
+        || (
+        NameSet_has(pool, NameIter_item(items))
+            && subset(NameIter_next(items), pool)
+    )
 }
 
 fn same_pool(a: NameSet, b: NameSet) -> Bool

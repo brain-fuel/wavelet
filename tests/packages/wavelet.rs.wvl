@@ -1,0 +1,25 @@
+module ProjectFile
+
+import Project (
+    Project,
+    source,
+    Sources,
+    browserTest,
+    build,
+    manifest
+)
+
+export
+    main
+
+fn main() -> Text
+{
+    let inputs = Sources_push(source("provider.rs.wvl"), "display.rs.wvl");
+    let demo = browserTest(
+        "labels",
+        "LayerDisplay",
+        inputs,
+        "Map · Topology · ready"
+    );
+    manifest(Project("", "", build(demo)))
+}

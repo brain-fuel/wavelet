@@ -136,7 +136,11 @@ fn imports(s: Context, n: Node, i: Int) -> Context
     }
     else
     {
-        imports(depend(s, qualify(Node_value(n), Node_value(child(n, i)))), n, i + 1)
+        imports(
+            depend(s, qualify(Node_value(n), Node_value(child(n, i)))),
+            n,
+            i + 1
+        )
     }
 }
 
@@ -190,7 +194,11 @@ fn grants_enabled(src: Source, i: Int) -> Bool
 
 fn append(p: Project, c: Context, v: Values) -> Project
 {
-    let unit = Interface(Context_world(c), Context_globals(c), Values_literals(v));
+    let unit = Interface(
+        Context_world(c),
+        Context_globals(c),
+        Values_literals(v)
+    );
     let error = if Context_error(c) != ""
     {
         Context_error(c)
@@ -199,10 +207,15 @@ fn append(p: Project, c: Context, v: Values) -> Project
     {
         Values_error(v)
     };
-    Project(Units_push(Project_units(p), unit), cat(Project_js(p), Context_js(c)), error)
+    Project(
+        Units_push(Project_units(p), unit),
+        cat(Project_js(p), Context_js(c)),
+        error
+    )
 }
 
-fn compile_module(p: Project, table: Index, src: Source, base: Interface) -> Project
+fn compile_module(p: Project, table: Index, src: Source, base: Interface) ->
+    Project
 {
     let initial = Context(
         table,
@@ -214,7 +227,8 @@ fn compile_module(p: Project, table: Index, src: Source, base: Interface) -> Pro
         "",
         NameSet_empty()
     );
-    let state = process(ModuleState(initial, Values(Links_empty(), "")), src, 0);
+    let state = process(ModuleState(initial, Values(Links_empty(), "")), src,\
+| 0);
     append(p, ModuleState_context(state), ModuleState_values(state))
 }
 
@@ -261,11 +275,26 @@ fn next_file(
     }
     else
     {
-        modules(compile_module(p, table, src, base), table, files, primitives, granted, i + 1)
+        modules(
+            compile_module(p, table, src, base),
+            table,
+            files,
+            primitives,
+            granted,
+            i + 1
+        )
     }
 }
 
-fn interfaces(files: Files, primitives: Interface, granted: Interface) -> Project
+fn interfaces(files: Files, primitives: Interface, granted: Interface) ->
+    Project
 {
-    modules(Project(Units_empty(), "", ""), index(files), files, primitives, granted, 0)
+    modules(
+        Project(Units_empty(), "", ""),
+        index(files),
+        files,
+        primitives,
+        granted,
+        0
+    )
 }

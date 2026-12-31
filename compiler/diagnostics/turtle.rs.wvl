@@ -66,13 +66,29 @@ fn next_digit(s: Text, line: Int, base: Int, pos: Int, value: Int) -> Result
     let d = char_code(text_at(s, pos)) - 48;
     if d < 0 || d > 9
     {
-        problem(s, line, base, pos, pos + 1, "expected a digit", "a digit from 0 to 9")
+        problem(
+            s,
+            line,
+            base,
+            pos,
+            pos + 1,
+            "expected a digit",
+            "a digit from 0 to 9"
+        )
     }
     else
     {
         if value > 99999
         {
-            problem(s, line, base, pos, pos + 1, "amount too large", "a number below 1000000")
+            problem(
+                s,
+                line,
+                base,
+                pos,
+                pos + 1,
+                "amount too large",
+                "a number below 1000000"
+            )
         }
         else
         {
@@ -85,7 +101,15 @@ fn amount(s: Text, line: Int, base: Int, pos: Int) -> Result
 {
     if pos >= text_len(s)
     {
-        problem(s, line, base, text_len(s), text_len(s), "missing amount", "a space and a number")
+        problem(
+            s,
+            line,
+            base,
+            text_len(s),
+            text_len(s),
+            "missing amount",
+            "a space and a number"
+        )
     }
     else
     {
@@ -114,12 +138,21 @@ fn scan_line(s: Text, line: Int, base: Int) -> Result
         }
         else
         {
-            problem(s, line, base, 0, stop, "unknown instruction", "forward or right")
+            problem(
+                s,
+                line,
+                base,
+                0,
+                stop,
+                "unknown instruction",
+                "forward or right"
+            )
         }
     }
 }
 
-fn inspect(line: Text, row: Int, base: Int, report: Report) -> Report needs { State }
+fn inspect(line: Text, row: Int, base: Int, report: Report) -> Report needs {
+    State }
 {
     let a = arena_new(1);
     let writer = arena_write(a);
@@ -136,7 +169,8 @@ fn inspect(line: Text, row: Int, base: Int, report: Report) -> Report needs { St
     )
 }
 
-fn lines(s: Text, start: Int, row: Int, base: Int, report: Report) -> Report needs { State }
+fn lines(s: Text, start: Int, row: Int, base: Int, report: Report) -> Report
+    needs { State }
 {
     if start >= text_len(s)
     {
@@ -148,7 +182,8 @@ fn lines(s: Text, start: Int, row: Int, base: Int, report: Report) -> Report nee
     }
 }
 
-fn read_line(s: Text, start: Int, row: Int, base: Int, report: Report) -> Report needs { State }
+fn read_line(s: Text, start: Int, row: Int, base: Int, report: Report) -> Report
+    needs { State }
 {
     let stop = find(s, start, '\n');
     let raw = text_slice(s, start, stop);
@@ -180,7 +215,10 @@ fn show(errors: Errors, index: Int) -> Text
     }
     else
     {
-        text_concat(render(Errors_get(errors, index)), text_concat("\n", show(errors, index + 1)))
+        text_concat(
+            render(Errors_get(errors, index)),
+            text_concat("\n", show(errors, index + 1))
+        )
     }
 }
 
@@ -189,10 +227,16 @@ fn check(source: Text) -> Text needs { State }
     let report = lines(source, 0, 1, 0, Report(Errors_empty(), 0, 0));
     let errors = Report_errors(report);
     let count = text_concat(number(Errors_len(errors)), " errors, ");
-    let cleanup = text_concat(number(Report_released(report)), " scratch nodes released");
+    let cleanup = text_concat(
+        number(Report_released(report)),
+        " scratch nodes released"
+    );
     let summary = text_concat(
         count,
-        text_concat(cleanup, text_concat(", total ", number(Report_total(report))))
+        text_concat(
+            cleanup,
+            text_concat(", total ", number(Report_total(report)))
+        )
     );
     text_concat(show(errors, 0), summary)
 }

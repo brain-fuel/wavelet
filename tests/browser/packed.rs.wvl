@@ -70,7 +70,8 @@ fn limits(k: Kind, low: Int, high: Int) -> Bool
     let bytes = toBytes(b);
     let recovered = fromBytes(k, bytes);
     let same = matches(recovered, 0, low) && matches(recovered, 1, high);
-    ok && invalid && same && byte_len(bytes) == 2 * width(k) && release(b) && release(recovered)
+    ok && invalid && same && byte_len(bytes) == 2 * width(k) && release(b)
+        && release(recovered)
 }
 
 fn integers() -> Bool
@@ -93,11 +94,12 @@ fn shared() -> Bool
     let encoded = u8Get(bytes, 0) == 1 && u8Get(bytes, 1) == 2;
     let changed = u8Set(bytes, 0, 0);
     let closed = release(b);
-    filled && copied && encoded && capacity(w) == -1 && !discard(w) && !valid(seal(w))
-        && !writeInt(w, 0, 11) && closed && !valid(b) && !release(b) && length(s) == 2
-        && !valid(slice(s, 0, 3)) && matches(s, 0, 513) && matches(dst, 0, 0)
-        && matches(dst, 1, 513) && matches(dst, 2, 513)
-        && cases(read(s, 2), Missing(), true, _, false) && release(s) && release(dst)
+    filled && copied && encoded && capacity(w) == -1 && !discard(w)
+        && !valid(seal(w)) && !writeInt(w, 0, 11) && closed && !valid(b)
+        && !release(b) && length(s) == 2 && !valid(slice(s, 0, 3))
+        && matches(s, 0, 513) && matches(dst, 0, 0) && matches(dst, 1, 513)
+        && matches(dst, 2, 513) && cases(read(s, 2), Missing(), true, _, false)
+        && release(s) && release(dst)
 }
 
 fn geometry() -> Bool
@@ -113,10 +115,11 @@ fn geometry() -> Bool
     let out = scaleBias(points, I16(), f(3), f(-2));
     let packed = convert(out, U8());
     let small = slice(out, 0, 1);
-    let invalid = !valid(transformXY(small, t)) && !valid(scaleBias(out, U8(), f(100), f(0)));
-    near(b, 0, 3) && near(b, 1, 4) && width(kind(points)) == 8 && invalid && matches(packed, 0, 16)
-        && matches(packed, 1, 13) && release(b) && release(points) && release(out)
-        && release(packed) && release(small)
+    let invalid = !valid(transformXY(small, t))
+        && !valid(scaleBias(out, U8(), f(100), f(0)));
+    near(b, 0, 3) && near(b, 1, 4) && width(kind(points)) == 8 && invalid
+        && matches(packed, 0, 16) && matches(packed, 1, 13) && release(b)
+        && release(points) && release(out) && release(packed) && release(small)
 }
 
 fn edges() -> Bool
@@ -124,9 +127,10 @@ fn edges() -> Bool
     let w = writer(F64(), 2);
     let empty = seal(writer(U32(), 0));
     !write(w, 1, div(f(0), f(0))) && !write(w, 1, div(f(1), f(0)))
-        && !valid(fromBytes(U16(), utf8("a"))) && valid(empty) && length(empty) == 0
-        && capacity(writer(F32(), 16777217)) == -1 && capacity(writer(U8(), -1)) == -1 && discard(w)
-        && !valid(seal(w)) && release(empty)
+        && !valid(fromBytes(U16(), utf8("a"))) && valid(empty)
+        && length(empty) == 0 && capacity(writer(F32(), 16777217)) == -1
+        && capacity(writer(U8(), -1)) == -1 && discard(w) && !valid(seal(w))
+        && release(empty)
 }
 
 fn check() -> Bool

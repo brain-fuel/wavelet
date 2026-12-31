@@ -23,7 +23,10 @@ fn checks() -> Targets
     let format = Sources_push(parser, "tests/format/core.rs.wvl");
     let first = build(test("format", "FormatChecks.main", format, "42"));
     let lisp = Sources_push(parser, "tests/format/lisp.rs.wvl");
-    let next = Targets_push(first, test("lisp", "FormatLispChecks.main", lisp, "42"));
+    let next = Targets_push(
+        first,
+        test("lisp", "FormatLispChecks.main", lisp, "42")
+    );
     let views = Sources_push(parser, "tests/format/views.rs.wvl");
     Targets_push(next, test("views", "FormatViewChecks.main", views, "42"))
 }
@@ -81,7 +84,12 @@ fn readers(t: Targets) -> Targets
 
 fn browser(t: Targets) -> Targets
 {
-    let a = browserTest("dom", "DOMChecks", source("tests/browser/dom.rs.wvl"), "DOM checks passed");
+    let a = browserTest(
+        "dom",
+        "DOMChecks",
+        source("tests/browser/dom.rs.wvl"),
+        "DOM checks passed"
+    );
     let b = browserTest(
         "gl",
         "TextureChecks",
@@ -109,12 +117,24 @@ fn structured(t: Targets) -> Targets
     let base = source("stdlib/compiler/bytes.rs.wvl");
     let types = Sources_push(base, "stdlib/compiler/types.rs.wvl");
     let tokens = Sources_push(types, "stdlib/compiler/tokens.rs.wvl");
-    let implementation = Sources_push(tokens, "stdlib/lawspec/structured/*.rs.wvl");
-    let checks = Sources_push(implementation, "tests/lawspec/structured.rs.wvl");
+    let grammar = Sources_push(
+        Sources_push(tokens, "stdlib/parsing/grammar.rs.wvl"),
+        "stdlib/parsing/grammar_source.rs.wvl"
+    );
+    let reader = Sources_push(grammar, "stdlib/lawspec/reader.rs.wvl");
+    let numbers = Sources_push(reader, "stdlib/lawspec/numbers.rs.wvl");
+    let implementation = Sources_push(
+        numbers,
+        "stdlib/lawspec/structured/*.rs.wvl"
+    );
+    let checks = Sources_push(implementation, "tests/lawspec/structured.rs.wvl"\
+|);
     Targets_push(t, test("lawspec", "StructuredChecks.main", checks, "42"))
 }
 
 fn main() -> Text
 {
-    manifest(Project("", "", structured(browser(jsonLab(readers(runner(checks())))))))
+    manifest(
+        Project("", "", structured(browser(jsonLab(readers(runner(checks()))))))
+    )
 }

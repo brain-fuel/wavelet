@@ -200,7 +200,8 @@ fn prefix(c: Cursor) -> Parse
 fn literal(c: Cursor) -> Bool
 {
     let t = here(c);
-    kind(c) == 2 || kind(c) == 4 || t == "true" || t == "false" || t == "True" || t == "False"
+    kind(c) == 2 || kind(c) == 4 || t == "true" || t == "false" || t == "True"
+        || t == "False"
 }
 
 fn atom(c: Cursor) -> Parse

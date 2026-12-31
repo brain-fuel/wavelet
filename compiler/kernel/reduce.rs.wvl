@@ -26,11 +26,24 @@ export
 
 // A negative shift is reserved for capture-avoiding substitution. A replacement
 // is weakened by exactly the number of intervening binders.
-fn rewrite_args(t: Term, i: Int, acc: Terms, shift: Int, depth: Int, value: Term, meter: Stack) -> Term
-    needs { State }
+fn rewrite_args(
+    t: Term,
+    i: Int,
+    acc: Terms,
+    shift: Int,
+    depth: Int,
+    value: Term,
+    meter: Stack
+) -> Term needs { State }
 {
     let k = Term_tag(t);
-    let part = rewrite(get_arg(t, i), shift, depth + binds_at(k, i), value, meter);
+    let part = rewrite(
+        get_arg(t, i),
+        shift,
+        depth + binds_at(k, i),
+        value,
+        meter
+    );
     let out = Terms_push(acc, part);
     if !good(part)
     {
@@ -49,7 +62,8 @@ fn rewrite_args(t: Term, i: Int, acc: Terms, shift: Int, depth: Int, value: Term
     }
 }
 
-fn rewrite(t: Term, shift: Int, depth: Int, value: Term, meter: Stack) -> Term needs { State }
+fn rewrite(t: Term, shift: Int, depth: Int, value: Term, meter: Stack) -> Term
+    needs { State }
 {
     let i = Term_index(t);
     if !tick(meter)
@@ -137,7 +151,10 @@ fn eliminate(t: Term, x: Term, meter: Stack) -> Term needs { State }
         {
             if k == "natElim" && tag == "succ"
             {
-                head(ap(ap(c, get_arg(x, 0)), four(k, a, b, c, get_arg(x, 0))), meter)
+                head(
+                    ap(ap(c, get_arg(x, 0)), four(k, a, b, c, get_arg(x, 0))),
+                    meter
+                )
             }
             else
             {
@@ -182,7 +199,15 @@ fn vector_step(t: Term, x: Term, meter: Stack) -> Term needs { State }
     let k = get_arg(x, 1);
     let tail = get_arg(x, 3);
     let step = get_arg(t, 3);
-    let ih = six("vecElim", get_arg(t, 0), get_arg(t, 1), get_arg(t, 2), step, k, tail);
+    let ih = six(
+        "vecElim",
+        get_arg(t, 0),
+        get_arg(t, 1),
+        get_arg(t, 2),
+        step,
+        k,
+        tail
+    );
     head(ap(ap(ap(ap(step, k), get_arg(x, 2)), tail), ih), meter)
 }
 
@@ -270,7 +295,8 @@ fn head(t: Term, meter: Stack) -> Term needs { State }
     }
 }
 
-fn normal_args(t: Term, i: Int, acc: Terms, meter: Stack) -> Term needs { State }
+fn normal_args(t: Term, i: Int, acc: Terms, meter: Stack) -> Term needs { State\
+| }
 {
     let arg = normal(get_arg(t, i), meter);
     let out = Terms_push(acc, arg);

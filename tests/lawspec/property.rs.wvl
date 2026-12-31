@@ -2,6 +2,12 @@ module PropertyTests
 
 import LawProperty (
     Plan,
+    Trials,
+    Decision,
+    evaluate,
+    reproduce,
+    forAllWhen,
+    forAll,
     Failure,
     Outcome,
     Result,
@@ -42,8 +48,9 @@ fn witness(r: Result, i: Int, x: Int, y: Int) -> Bool
 {
     cases(
         Result_outcome(r),
-        Falsified(f), Result_checked(r) == i && Failure_trial(f) == i && Failure_original(f) == x
-            && Failure_reduced(f) == y && Failure_probes(f) >= 0 && Failure_probes(f) <= 33,
+        Falsified(f), Result_checked(r) == i && Failure_trial(f) == i
+            && Failure_original(f) == x && Failure_reduced(f) == y
+            && Failure_probes(f) >= 0 && Failure_probes(f) <= 33,
         _, false
     )
 }
@@ -55,11 +62,13 @@ fn sequences() -> Bool
     let short = check("gap", 42, 2, gap);
     let otherSeed = check("gap", 43, 3, gap);
     let altered = with_Result_plan(r, defaults(43, 3));
-    witness(r, 11, 961371815, 961371815) && witness(earlier, 10, -1226992407, -1226992407)
-        && witness(check("first", 42, 1, except(42)), 9, 42, 42) && sampled(short)
-        && Result_checked(short) == 10 && sampled(otherSeed) && replay(r, gap)
-        && replay(earlier, signedGap) && !replay(r, valid) && !replay(altered, gap)
-        && !replay(short, gap) && diagnostic(r) == diagnostic(check("gap", 42, 3, gap))
+    witness(r, 11, 961371815, 961371815)
+        && witness(earlier, 10, -1226992407, -1226992407)
+        && witness(check("first", 42, 1, except(42)), 9, 42, 42)
+        && sampled(short) && Result_checked(short) == 10 && sampled(otherSeed)
+        && replay(r, gap) && replay(earlier, signedGap) && !replay(r, valid)
+        && !replay(altered, gap) && !replay(short, gap)
+        && diagnostic(r) == diagnostic(check("gap", 42, 3, gap))
 }
 // Check every portable boundary in order with a captured parameter.
 fn edge(i: Int, x: Int) -> Bool
@@ -70,8 +79,9 @@ fn edge(i: Int, x: Int) -> Bool
 
 fn edges() -> Bool
 {
-    edge(1, -2147483648) && edge(2, 2147483647) && edge(3, -1) && edge(4, 0) && edge(5, 1)
-        && edge(6, -2147483647) && edge(7, 2147483646) && edge(8, 2)
+    edge(1, -2147483648) && edge(2, 2147483647) && edge(3, -1) && edge(4, 0)
+        && edge(5, 1) && edge(6, -2147483647) && edge(7, 2147483646)
+        && edge(8, 2)
 }
 
 fn positive(x: Int) -> Bool
@@ -102,14 +112,15 @@ fn shrinking() -> Bool
     let left = run("left", Plan(1, 2, -31, -10), rejectsAll);
     let right = run("right", Plan(1, 2, 8, 31), rejectsAll);
     let always = check("all", 3, 1, rejectsAll);
-    witness(up, 2, 2147483647, 17) && replay(up, positive) && witness(down, 1, -2147483648, -73)
-        && replay(down, negative)
+    witness(up, 2, 2147483647, 17) && replay(up, positive)
+        && witness(down, 1, -2147483648, -73) && replay(down, negative)
         && cases(
         Result_outcome(holes),
-        Falsified(f), !punctured(Failure_reduced(f)) && punctured(Failure_reduced(f) + 1),
+        Falsified(f), !punctured(Failure_reduced(f))
+            && punctured(Failure_reduced(f) + 1),
         _, false
-    ) && witness(left, 1, -31, -10) && witness(right, 1, 8, 8) && witness(always, 1, -2147483648, 0)
-        && replay(always, rejectsAll)
+    ) && witness(left, 1, -31, -10) && witness(right, 1, 8, 8)
+        && witness(always, 1, -2147483648, 0) && replay(always, rejectsAll)
 }
 
 fn limited(x: Int) -> Bool
@@ -127,8 +138,10 @@ fn limits() -> Bool
     let full = check("identity", 2147483646, 512, valid);
     let tiny = run("singleton", Plan(1, 2, 99, 99), one);
     let region = run("bounds", Plan(12345, 512, -90, -12), limited);
-    sampled(full) && Result_checked(full) == 520 && sampled(tiny) && sampled(region)
-        && diagnostic(tiny) == "singleton — sampled trials=10 seed=1 count=2 range=99..99"
+    sampled(full) && Result_checked(full) == 520 && sampled(tiny)
+        && sampled(region)
+        && diagnostic(tiny) ==
+        "singleton — sampled trials=10 seed=1 count=2 range=99..99"
 }
 
 fn invalid(p: Plan) -> Bool
@@ -140,14 +153,51 @@ fn invalid(p: Plan) -> Bool
 
 fn rejected() -> Bool
 {
-    invalid(defaults(0, 1)) && invalid(defaults(2147483647, 1)) && invalid(defaults(1, 0))
-        && invalid(defaults(1, 513)) && invalid(Plan(1, 1, 2, 1))
-        && invalid(Plan(1, 1, -2147483649, 0)) && invalid(Plan(1, 1, 0, 2147483648))
+    invalid(defaults(0, 1)) && invalid(defaults(2147483647, 1))
+        && invalid(defaults(1, 0)) && invalid(defaults(1, 513))
+        && invalid(Plan(1, 1, 2, 1)) && invalid(Plan(1, 1, -2147483649, 0))
+        && invalid(Plan(1, 1, 0, 2147483648))
 }
 
 fn failureMessage() -> Text
 {
     diagnostic(check("floor", 1, 10, negative))
+}
+
+fn onlyPositive(x: Int) -> Decision
+{
+    if x <= 0
+    {
+        RejectTrial()
+    }
+    else
+    {
+        if x < 17
+        {
+            AcceptTrial()
+        }
+        else
+        {
+            FailTrial()
+        }
+    }
+}
+
+fn guardChecks() -> Bool
+{
+    let p = Plan(42, 100, -100, 100);
+    let t = evaluate("positive", p, onlyPositive);
+    let none = forAllWhen("empty", Plan(1, 1, 0, 0), rejectsAll, valid);
+    Trials_rejected(t) == 1 && witness(Trials_result(t), 2, 100, 17)
+        && reproduce(t, onlyPositive)
+        && !reproduce(with_Trials_rejected(t, 0), onlyPositive)
+        && forAll("valid", p, valid) == "sampled"
+        && forAllWhen("keep", p, positive, valid) == "sampled"
+        && forAll("broken", p, positive) != "sampled"
+        && forAll("invalid", defaults(0, 1), valid) != "sampled"
+        && none ==
+        "empty — incomplete, no accepted inputs seed=1 count=1 range=0..0\
+| rejected=9"
 }
 
 fn main() -> Int
@@ -170,7 +220,7 @@ fn main() -> Int
             }
             else
             {
-                if !rejected()
+                if !rejected() || !guardChecks()
                 {
                     4
                 }

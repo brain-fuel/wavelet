@@ -71,7 +71,8 @@ fn precedence(word: Text) -> Int
                 }
                 else
                 {
-                    if word == "<" || word == ">" || word == "<=" || word == ">="
+                    if word == "<" || word == ">" || word == "<="
+                        || word == ">="
                     {
                         5
                     }
@@ -121,7 +122,8 @@ fn operator(word: Text) -> Text
 fn literal(c: Pos) -> Bool
 {
     let t = here(c);
-    kind(c) == 2 || t == "true" || t == "false" || t == "True" || t == "False"
+    kind(c) == 8 || kind(c) == 2 || t == "true" || t == "false" || t == "True"
+        || t == "False"
 }
 
 fn py_if(left: Read) -> Read
@@ -136,7 +138,10 @@ fn py_if(left: Read) -> Read
 fn pair(left: Read, op: Pos, strength: Int) -> Read
 {
     let right = expr(next(op), strength + 1);
-    Read(rest(right), tree(op, operator(here(op)), "", two(node(left), node(right))))
+    Read(
+        rest(right),
+        tree(op, operator(here(op)), "", two(node(left), node(right)))
+    )
 }
 
 fn pipeline(left: Read, op: Pos) -> Read
@@ -238,8 +243,8 @@ fn group(c: Pos) -> Read
 fn plain_word(c: Pos) -> Bool
 {
     let word = here(c);
-    kind(c) == 1 && word != "then" && word != "else" && word != "in" && word != "and"
-        && word != "or"
+    kind(c) == 1 && word != "then" && word != "else" && word != "in"
+        && word != "and" && word != "or"
 }
 
 fn apply_ml(c: Pos, call: Node) -> Read
@@ -393,7 +398,10 @@ fn conditional(c: Pos) -> Read
             rest(no)
         }
     };
-    Read(end, tree(c, "if", "", Children_push(two(node(test), node(yes)), node(no))))
+    Read(
+        end,
+        tree(c, "if", "", Children_push(two(node(test), node(yes)), node(no)))
+    )
 }
 
 fn prefix(c: Pos) -> Read
@@ -502,7 +510,10 @@ fn arm_choice(start: Pos, tag: Pos, value: Node, arms: Arms, end: Text) -> Read
     {
         if !some && !peek(tag, "None")
         {
-            Read(fail(start, text_concat("!unknown Option pattern ", here(tag))), value)
+            Read(
+                fail(start, text_concat("!unknown Option pattern ", here(tag))),
+                value
+            )
         }
         else
         {
@@ -522,13 +533,17 @@ fn branches(start: Pos, c: Pos, value: Node, arms: Arms, end: Text) -> Read
     {
         if peek(c, end)
         {
-            if Arms_total(arms) == 2 && Arms_seen(arms) && Arms_variable(arms) != ""
+            if Arms_total(arms) == 2 && Arms_seen(arms)
+                && Arms_variable(arms) != ""
             {
                 Read(next(c), tree(start, "match", Arms_variable(arms), args))
             }
             else
             {
-                Read(fail(start, "!match requires one None and one Some arm"), value)
+                Read(
+                    fail(start, "!match requires one None and one Some arm"),
+                    value
+                )
             }
         }
         else
@@ -597,7 +612,8 @@ fn atom(c: Pos) -> Read
     }
     else
     {
-        if rich(c) && style(c) != 2 && (peek(c, "match") || (style(c) == 5 && peek(c, "case")))
+        if rich(c) && style(c) != 2
+            && (peek(c, "match") || (style(c) == 5 && peek(c, "case")))
         {
             pattern(c)
         }

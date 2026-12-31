@@ -188,7 +188,9 @@ fn slice(c: Cursor, start: Int) -> Text
     }
     else
     {
-        decode_utf8(byte_slice(View_bytes(v), base + start, base + Cursor_offset(c)))
+        decode_utf8(
+            byte_slice(View_bytes(v), base + start, base + Cursor_offset(c))
+        )
     }
 }
 
@@ -331,7 +333,11 @@ fn pair(high: Int, low: Escape) -> Escape
         }
         else
         {
-            Escape(65536 + (high - 55296) * 1024 + b - 56320, Escape_after(low), "")
+            Escape(
+                65536 + (high - 55296) * 1024 + b - 56320,
+                Escape_after(low),
+                ""
+            )
         }
     }
 }
@@ -421,14 +427,23 @@ fn escape(combine: HexStep, c: Cursor) -> Escape
 
 fn plain(s: StringPart) -> Text
 {
-    text_concat(StringPart_text(s), slice(StringPart_pos(s), StringPart_mark(s)))
+    text_concat(
+        StringPart_text(s),
+        slice(StringPart_pos(s), StringPart_mark(s))
+    )
 }
 
 fn escaped(s: StringPart, e: Escape) -> StringPart
 {
     let c = Escape_after(e);
     let value = text_concat(plain(s), char_text(char_of(Escape_code(e))));
-    StringPart(c, Cursor_offset(c), value, Escape_error(e), Escape_error(e) != "")
+    StringPart(
+        c,
+        Cursor_offset(c),
+        value,
+        Escape_error(e),
+        Escape_error(e) != ""
+    )
 }
 
 fn character(combine: HexStep, s: StringPart, c: Cursor, b: Int) -> StringPart
@@ -511,7 +526,11 @@ fn stringPart(combine: HexStep, s: StringPart, n: Int) -> StringPart
 
 fn quoted(combine: HexStep, s: Stream, c: Cursor, kind: Kind) -> Stream
 {
-    let part = stringPart(combine, StringPart(advance(c), Cursor_offset(c) + 1, "", "", false), 8);
+    let part = stringPart(
+        combine,
+        StringPart(advance(c), Cursor_offset(c) + 1, "", "", false),
+        8
+    );
     if StringPart_error(part) == ""
     {
         token(s, kind, c, StringPart_pos(part), StringPart_text(part))
@@ -581,7 +600,8 @@ fn numberEnd(c: Cursor, n: Int) -> Cursor
     Cursor(v, after, Cursor_row(c), Cursor_column(c) + (after - i))
 }
 
-fn primitive(s: Stream, kind: Kind, start: Cursor, c: Cursor, text: Text) -> Stream
+fn primitive(s: Stream, kind: Kind, start: Cursor, c: Cursor, text: Text) ->
+    Stream
 {
     let b = ascii(c);
     if b == -1 || b == 44 || b == 93 || b == 125 || white(c)
@@ -660,7 +680,8 @@ fn number(s: Stream, start: Cursor) -> Stream
     }
 }
 
-fn literal(s: Stream, start: Cursor, c: Cursor, k: Kind, word: Text, i: Int) -> Stream
+fn literal(s: Stream, start: Cursor, c: Cursor, k: Kind, word: Text, i: Int) ->
+    Stream
 {
     if i == text_len(word)
     {
@@ -1004,7 +1025,8 @@ fn field(s: Stream, name: Text) -> Stream
 // A positive accumulator denotes overflow, never a valid significand.
 fn push(v: Int, digit: Int) -> Int
 {
-    if v > 0 || v < -922337203685477580 || (v == -922337203685477580 && digit > 8)
+    if v > 0 || v < -922337203685477580
+        || (v == -922337203685477580 && digit > 8)
     {
         1
     }

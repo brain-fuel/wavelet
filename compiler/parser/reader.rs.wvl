@@ -15,6 +15,7 @@ import Octets (
 
 export
     Cursor,
+    quotedEnd,
     first,
     next,
     expect,
@@ -91,7 +92,8 @@ fn eof(c: Cursor) -> Bool
 }
 
 // Quoted bytes, scalars and text retain their exact spelling. Escape decoding
-// belongs to elaboration. Scan one Unicode scalar at a time to preserve columns.
+// belongs to elaboration. Scan one Unicode scalar at a time to preserve\
+| columns.
 fn quote_block(src: Bytes, state: Stop, delim: Int, limit: Int) -> Stop
 {
     let i = Stop_pos(state);
@@ -106,7 +108,12 @@ fn quote_block(src: Bytes, state: Stop, delim: Int, limit: Int) -> Stop
     {
         if limit - i > 64
         {
-            quote_block(src, quote_block(src, state, delim, i + (limit - i) / 2), delim, limit)
+            quote_block(
+                src,
+                quote_block(src, state, delim, i + (limit - i) / 2),
+                delim,
+                limit
+            )
         }
         else
         {
@@ -118,12 +125,26 @@ fn quote_block(src: Bytes, state: Stop, delim: Int, limit: Int) -> Stop
             {
                 quote_block(
                     src,
-                    Stop(i + width(src, i), col + 1, false, b == 92 && !escaped),
+                    Stop(i + width(src, i), col + 1, false, b == 92 &&\
+| !escaped),
                     delim,
                     limit
                 )
             }
         }
+    }
+}
+
+fn quotedEnd(src: Bytes, i: Int, line: Int, col: Int, shift: Int) -> Int
+{
+    let c = quote(src, i, line, col, shift);
+    if Cursor_tag(c) == 4
+    {
+        Cursor_end(c)
+    }
+    else
+    {
+        -1
     }
 }
 
@@ -138,7 +159,8 @@ fn quote(src: Bytes, i: Int, line: Int, col: Int, shift: Int) -> Cursor
     }
     else
     {
-        if alpha(at(src, j)) || digit(at(src, j)) || alpha(at(src, i - 1)) || digit(at(src, i - 1))
+        if alpha(at(src, j)) || digit(at(src, j)) || alpha(at(src, i - 1))
+            || digit(at(src, i - 1))
         {
             "separate literals from identifiers and numbers"
         }
@@ -258,7 +280,14 @@ fn item(src: Bytes, i: Int, line: Int, col: Int, a: Int, b: Int) -> Cursor
             {
                 if digit(a)
                 {
-                    plain(src, i, line, col, 2, digits(src, i + 1, byte_len(src)))
+                    plain(
+                        src,
+                        i,
+                        line,
+                        col,
+                        2,
+                        digits(src, i + 1, byte_len(src))
+                    )
                 }
                 else
                 {
@@ -304,19 +333,32 @@ fn trivia(src: Bytes, t: Trivia, limit: Int) -> Trivia
         {
             if size > 0
             {
-                trivia(src, Trivia(i + size, Trivia_line(t) + 1, 1, false), limit)
+                trivia(
+                    src,
+                    Trivia(i + size, Trivia_line(t) + 1, 1, false),
+                    limit
+                )
             }
             else
             {
-                trivia(src, Trivia(i + 1, Trivia_line(t), Trivia_col(t) + 1, ignored), limit)
+                trivia(
+                    src,
+                    Trivia(i + 1, Trivia_line(t), Trivia_col(t) + 1, ignored),
+                    limit
+                )
             }
         }
     }
 }
 
-fn scan(src: Bytes, start: Int, initial_line: Int, initial_column: Int) -> Cursor
+fn scan(src: Bytes, start: Int, initial_line: Int, initial_column: Int) ->
+    Cursor
 {
-    let t = trivia(src, Trivia(start, initial_line, initial_column, false), byte_len(src));
+    let t = trivia(
+        src,
+        Trivia(start, initial_line, initial_column, false),
+        byte_len(src)
+    );
     let i = Trivia_pos(t);
     let line = Trivia_line(t);
     let col = Trivia_col(t);
@@ -359,7 +401,10 @@ fn first(src: Bytes) -> Cursor
 // first unexpected token, even if a later subproduction would also fail.
 fn advance(c: Cursor) -> Cursor
 {
-    with_Cursor_previous(scan(Cursor_source(c), Cursor_end(c), row(c), Cursor_after(c)), row(c))
+    with_Cursor_previous(
+        scan(Cursor_source(c), Cursor_end(c), row(c), Cursor_after(c)),
+        row(c)
+    )
 }
 
 fn next(c: Cursor) -> Cursor

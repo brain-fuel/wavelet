@@ -1,0 +1,188 @@
+module NativeLink
+
+import NativeModule (
+    Artifact,
+    compile_native
+)
+import NativeCode (
+    Relocs,
+    Reloc
+)
+import TypeData (
+    Names
+)
+import IRData (
+    Regs
+)
+import WasmProfile (
+    Procedures
+)
+import BuildFiles (
+    cat,
+    join,
+    decimal
+)
+
+export
+    NativeImage,
+    link
+
+struct NativeImage
+{
+    data: Bytes,
+    assembly: Text,
+    runtime: Text,
+    error: Text
+}
+
+// The target emitter already chose registers, encoded instructions and
+// measured branches. Give the assembler just the unresolved CALL/BL sites.
+fn span(start: Int, end: Int) -> Text
+{
+    if start == end
+    {
+        ""
+    }
+    else
+    {
+        join(
+            ".incbin \"code.bin\", ",
+            decimal(start),
+            join(", ", decimal(end - start), "\n")
+        )
+    }
+}
+
+fn assembly(a: Artifact, arm: Bool, pos: Int, f: Int, r: Int, out: Text) -> Text
+{
+    let names = Artifact_names(a);
+    let offsets = Artifact_positions(a);
+    let refs = Artifact_calls(a);
+    let end = byte_len(Artifact_data(a));
+    let label = if f < Names_len(names)
+    {
+        Regs_get(offsets, f)
+    }
+    else
+    {
+        end
+    };
+    let skip = if arm
+    {
+        0
+    }
+    else
+    {
+        1
+    };
+    let call = if r < Relocs_len(refs)
+    {
+        Reloc_site(Relocs_get(refs, r)) - skip
+    }
+    else
+    {
+        end
+    };
+    if label == end && call == end
+    {
+        cat(out, span(pos, end))
+    }
+    else
+    {
+        if label <= call
+        {
+            assembly(
+                a,
+                arm,
+                label,
+                f + 1,
+                r,
+                join(
+                    out,
+                    span(pos, label),
+                    join(
+                        if arm
+                        {
+                            "_"
+                        }
+                        else
+                        {
+                            ""
+                        },
+                        Names_get(names, f),
+                        ":\n"
+                    )
+                )
+            )
+        }
+        else
+        {
+            assembly(
+                a,
+                arm,
+                call + skip + 4,
+                f,
+                r + 1,
+                join(
+                    out,
+                    span(pos, call),
+                    join(
+                        if arm
+                        {
+                            "bl _"
+                        }
+                        else
+                        {
+                            "call "
+                        },
+                        Reloc_name(Relocs_get(refs, r)),
+                        "\n"
+                    )
+                )
+            )
+        }
+    }
+}
+
+fn runtime() -> Text
+{
+    let head =
+        "#include <stdio.h>\n#include <stdlib.h>\n#include <stdint.h>\n#include\
+| <inttypes.h>\ntypedef int64_t I;\nextern I wvl_entry(void);\n";
+    let fault =
+        "void wvl_fail(I n){fprintf(stderr,\"Wavelet trap %lld\\n\",(long\
+| long)n);exit(1);}\nvoid wvl_arity(I n){if(n)wvl_fail(0);}\n";
+    let output =
+        "I wvl_put_int(I n){printf(\"%\" PRId64 \"\\n\",n);return 0;}\nI\
+| wvl_put_bool(I n){puts(n?\"true\":\"false\");return 0;}\n";
+    let math =
+        "I wvl_div(I a,I b){if(!b||(a==INT64_MIN&&b==-1))wvl_fail(3);return\
+| a/b;}\nI wvl_rem(I a,I b){if(!b)wvl_fail(3);return b==-1?0:a%b;}\n";
+    join(
+        head,
+        cat(fault, output),
+        cat(math, "int main(void){return (int)wvl_entry();}\n")
+    )
+}
+
+fn link(fs: Procedures, arm: Bool, entry: Text) -> NativeImage needs { State }
+{
+    let a = compile_native(fs, arm, entry);
+    let header = if arm
+    {
+        ".text\n.p2align 2\n.globl _wvl_entry\n"
+    }
+    else
+    {
+        ".text\n.globl wvl_entry\n"
+    };
+    let code = if Artifact_error(a) == ""
+    {
+        assembly(a, arm, 0, 0, 0, header)
+    }
+    else
+    {
+        ""
+    };
+    NativeImage(Artifact_data(a), code, runtime(), Artifact_error(a))
+}

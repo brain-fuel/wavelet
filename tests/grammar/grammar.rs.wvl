@@ -56,7 +56,8 @@ fn associativity(tree: Expression) -> Bool
 {
     cases(
         tree,
-        Subtract(Subtract(Number(a), Number(b)), Number(c)), a == 10 && b == 3 && c == 2,
+        Subtract(Subtract(Number(a), Number(b)), Number(c)), a == 10 && b == 3
+            && c == 2,
         _, false
     )
 }
@@ -67,9 +68,10 @@ fn precedence() -> Bool
     let a = parse(g, "10-3-2");
     let b = parse(g, "2+3*4");
     let c = parse(g, " (2+3) * 4  ");
-    success(a) && success(b) && success(c) && associativity(ast(a)) && value(a) == 5
-        && value(b) == 14 && evaluate(ast(c)) == 20 && !success(parse(g, "8-"))
-        && !success(parse(g, "2 3")) && !success(parse(g, "()"))
+    success(a) && success(b) && success(c) && associativity(ast(a))
+        && value(a) == 5 && value(b) == 14 && evaluate(ast(c)) == 20
+        && !success(parse(g, "8-")) && !success(parse(g, "2 3"))
+        && !success(parse(g, "()"))
 }
 
 fn indirect() -> Bool
@@ -78,7 +80,8 @@ fn indirect() -> Bool
     let b = rule(a, "A", "base", lit("x"));
     let g = rule(b, "B", "step", seq(ref("A"), lit("b")));
     let p = parse(g, "xbaba");
-    success(p) && label(p, root(p)) == "grow" && spelling(p, child(p, root(p), 0)) == "xbab"
+    success(p) && label(p, root(p)) == "grow"
+        && spelling(p, child(p, root(p), 0)) == "xbab"
         && !success(parse(g, "xbab"))
 }
 // The second waiter for N appears after the only epsilon reduction.
@@ -87,11 +90,17 @@ fn nullable() -> Bool
     let a = rule(grammar("S"), "S", "emptyPair", seq(ref("N"), ref("N")));
     let g = rule(a, "N", "zero", empty());
     let p = parse(g, "");
-    let t = rule(grammar("A"), "A", "step", between(ref("blank"), ref("A"), lit("a")));
+    let t = rule(
+        grammar("A"),
+        "A",
+        "step",
+        between(ref("blank"), ref("A"), lit("a"))
+    );
     let u = rule(t, "A", "start", empty());
     let v = rule(u, "blank", "space", optional(lit(" ")));
-    success(p) && count(p, root(p)) == 2 && spelling(p, child(p, root(p), 1)) == ""
-        && success(parse(v, "")) && success(parse(v, " aaa")) && !success(parse(v, " aaab"))
+    success(p) && count(p, root(p)) == 2
+        && spelling(p, child(p, root(p), 1)) == "" && success(parse(v, ""))
+        && success(parse(v, " aaa")) && !success(parse(v, " aaab"))
 }
 
 fn cycles() -> Bool
@@ -101,7 +110,8 @@ fn cycles() -> Bool
     let c = rule(b, "A", "stop", empty());
     let d = rule(grammar("S"), "S", "nullableStar", many(optional(lit("a"))));
     !success(parse(b, "")) && !success(parse(b, "a")) && success(parse(c, ""))
-        && success(parse(d, "")) && success(parse(d, "aaaa")) && !success(parse(d, "aaab"))
+        && success(parse(d, "")) && success(parse(d, "aaaa"))
+        && !success(parse(d, "aaab"))
 }
 
 fn choose(p: Parse, i: Int, children: Values) -> Int
@@ -139,14 +149,21 @@ fn greek(c: Char) -> Bool
 
 fn diagnostics() -> Bool
 {
-    let a = rule(grammar("S"), "S", "start", seq(lit("🌊\n"), seq(ref("name"), lit("!"))));
+    let a = rule(
+        grammar("S"),
+        "S",
+        "start",
+        seq(lit("🌊\n"), seq(ref("name"), lit("!")))
+    );
     let g = rule(a, "name", "greek", satisfy("pi", greek));
     let good = parse(g, "🌊\nπ!");
     let bad = parse(g, "🌊\nπ?");
     let token = node(good, child(good, root(good), 0));
-    success(good) && Node_start(token) == 2 && Node_end(token) == 3 && !success(bad)
-        && offset(bad) == 3 && line(bad) == 2 && column(bad) == 2 && expected(bad) == "!"
-        && expected(parse(g, "🌊\nx!")) == "pi" && expected(parse(g, "🌊\nπ!!")) == "end of input"
+    success(good) && Node_start(token) == 2 && Node_end(token) == 3
+        && !success(bad) && offset(bad) == 3 && line(bad) == 2
+        && column(bad) == 2 && expected(bad) == "!"
+        && expected(parse(g, "🌊\nx!")) == "pi"
+        && expected(parse(g, "🌊\nπ!!")) == "end of input"
         && expected(parse(grammar("absent"), "")) == "undefined rule :absent"
 }
 
@@ -161,8 +178,9 @@ fn lists() -> Bool
     let g = rule(s, "value", "value", alt(lit("nil"), some(oneOf("abc"))));
     let p = parse(g, "[abc,nil,b]");
     let one = rule(grammar("S"), "S", "one", separated1(lit("a"), lit(",")));
-    success(p) && count(p, root(p)) == 3 && spelling(p, child(p, root(p), 1)) == "nil"
-        && success(parse(g, "[]")) && !success(parse(g, "[,a]")) && !success(parse(g, "[a,]"))
+    success(p) && count(p, root(p)) == 3
+        && spelling(p, child(p, root(p), 1)) == "nil" && success(parse(g, "[]"))
+        && !success(parse(g, "[,a]")) && !success(parse(g, "[a,]"))
         && !success(parse(one, "")) && success(parse(one, "a,a"))
 }
 

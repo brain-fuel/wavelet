@@ -127,7 +127,10 @@ fn normal_header(c: Pos) -> Read
         fields(at, header)
     };
     let result = expect(rest(params), "->");
-    let needs = needs_list(name(result), attach(node(params), leaf(result, "result")));
+    let needs = needs_list(
+        name(result),
+        attach(node(params), leaf(result, "result"))
+    );
     let q = rest(needs);
     let start = if style(c) == 2
     {

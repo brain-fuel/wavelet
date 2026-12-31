@@ -25,6 +25,37 @@ The first target is the default. Use `source` and `Sources_push` to name files o
 
 Browser builds check all modules before pruning unused application code and foreign bindings. Public library builds keep their exports. The optional `--source-map` on a project, page, app or web build embeds source text and maps generated function starts to declarations. It is intended for development. Avoid shipping private sources.
 
+## Run a property
+
+Use `property(name, entry, files)` from Project. The target adds the installed LawProperty module and uses the ordinary test transport. Its entry returns Text from `forAll` or `forAllWhen`. A failed test prints the seed, trial, original input, reduced input and shrink probe count. An invalid plan or a guard that rejects every input fails the target. See the [division property](../examples/lawspec/property.rs.wvl) and [LawSpec project](../compiler/lawspec/wavelet.rs.wvl).
+
+```sh
+wvl project compiler/lawspec --list
+wvl project compiler/lawspec division
+wvl project compiler/lawspec property
+wvl project compiler/lawspec suite
+```
+
+The project reports `sampled` for a passing division check. The other two entries test the runner and evidence reporting. Use `evaluate(name, plan, judge)` for a typed Trials result. Its judge returns AcceptTrial, RejectTrial or FailTrial for each Int. Rejected inputs do not count as successful trials and cannot become the reduced counterexample. `reproduce` repeats the campaign and compares its failure details and rejected count. This checks a deterministic scalar campaign. It cannot detect every change in the source.
+
+```sh
+wvl run --entry DivisionProperty.broken examples/lawspec/property.rs.wvl
+wvl run --entry DivisionProperty.vacuous examples/lawspec/property.rs.wvl
+```
+
+Direct execution prints the return value. A project property target checks it and exits unsuccessfully for either negative example. For a browser project, [bind a JS or TS package](interop.md) with `--dependency NAME=FILE` before the browser runner's `--` separator.
+
+## Run a LawSpec unit
+
+The [compiler project](../compiler/lawspec/wavelet.rs.wvl) registers both a self-contained unit and a unit with a Wavelet adapter. From this checkout, use the [combined build](targets.md#rebuild-from-the-beta3-seed).
+
+```sh
+wvl project compiler/lawspec rules
+wvl project compiler/lawspec counter
+```
+
+Import `specTest` from Project. Call `specTest(name, unit, profile, bindings)` with a .lawspec path, a target such as "js" or "browser", and a Sources vector of binding and implementation files. Use `Sources_empty()` for a self-contained unit. Paths are relative to the manifest. This runs `spec test` with seed 42 and count 512. A failing law fails the project command. For other seeds, multiple units or proof options, use the [specification commands](lawspec.md).
+
 ## Drive a browser
 
 Use the [root manifest](../wavelet.rs.wvl) for focused checks. Everything after `--` goes to the browser runner.

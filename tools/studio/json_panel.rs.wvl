@@ -64,18 +64,24 @@ fn area(key: Text, label: Text, sample: Text, rows: Text) -> Html
 {
     let p = attr(attr(id(key), "rows", rows), "spellcheck", "false");
     let field = leaf("textarea", p, sample);
-    h("div", props(), pair(leaf("label", attr(props(), "for", key), label), field))
+    h(
+        "div",
+        props(),
+        pair(leaf("label", attr(props(), "for", key), label), field)
+    )
 }
 
 fn prompt(label: Text) -> Text
 {
     if label == "escape"
     {
-        "Return true exactly for controls 0–31, a quote (34) or a backslash (92). All other characters should stay readable."
+        "Return true exactly for controls 0–31, a quote (34) or a backslash\
+| (92). All other characters should stay readable."
     }
     else
     {
-        "Each new hex digit shifts the previous total by one base-16 place. After 4 then 1, the result should be 65."
+        "Each new hex digit shifts the previous total by one base-16 place.\
+| After 4 then 1, the result should be 65."
     }
 }
 
@@ -88,7 +94,8 @@ fn turtle() -> Html
         attr(attr(id("json-pen"), "type", "checkbox"), "checked", "checked"),
         children()
     );
-    let flag = h("label", props(), pair(pen, leaf("span", props(), "Pen down")));
+    let flag = h("label", props(), pair(pen, leaf("span", props(), "Pen\
+| down")));
     h("div", attr(props(), "class", "json-line"), three(title, steps, flag))
 }
 
@@ -98,11 +105,19 @@ fn writer() -> Html
     let explain = leaf(
         "p",
         props(),
-        "Which characters in the name need an escape? Use Custom… to write a rule for code."
+        "Which characters in the name need an escape? Use Custom… to write a\
+| rule for code."
     );
-    let a = three(heading, explain, control("json-write-hole", "Find a hole · ?escape"));
+    let a = three(
+        heading,
+        explain,
+        control("json-write-hole", "Find a hole · ?escape")
+    );
     let b = child(a, area("json-name", "Name", "Pip \"the brave\"\n🐢", "2"));
-    let c = child(child(b, turtle()), control("json-write-check", "Serialize and check"));
+    let c = child(
+        child(b, turtle()),
+        control("json-write-check", "Serialize and check")
+    );
     h("section", props(), c)
 }
 
@@ -112,10 +127,17 @@ fn reader() -> Html
     let explain = leaf(
         "p",
         props(),
-        "Read each \\u escape one digit at a time. How should total change when you see digit?"
+        "Read each \\u escape one digit at a time. How should total change when\
+| you see digit?"
     );
-    let a = three(heading, explain, control("json-read-hole", "Find a hole · ?combine"));
-    let wire = "{\n  \"name\": \"Pip \\uD83D\\uDC22\",\n  \"steps\": -7,\n  \"penDown\": false\n}";
+    let a = three(
+        heading,
+        explain,
+        control("json-read-hole", "Find a hole · ?combine")
+    );
+    let wire =
+        "{\n  \"name\": \"Pip \\uD83D\\uDC22\",\n  \"steps\": -7,\n \
+| \"penDown\": false\n}";
     let b = child(a, area("json-wire", "JSON input", wire, "5"));
     let c = child(b, control("json-read-check", "Deserialize and check"));
     h("section", props(), child(c, control("json-round", "Check round trip")))
@@ -150,7 +172,10 @@ fn sample(mode: Text, down: Bool) -> Text
     };
     if mode == "write"
     {
-        text_concat(value(find("json-steps")), text_concat(flag, value(find("json-name"))))
+        text_concat(
+            value(find("json-steps")),
+            text_concat(flag, value(find("json-name")))
+        )
     }
     else
     {
@@ -261,7 +286,10 @@ fn choices(nodes: Children, step: Text, label: Text) -> Children
     {
         if step == "done" || step == "practice-done" || step == "challenge-done"
         {
-            child(child(nodes, next), control("journey-repair", "Repair a different postcard"))
+            child(
+                child(nodes, next),
+                control("journey-repair", "Repair a different postcard")
+            )
         }
         else
         {
@@ -270,11 +298,22 @@ fn choices(nodes: Children, step: Text, label: Text) -> Children
     }
 }
 
-fn draw(step: Text, style: Text, level: Int, observed: Text, answer: Text, notice: Text) -> Bool
+fn draw(
+    step: Text,
+    style: Text,
+    level: Int,
+    observed: Text,
+    answer: Text,
+    notice: Text
+) -> Bool
 {
     let card = page(step, style);
     let phase = leaf("p", id("journey-phase"), Page_phase(card));
-    let title = leaf("h3", attr(id("journey-title"), "tabindex", "-1"), Page_title(card));
+    let title = leaf(
+        "h3",
+        attr(id("journey-title"), "tabindex", "-1"),
+        Page_title(card)
+    );
     let top = pair(phase, title);
     let seen = if observed == ""
     {
@@ -286,7 +325,10 @@ fn draw(step: Text, style: Text, level: Int, observed: Text, answer: Text, notic
     };
     let body = child(seen, leaf("p", props(), Page_story(card)));
     let example = leaf("pre", id("journey-example"), Page_example(card));
-    let task = child(child(body, example), leaf("p", props(), Page_question(card)));
+    let task = child(
+        child(body, example),
+        leaf("p", props(), Page_question(card))
+    );
     let inputs = if exercise(step)
     {
         edit(task, step, answer, level)
@@ -295,7 +337,8 @@ fn draw(step: Text, style: Text, level: Int, observed: Text, answer: Text, notic
     {
         task
     };
-    let status = leaf("p", attr(id("journey-status"), "role", "status"), notice);
+    let status = leaf("p", attr(id("journey-status"), "role", "status"),\
+| notice);
     let actions = choices(child(inputs, status), step, Page_button(card));
     let complete = if step == "vision"
     {
@@ -322,7 +365,11 @@ fn judge(result: Text) -> Text
 // actual unfinished function in the chosen view above the learner's cells.
 fn preview(style: Text, source: Text, writing: Bool) -> Bool
 {
-    let caption = leaf("p", props(), text_concat("Your next definition · ", style));
+    let caption = leaf(
+        "p",
+        props(),
+        text_concat("Your next definition · ", style)
+    );
     let task = if writing
     {
         "Which characters need protection?"

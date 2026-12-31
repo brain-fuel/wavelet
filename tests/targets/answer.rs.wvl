@@ -1,0 +1,38 @@
+module Answer
+
+import DoubleValue (
+    twice
+)
+
+export
+    main,
+    changed,
+    broken
+
+fn solve(n: Int) -> Int
+{
+    let x = twice(n);
+    if x > 30
+    {
+        x + 2
+    }
+    else
+    {
+        x - 2
+    }
+}
+
+fn main() -> Int
+{
+    solve(20)
+}
+
+fn changed() -> Int
+{
+    solve(7)
+}
+
+fn broken() -> Int
+{
+    solve(0)
+}

@@ -69,7 +69,11 @@ fn asciiCheck(rule: EscapeRule, i: Int) -> Text
         }
         else
         {
-            join("Counterexample · code ", decimal(i), cat(" should return ", boolean(expected)))
+            join(
+                "Counterexample · code ",
+                decimal(i),
+                cat(" should return ", boolean(expected))
+            )
         }
     }
 }
@@ -79,7 +83,8 @@ fn checkWriter(rule: EscapeRule) -> Text
     let ascii = asciiCheck(rule, 0);
     let sample = Turtle("雪🐢\"\\\n", -42, true);
     let wire = encode(sample, rule);
-    let expected = "{\"name\":\"雪🐢\\\"\\\\\\u000a\",\"steps\":-42,\"penDown\":true}";
+    let expected =
+        "{\"name\":\"雪🐢\\\"\\\\\\u000a\",\"steps\":-42,\"penDown\":true}";
     if ascii != ""
     {
         ascii
@@ -99,7 +104,8 @@ fn checkWriter(rule: EscapeRule) -> Text
 
 fn expectName(combine: HexStep, escaped: Text, expected: Text) -> Text
 {
-    let src = join("{\"steps\":7,\"name\":\"", escaped, "\",\"penDown\":false}");
+    let src = join("{\"steps\":7,\"name\":\"", escaped, "\",\"penDown\":false}"\
+|);
     let result = decode(utf8(src), combine);
     if Decoded_problem(result) != ""
     {
@@ -154,7 +160,15 @@ fn stepResult(unit: Int, actual: Int) -> Text
         join(
             "Counterexample · jsonHex(",
             prefix,
-            join(", ", digit, join(") gave ", decimal(actual), cat(" instead of ", decimal(unit))))
+            join(
+                ", ",
+                digit,
+                join(
+                    ") gave ",
+                    decimal(actual),
+                    cat(" instead of ", decimal(unit))
+                )
+            )
         )
     }
 }
@@ -231,7 +245,8 @@ fn writeSample(input: Bytes, rule: EscapeRule) -> Text
     let i = separator(input, 0);
     let number = start(byte_slice(input, 0, i));
     let steps = integer(number);
-    if i + 3 > byte_len(input) || byte_at(input, i) != 10 || byte_at(input, i + 2) != 10
+    if i + 3 > byte_len(input) || byte_at(input, i) != 10
+        || byte_at(input, i + 2) != 10
         || (byte_at(input, i + 1) != 48 && byte_at(input, i + 1) != 49)
         || Integer_error(steps) != "" || !done(next(number))
     {
@@ -253,7 +268,10 @@ fn writeSample(input: Bytes, rule: EscapeRule) -> Text
 fn writeTurtle(t: Turtle, rule: EscapeRule) -> Text
 {
     let wire = encode(t, rule);
-    let report = feedback(checkWriter(rule), "Writer checks passed · ASCII and Unicode");
+    let report = feedback(
+        checkWriter(rule),
+        "Writer checks passed · ASCII and Unicode"
+    );
     if done(complete(start(utf8(wire))))
     {
         join(report, "\n", wire)

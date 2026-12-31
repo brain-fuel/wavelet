@@ -40,14 +40,18 @@ fn paths() -> Sources
 
 fn flag() -> Text
 {
-    "unit switches\nfunction flip (x :: Bool) -> Bool is not x end function\nlaw \"|turn twice| is\n definition: apply law \"|involution| flip end definition\n example \"|off| : x = true expect flip x = false end example\nend law\nend unit"
+    "unit switches\nfunction flip (x :: Bool) -> Bool is not x end\
+| function\nlaw \"|turn twice| is\n definition: apply law \"|involution| flip\
+| end definition\n example \"|off| : x = true expect flip x = false end\
+| example\nend law\nend unit"
 }
 
 fn integers(operand: Text) -> Text
 {
     let head = "unit numbers\nfunction apply (x :: Int32) -> Int32 is ";
     let tail =
-        " end function\n  law \"|back| is definition: apply law \"|involution| apply end definition end law\nend unit";
+        " end function\n  law \"|back| is definition: apply law \"|involution|\
+| apply end definition end law\nend unit";
     text_concat(head, text_concat(operand, tail))
 }
 
@@ -55,13 +59,18 @@ fn guarded(guard: Text) -> Text
 {
     let head = "unit observed\nfunction eligible (x :: Int32) -> Bool is ";
     let tail =
-        " end function\nfunction keep (x :: Int32) -> Int32 is x end function\nlaw \"|undo| is definition: apply law \"|left inverse when| eligible keep keep end definition end law\nend unit";
+        " end function\nfunction keep (x :: Int32) -> Int32 is x end\
+| function\nlaw \"|undo| is definition: apply law \"|left inverse when|\
+| eligible keep keep end definition end law\nend unit";
     text_concat(head, text_concat(guard, tail))
 }
 
 fn incorrect() -> Text
 {
-    "unit error\nfunction flip (x :: Bool) -> Bool is not x end function\nlaw \"|turn twice| is\n definition: apply law \"|involution| flip end definition\n example \"|wrong| : x = true expect flip x = true end example\nend law\nend unit"
+    "unit error\nfunction flip (x :: Bool) -> Bool is not x end function\nlaw\
+| \"|turn twice| is\n definition: apply law \"|involution| flip end\
+| definition\n example \"|wrong| : x = true expect flip x = true end\
+| example\nend law\nend unit"
 }
 
 fn inconclusive(script: Text) -> Reply
@@ -86,7 +95,14 @@ fn valid() -> Suite
 
 fn wrong() -> Suite
 {
-    run(paths(), pair(incorrect(), integers("if x = 42 then 0 else x end if")), 42, 16, -4, 4)
+    run(
+        paths(),
+        pair(incorrect(), integers("if x = 42 then 0 else x end if")),
+        42,
+        16,
+        -4,
+        4
+    )
 }
 
 fn report() -> Text
@@ -101,7 +117,17 @@ fn broken() -> Text
 
 fn unknown() -> Text
 {
-    json(runWithSolver(paths(), pair(flag(), integers("x")), 42, 16, -4, 4, inconclusive))
+    json(
+        runWithSolver(
+            paths(),
+            pair(flag(), integers("x")),
+            42,
+            16,
+            -4,
+            4,
+            inconclusive
+        )
+    )
 }
 
 fn empty() -> Text
@@ -127,20 +153,26 @@ fn row(s: Suite, i: Int) -> Record
 fn good(s: Suite) -> Bool
 {
     accepted(s) && Suite_checks(s) == 36 && Suite_failures(s) == 0
-        && Records_len(Suite_records(s)) == 4 && Record_layer(row(s, 0)) == "examples"
-        && Record_status(row(s, 1)) == "exhaustive" && Record_checked(row(s, 1)) == 2
-        && Record_status(row(s, 2)) == "exhaustive" && Record_checked(row(s, 2)) == 9
-        && Record_status(row(s, 3)) == "sampled" && Record_checked(row(s, 3)) == 24
+        && Records_len(Suite_records(s)) == 4
+        && Record_layer(row(s, 0)) == "examples"
+        && Record_status(row(s, 1)) == "exhaustive"
+        && Record_checked(row(s, 1)) == 2
+        && Record_status(row(s, 2)) == "exhaustive"
+        && Record_checked(row(s, 2)) == 9
+        && Record_status(row(s, 3)) == "sampled"
+        && Record_checked(row(s, 3)) == 24
 }
 
 fn bad(s: Suite) -> Bool
 {
     let ex = row(s, 0);
     let test = row(s, 3);
-    !accepted(s) && Suite_failures(s) == 2 && Origin_example(Record_origin(ex)) == "wrong"
-        && Origin_row(Record_origin(ex)) == 5 && Origin_column(Record_origin(ex)) == 2
-        && Origin_row(Record_origin(test)) == 3 && Origin_column(Record_origin(test)) == 3
-        && Record_checked(test) == 9
+    !accepted(s) && Suite_failures(s) == 2
+        && Origin_example(Record_origin(ex)) == "wrong"
+        && Origin_row(Record_origin(ex)) == 5
+        && Origin_column(Record_origin(ex)) == 2
+        && Origin_row(Record_origin(test)) == 3
+        && Origin_column(Record_origin(test)) == 3 && Record_checked(test) == 9
         && cases(
         Record_detail(test),
         Trial(x, small, n, a, b), x == 42 && small == 42 && a == 42 && b == 0,
@@ -156,8 +188,9 @@ fn invalid() -> Bool
         && !accepted(run(list("a"), files, 0, 10, -1, 1))
         && !accepted(run(list("a"), files, 42, 0, -1, 1))
         && !accepted(run(list("a"), files, 42, 10, -1, 4096))
-        && !accepted(run(pair("a", "a"), pair(flag(), integers("x")), 42, 10, 0, 1))
-        && !accepted(run(paths(), pair(flag(), flag()), 42, 10, 0, 1))
+        && !accepted(
+        run(pair("a", "a"), pair(flag(), integers("x")), 42, 10, 0, 1)
+    ) && !accepted(run(paths(), pair(flag(), flag()), 42, 10, 0, 1))
 }
 
 fn noProof() -> Bool
@@ -173,15 +206,24 @@ fn guards() -> Bool
 {
     let no = run(list("a"), list(guarded("false")), 42, 16, -4, 4);
     let yes = run(list("b"), list(guarded("x = 1")), 42, 16, -4, 4);
-    !accepted(no) && Suite_checks(no) == 0 && accepted(yes) && Suite_checks(yes) == 2
-        && Record_skipped(row(yes, 0)) == 8 && Record_skipped(row(yes, 1)) == 23
+    !accepted(no) && Suite_checks(no) == 0 && accepted(yes)
+        && Suite_checks(yes) == 2 && Record_skipped(row(yes, 0)) == 8
+        && Record_skipped(row(yes, 1)) == 23
 }
 
 fn main() -> Int
 {
-    let disrupted = run(paths(), pair("broken", integers("(x + 1) - 1")), 42, 16, -4, 4);
-    if good(valid()) && bad(wrong()) && guards() && noProof() && invalid() && !accepted(disrupted)
-        && Suite_failures(disrupted) == 2 && report() == report()
+    let disrupted = run(
+        paths(),
+        pair("broken", integers("(x + 1) - 1")),
+        42,
+        16,
+        -4,
+        4
+    );
+    if good(valid()) && bad(wrong()) && guards() && noProof() && invalid()
+        && !accepted(disrupted) && Suite_failures(disrupted) == 2
+        && report() == report()
     {
         42
     }

@@ -1,0 +1,13 @@
+module PlatformChecks
+
+import Platform (
+    max
+)
+
+export
+    answer
+
+fn answer() -> Int
+{
+    max(21, 42)
+}

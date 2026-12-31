@@ -105,11 +105,18 @@ fn generators() -> Bool
     let unsound = check(d, 3, duplicate, positive, inc, inc);
     let accepted = check(d, 3, backwards, positive, identity, identity);
     let partial = run(d, 3, identity, observation);
-    let restricted = leftInverseWhen(Domain(-2, 2), 5, positive, identity, identity);
+    let restricted = leftInverseWhen(
+        Domain(-2, 2),
+        5,
+        positive,
+        identity,
+        identity
+    );
     passed(accepted) && Report_unique(accepted) == 3 && incomplete(unsound)
-        && Report_unique(unsound) == 2 && Report_checked(unsound) == 3 && passed(restricted)
-        && Report_skipped(restricted) == 2 && Report_accepted(restricted) == 3
-        && incomplete(partial) && Report_checked(partial) == 2
+        && Report_unique(unsound) == 2 && Report_checked(unsound) == 3
+        && passed(restricted) && Report_skipped(restricted) == 2
+        && Report_accepted(restricted) == 3 && incomplete(partial)
+        && Report_checked(partial) == 2
         && incomplete(check(d, 3, identity, never, inc, zero))
         && incomplete(check(d, 3, inc, positive, identity, identity))
         && incomplete(equivalent(d, 2, identity, identity))
@@ -124,9 +131,10 @@ fn algebra() -> Bool
     let inverse = leftInverse(d, 5, reverse, reverse);
     let order = totalOrder(Domain(0, 2), 27, cyclic);
     passed(idempotent(d, 5, zero)) && !passed(equivalent(d, 5, identity, zero))
-        && passed(involution(d, 5, reverse)) && !passed(involution(d, 5, inc)) && passed(inverse)
-        && passed(associative(d, 125, add)) && !passed(associative(d, 125, sub))
-        && passed(commutative(d, 25, add)) && Report_checked(bad) == 2
+        && passed(involution(d, 5, reverse)) && !passed(involution(d, 5, inc))
+        && passed(inverse) && passed(associative(d, 125, add))
+        && !passed(associative(d, 125, sub)) && passed(commutative(d, 25, add))
+        && Report_checked(bad) == 2
         && cases(
         Report_verdict(bad),
         Counterexample(x, y, _, a, b), x == -2 && y == -1 && a == -1 && b == 1,

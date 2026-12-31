@@ -107,14 +107,26 @@ fn generate(functions: Summaries, name: Text) -> Goals
         domains(params, 0, Words_empty())
     );
     let loc = initial_loc(Summary_blocks(summary));
-    let p = prove(Proof(name, params, Goals_empty()), loc, consistency(), path, "");
+    let p = prove(
+        Proof(name, params, Goals_empty()),
+        loc,
+        consistency(),
+        path,
+        ""
+    );
     let ranked = if Trees_len(Summary_variant(summary)) == 0
     {
         p
     }
     else
     {
-        prove(p, loc, "variant nonnegative", path, binary(">=", measure(summary, old), "0"))
+        prove(
+            p,
+            loc,
+            "variant nonnegative",
+            path,
+            binary(">=", measure(summary, old), "0")
+        )
     };
     Proof_goals(enter(Context(functions, summary, old), ranked, 0, regs, path))
 }
@@ -127,7 +139,16 @@ fn enter(c: Context, p: Proof, target: Int, regs: Words, path: Words) -> Proof
 
 fn advance(c: Context, p: Proof, f: Frame, path: Words, x: Text) -> Proof
 {
-    run(c, p, Frame(Frame_block(f), Frame_pc(f) + 1, Words_push(Frame_regs(f), x), path))
+    run(
+        c,
+        p,
+        Frame(
+            Frame_block(f),
+            Frame_pc(f) + 1,
+            Words_push(Frame_regs(f), x),
+            path
+        )
+    )
 }
 
 fn run(c: Context, p: Proof, f: Frame) -> Proof
@@ -154,7 +175,13 @@ fn run(c: Context, p: Proof, f: Frame) -> Proof
     {
         if op == "trap"
         {
-            prove(p, Ins_loc(ins), cat("failure ", Ins_value(ins)), path, "false")
+            prove(
+                p,
+                Ins_loc(ins),
+                cat("failure ", Ins_value(ins)),
+                path,
+                "false"
+            )
         }
         else
         {
@@ -251,7 +278,11 @@ fn call(c: Context, p: Proof, f: Frame, ins: Ins, args: Words) -> Proof
             Ins_loc(ins),
             cat("variant decreases ", callee),
             path,
-            binary("<", measure(summary, env), measure(Context_summary(c), Context_old(c)))
+            binary(
+                "<",
+                measure(summary, env),
+                measure(Context_summary(c), Context_old(c))
+            )
         )
     }
     else
@@ -260,7 +291,8 @@ fn call(c: Context, p: Proof, f: Frame, ins: Ins, args: Words) -> Proof
     };
     let result = symbol(Params_len(Proof_symbols(p)));
     let label = Param(cat("return from ", callee), Ins_sort(ins));
-    let next = with_Proof_symbols(checked, Params_push(Proof_symbols(p), label));
+    let next = with_Proof_symbols(checked, Params_push(Proof_symbols(p),\
+| label));
     let facts = if Ins_sort(ins) == "Int"
     {
         Words_push(path, bounds(result))
@@ -273,7 +305,13 @@ fn call(c: Context, p: Proof, f: Frame, ins: Ins, args: Words) -> Proof
         c,
         next,
         f,
-        formulas(Summary_post(summary), Table_put(env, "result", result), env, 0, facts),
+        formulas(
+            Summary_post(summary),
+            Table_put(env, "result", result),
+            env,
+            0,
+            facts
+        ),
         result
     )
 }
@@ -292,7 +330,13 @@ fn operation(c: Context, p: Proof, f: Frame, ins: Ins, args: Words) -> Proof
     };
     let next = if Ins_sort(ins) == "Int"
     {
-        prove(p, Ins_loc(ins), "signed 64-bit bounds", Frame_path(f), bounds(value))
+        prove(
+            p,
+            Ins_loc(ins),
+            "signed 64-bit bounds",
+            Frame_path(f),
+            bounds(value)
+        )
     }
     else
     {

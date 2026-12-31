@@ -96,8 +96,10 @@ fn invoke_named(c: Context, n: Node) -> Value
             }
             else
             {
-                if (name == "linear" || name == "borrow" || name == "read" || name == "consume")
-                    && !Globals_has(World_globals(world), name)
+                if (
+                    name == "linear" || name == "borrow" || name == "read"
+                        || name == "consume"
+                ) && !Globals_has(World_globals(world), name)
                 {
                     if count == 1
                     {
@@ -123,9 +125,18 @@ fn branch(n: Node, cond: Value) -> Value
     let left = infer(start, operand(n, 1));
     let after = Value_state(left);
     let right = infer(resume(after, start), operand(n, 2));
-    let joined = need(Value(Value_state(right), Value_ty(left)), n, Value_ty(right));
+    let joined = need(
+        Value(Value_state(right), Value_ty(left)),
+        n,
+        Value_ty(right)
+    );
     Value(
-        unchanged(joined, n, Context_remaining(after), "branches consume different linear values"),
+        unchanged(
+            joined,
+            n,
+            Context_remaining(after),
+            "branches consume different linear values"
+        ),
         Value_ty(left)
     )
 }

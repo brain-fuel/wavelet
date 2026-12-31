@@ -110,22 +110,28 @@ fn bytes(data: U8Buffer) -> Bool
 
 fn words(data: U8Buffer) -> Bool
 {
-    u8Len(data) == 12 && u8Get(data, 1) == 128 && u8Get(data, 8) == 255 && u8Get(data, 10) == 55
-        && u8Get(data, 11) == 254
+    u8Len(data) == 12 && u8Get(data, 1) == 128 && u8Get(data, 8) == 255
+        && u8Get(data, 10) == 55 && u8Get(data, 11) == 254
 }
 
 fn channels(t: Texture) -> Bool
 {
-    uploadR8(t, 3, 2, channelData()) && sampling(t, Linear(), Mirror(), Repeat())
-        && bytes(readR8(t)) && !uploadR16(t, 3, 2, channelData())
-        && uploadR16(t, 3, 2, elevations()) && words(readR16(t)) && u8Len(readR8(t)) == 0
+    uploadR8(t, 3, 2, channelData())
+        && sampling(t, Linear(), Mirror(), Repeat()) && bytes(readR8(t))
+        && !uploadR16(t, 3, 2, channelData())
+        && uploadR16(t, 3, 2, elevations()) && words(readR16(t))
+        && u8Len(readR8(t)) == 0
         && !sampling(t, Linear(), ClampEdge(), ClampEdge())
         && sampling(t, Nearest(), ClampEdge(), ClampEdge())
 }
 
 fn axis(n: Text) -> Expr
 {
-    Choose(Combine(Equal(), symbol("gl_VertexID"), literal(n)), literal("3."), literal("-1."))
+    Choose(
+        Combine(Equal(), symbol("gl_VertexID"), literal(n)),
+        literal("3."),
+        literal("-1.")
+    )
 }
 
 fn vertex() -> Text
@@ -133,7 +139,11 @@ fn vertex() -> Text
     let point = Vec2(axis("1"), axis("2"));
     let position = assign("gl_Position", QuadPosition(point, literal("0.")));
     let uv = assign("uv", xy(".5", ".5"));
-    shader(false, varyingOut(Smooth(), Float2(), "uv"), text_concat(position, uv))
+    shader(
+        false,
+        varyingOut(Smooth(), Float2(), "uv"),
+        text_concat(position, uv)
+    )
 }
 
 fn fragment() -> Text
@@ -150,14 +160,17 @@ fn shade(c: Context, t: Texture) -> Bool
 {
     let p = pipeline(c, vertex(), fragment());
     let black = Color(f(0), f(0), f(0), f(1));
-    viewport(c, 0, 0, 4, 4) && depth(c, true) && depthState(c, DepthLess(), true)
-        && clear(c, black, true) && activate(p) && bindTexture(t) && integer(p, "heights", 2)
-        && draw(c, Triangles(), 0, 3, 1) && u8Get(readRGBA(c, 2, 2, 1, 1), 0) == 255
+    viewport(c, 0, 0, 4, 4) && depth(c, true)
+        && depthState(c, DepthLess(), true) && clear(c, black, true)
+        && activate(p) && bindTexture(t) && integer(p, "heights", 2)
+        && draw(c, Triangles(), 0, 3, 1)
+        && u8Get(readRGBA(c, 2, 2, 1, 1), 0) == 255
 }
 
 fn render(c: Context, t: Texture, target: Target) -> Bool
 {
-    activateTarget(target) && words(readR16(t)) && shade(c, t) && screen(c) && releaseTarget(target)
+    activateTarget(target) && words(readR16(t)) && shade(c, t) && screen(c)
+        && releaseTarget(target)
 }
 
 fn run(c: Context) -> Bool
@@ -197,8 +210,9 @@ fn main() -> Bool
     let root = find("app");
     let display = create("canvas");
     let status = create("p");
-    let ok = setAttr(display, "id", "terrain") && append(root, display) && append(root, status)
-        && subscribed(onContextLoss(display)) && subscribed(onContextRestore(display)) && check();
+    let ok = setAttr(display, "id", "terrain") && append(root, display)
+        && append(root, status) && subscribed(onContextLoss(display))
+        && subscribed(onContextRestore(display)) && check();
     setText(
         status,
         if ok

@@ -257,7 +257,14 @@ fn float3(p: Program, name: Text, x: Float64, y: Float64, z: Float64) -> Bool
     set3(Program_owner(p), Program_key(p), name, x, y, z)
 }
 
-fn float4(p: Program, name: Text, x: Float64, y: Float64, z: Float64, w: Float64) -> Bool
+fn float4(
+    p: Program,
+    name: Text,
+    x: Float64,
+    y: Float64,
+    z: Float64,
+    w: Float64
+) -> Bool
 {
     set4(Program_owner(p), Program_key(p), name, x, y, z, w)
 }
@@ -293,10 +300,18 @@ fn indices(c: Context, data: U8Buffer, dynamic: Bool) -> IndexBuffer
     IndexBuffer(owner, key)
 }
 
-fn attribute(b: VertexBuffer, location: Int, size: Int, stride: Int, offset: Int, divisor: Int) -> Bool
+fn attribute(
+    b: VertexBuffer,
+    location: Int,
+    size: Int,
+    stride: Int,
+    offset: Int,
+    divisor: Int
+) -> Bool
     requires
     {
-        location >= 0 && size >= 1 && size <= 4 && stride >= 0 && offset >= 0 && divisor >= 0
+        location >= 0 && size >= 1 && size <= 4 && stride >= 0 && offset >= 0
+            && divisor >= 0
     }
 {
     attributeGL(
@@ -328,7 +343,13 @@ fn bindTexture(t: Texture) -> Bool
 fn uploadImage(t: Texture, id: Text, mipmap: Bool) -> Bool
 {
     Texture_owner(t) > 0 && Texture_key(t) > 0
-        && imageGL(Texture_owner(t), Texture_key(t), Texture_slot(t), id, mipmap)
+        && imageGL(
+        Texture_owner(t),
+        Texture_key(t),
+        Texture_slot(t),
+        id,
+        mipmap
+    )
 }
 
 fn uploadRGBA(t: Texture, w: Int, h: Int, data: U8Buffer, mipmap: Bool) -> Bool
@@ -337,7 +358,15 @@ fn uploadRGBA(t: Texture, w: Int, h: Int, data: U8Buffer, mipmap: Bool) -> Bool
         w > 0 && h > 0 && u8Len(data) == 4 * w * h
     }
 {
-    pixelsGL(Texture_owner(t), Texture_key(t), Texture_slot(t), w, h, data, mipmap)
+    pixelsGL(
+        Texture_owner(t),
+        Texture_key(t),
+        Texture_slot(t),
+        w,
+        h,
+        data,
+        mipmap
+    )
 }
 
 fn mode(kind: Primitive) -> Int
@@ -354,7 +383,8 @@ fn mode(kind: Primitive) -> Int
     )
 }
 
-fn draw(c: Context, kind: Primitive, first: Int, count: Int, instances: Int) -> Bool
+fn draw(c: Context, kind: Primitive, first: Int, count: Int, instances: Int) ->
+    Bool
     requires
     {
         first >= 0 && count >= 0 && instances >= 0
@@ -363,13 +393,26 @@ fn draw(c: Context, kind: Primitive, first: Int, count: Int, instances: Int) -> 
     issue(Context_id(c), mode(kind), first, count, instances)
 }
 
-fn drawIndexed(b: IndexBuffer, kind: Primitive, offset: Int, count: Int, instances: Int) -> Bool
+fn drawIndexed(
+    b: IndexBuffer,
+    kind: Primitive,
+    offset: Int,
+    count: Int,
+    instances: Int
+) -> Bool
     requires
     {
         offset >= 0 && count >= 0 && instances >= 0
     }
 {
-    indexed(IndexBuffer_owner(b), IndexBuffer_key(b), mode(kind), offset, count, instances)
+    indexed(
+        IndexBuffer_owner(b),
+        IndexBuffer_key(b),
+        mode(kind),
+        offset,
+        count,
+        instances
+    )
 }
 
 fn readRGBA(c: Context, x: Int, y: Int, w: Int, h: Int) -> U8Buffer

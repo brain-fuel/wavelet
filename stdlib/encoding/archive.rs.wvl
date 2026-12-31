@@ -175,11 +175,23 @@ fn crc(t: Table, v: View, c: Int, i: Int, end: Int) -> Int
     {
         if end - i > 64
         {
-            crc(t, v, crc(t, v, c, i, i + (end - i) / 2), i + (end - i) / 2, end)
+            crc(
+                t,
+                v,
+                crc(t, v, c, i, i + (end - i) / 2),
+                i + (end - i) / 2,
+                end
+            )
         }
         else
         {
-            crc(t, v, xor(c / 256, Table_get(t, xor(c % 256, octet(v, i)))), i + 1, end)
+            crc(
+                t,
+                v,
+                xor(c / 256, Table_get(t, xor(c % 256, octet(v, i)))),
+                i + 1,
+                end
+            )
         }
     }
 }
@@ -222,8 +234,8 @@ fn path(v: View, i: Int, start: Int) -> Bool
 
 fn safe(c: Int) -> Bool
 {
-    (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 46 || c == 95
-        || c == 45
+    (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57)
+        || c == 46 || c == 95 || c == 45
 }
 
 fn segment(v: View, a: Int, b: Int) -> Bool
@@ -259,10 +271,17 @@ fn add(s: Walk, item: Entry, next: Int, local: Int) -> Walk
 {
     let names = Names_insert(Walk_names(s), Entry_name(item));
     let items = Entries_push(Index_members(Walk_result(s)), item);
-    Walk(Index(items, ""), names, next, local, Walk_budget(s) - View_length(Entry_data(item)))
+    Walk(
+        Index(items, ""),
+        names,
+        next,
+        local,
+        Walk_budget(s) - View_length(Entry_data(item))
+    )
 }
 
-fn localRecord(a: Scan, s: Walk, v: View, i: Int, key: Text, n: Int) -> Walk needs { State }
+fn localRecord(a: Scan, s: Walk, v: View, i: Int, key: Text, n: Int) -> Walk
+    needs { State }
 {
     let h = Walk_local(s);
     let p = h + 30 + u(v, h + 26) + u(v, h + 28);
@@ -270,8 +289,9 @@ fn localRecord(a: Scan, s: Walk, v: View, i: Int, key: Text, n: Int) -> Walk nee
     let data = window(v, p, m);
     let next = i + 46 + u(v, i + 28) + u(v, i + 30) + u(v, i + 32);
     if !available(v, h, 30) || w(v, h) != 67324752 || w(v, i + 42) != h
-        || u(v, h + 6) != u(v, i + 8) || u(v, h + 8) != u(v, i + 10) || w(v, h + 18) != m
-        || w(v, h + 22) != n || w(v, h + 14) != w(v, i + 16) || name(v, h + 30, u(v, h + 26)) != key
+        || u(v, h + 6) != u(v, i + 8) || u(v, h + 8) != u(v, i + 10)
+        || w(v, h + 18) != m || w(v, h + 22) != n
+        || w(v, h + 14) != w(v, i + 16) || name(v, h + 30, u(v, h + 26)) != key
     {
         fail(s, "ZIP headers disagree")
     }
@@ -288,7 +308,15 @@ fn localRecord(a: Scan, s: Walk, v: View, i: Int, key: Text, n: Int) -> Walk nee
     }
 }
 
-fn verifyMember(a: Scan, s: Walk, key: Text, raw: View, i: Int, next: Int, end: Int) -> Walk needs { State }
+fn verifyMember(
+    a: Scan,
+    s: Walk,
+    key: Text,
+    raw: View,
+    i: Int,
+    next: Int,
+    end: Int
+) -> Walk needs { State }
 {
     let v = Scan_file(a);
     let data = if u(v, i + 10) == 0
@@ -332,7 +360,8 @@ fn member(a: Scan, s: Walk, v: View, i: Int) -> Walk needs { State }
 {
     let key = name(v, i + 46, u(v, i + 28));
     let n = w(v, i + 24);
-    let wide = n == 4294967295 || w(v, i + 20) == 4294967295 || w(v, i + 42) == 4294967295;
+    let wide = n == 4294967295 || w(v, i + 20) == 4294967295
+        || w(v, i + 42) == 4294967295;
     if wide || i + 46 > Scan_end(a) || w(v, i) != 33639248 || u(v, i + 34) != 0
     {
         fail(s, "invalid ZIP directory entry")
@@ -421,7 +450,8 @@ fn unpack(v: View, maxEntries: Int, maxBytes: Int) -> Index needs { State }
     openZip(v, maxEntries, maxBytes, true)
 }
 
-fn openZip(v: View, maxEntries: Int, maxBytes: Int, compressed: Bool) -> Index needs { State }
+fn openZip(v: View, maxEntries: Int, maxBytes: Int, compressed: Bool) -> Index
+    needs { State }
 {
     let i = View_length(v) - 22;
     let n = u(v, i + 10);
@@ -442,7 +472,11 @@ fn openZip(v: View, maxEntries: Int, maxBytes: Int, compressed: Bool) -> Index n
         }
         else
         {
-            directory(Scan(v, p, i, table(Table_empty(), 0), compressed), n, maxBytes)
+            directory(
+                Scan(v, p, i, table(Table_empty(), 0), compressed),
+                n,
+                maxBytes
+            )
         }
     }
 }
@@ -478,7 +512,11 @@ fn bits(v: View, i: Int, n: Int) -> Int
         {
             if n > 8 - i % 8
             {
-                octet(v, i / 8) / power(i % 8) + power(k) * bits(v, i + k, n - k)
+                octet(v, i / 8) / power(i % 8) + power(k) * bits(
+                    v,
+                    i + k,
+                    n - k
+                )
             }
             else
             {
@@ -488,7 +526,8 @@ fn bits(v: View, i: Int, n: Int) -> Int
     }
 }
 
-fn assign(t: Codes, a: Table, k: Int, i: Int, stop: Int, start: Int, code: Int) -> Codes
+fn assign(t: Codes, a: Table, k: Int, i: Int, stop: Int, start: Int, code: Int)
+    -> Codes
 {
     if i >= stop
     {
@@ -502,7 +541,15 @@ fn assign(t: Codes, a: Table, k: Int, i: Int, stop: Int, start: Int, code: Int) 
         }
         else
         {
-            assign(Codes_put(t, power(k) + code, i - start), a, k, i + 1, stop, start, code + 1)
+            assign(
+                Codes_put(t, power(k) + code, i - start),
+                a,
+                k,
+                i + 1,
+                stop,
+                start,
+                code + 1
+            )
         }
     }
 }
@@ -510,7 +557,15 @@ fn assign(t: Codes, a: Table, k: Int, i: Int, stop: Int, start: Int, code: Int) 
 // A key stores a leading one followed by the bits of a code.
 // At depth 15, a complete tree fills all 32768 slots. The distance
 // alphabet may be empty. A single symbol uses a one-bit code.
-fn canonical(t: Codes, a: Table, lo: Int, hi: Int, k: Int, code: Int, single: Bool) -> Tree
+fn canonical(
+    t: Codes,
+    a: Table,
+    lo: Int,
+    hi: Int,
+    k: Int,
+    code: Int,
+    single: Bool
+) -> Tree
 {
     let next = assign(t, a, k, lo, hi, lo, code);
     let stop = code + Codes_len(next) - Codes_len(t);
@@ -524,7 +579,11 @@ fn canonical(t: Codes, a: Table, lo: Int, hi: Int, k: Int, code: Int, single: Bo
         {
             Tree(
                 next,
-                stop == power(k) || (single && (stop == 16384 || stop == 0) && Codes_len(next) <= 1)
+                stop == power(k)
+                    || (
+                    single && (stop == 16384 || stop == 0)
+                        && Codes_len(next) <= 1
+                )
             )
         }
         else
@@ -573,7 +632,11 @@ fn fill(a: Table, n: Int, k: Int) -> Table
 fn fixed(i: Int) -> Trees
 {
     let a = fill(fill(fill(fill(Table_empty(), 144, 8), 112, 9), 24, 7), 8, 8);
-    Trees(tree(a, 0, 288, true), tree(fill(Table_empty(), 32, 5), 0, 32, true), i)
+    Trees(
+        tree(a, 0, 288, true),
+        tree(fill(Table_empty(), 32, 5), 0, 32, true),
+        i
+    )
 }
 
 fn orderCode(i: Int) -> Int
@@ -719,7 +782,12 @@ fn dynamic(v: View, i: Int) -> Trees
 
 fn decodeTrees(v: View, i: Int, l: Int, d: Int, k: Int, p: Int) -> Trees
 {
-    let t = tree(alphabet(v, i + 14, 0, k, fill(Table_empty(), 19, 0)), 0, 19, false);
+    let t = tree(
+        alphabet(v, i + 14, 0, k, fill(Table_empty(), 19, 0)),
+        0,
+        19,
+        false
+    );
     let a = lengths(v, Tree_codes(t), p, l + d, Table_empty());
     let w = Lengths_widths(a);
     if !Tree_valid(t) || Lengths_pos(a) < 0 || Table_get(w, 256) == 0
@@ -839,7 +907,12 @@ fn backref(s: Stream, o: Output, t: Trees, c: Int, i: Int) -> Output
 
 fn step(s: Stream, o: Output, t: Trees) -> Output
 {
-    let a = symbol(Stream_source(s), Tree_codes(Trees_literal(t)), Output_pos(o), 1);
+    let a = symbol(
+        Stream_source(s),
+        Tree_codes(Trees_literal(t)),
+        Output_pos(o),
+        1
+    );
     let c = Symbol_value(a);
     let p = Symbol_pos(a);
     if c < 0 || c > 285 || (c < 256 && Output_size(o) == Stream_limit(s))
@@ -910,13 +983,17 @@ fn rawBlock(s: Stream, o: Output, i: Int) -> Output
 {
     let v = Stream_source(s);
     let n = u(v, i);
-    if !available(v, i, 4 + n) || n + u(v, i + 2) != 65535 || n > Stream_limit(s) - Output_size(o)
+    if !available(v, i, 4 + n) || n + u(v, i + 2) != 65535
+        || n > Stream_limit(s) - Output_size(o)
     {
         with_Output_pos(o, -1)
     }
     else
     {
-        with_Output_done(with_Output_pos(literals(o, v, i + 4, n),(i + 4 + n) * 8), true)
+        with_Output_done(
+            with_Output_pos(literals(o, v, i + 4, n),(i + 4 + n) * 8),
+            true
+        )
     }
 }
 
@@ -955,7 +1032,12 @@ fn codedBlock(s: Stream, o: Output, i: Int, kind: Int) -> Output
     }
     else
     {
-        codes(s, with_Output_pos(o, Trees_pos(t)), t, Stream_limit(s) - Output_size(o) + 1)
+        codes(
+            s,
+            with_Output_pos(o, Trees_pos(t)),
+            t,
+            Stream_limit(s) - Output_size(o) + 1
+        )
     }
 }
 
@@ -1016,7 +1098,8 @@ fn inflate(v: View, n: Int) -> View needs { State }
 {
     let out = Output(Chunks_empty(), Table_empty(), 0, 0, false);
     let result = blocks(Stream(v, n), out, View_length(v));
-    if !Output_done(result) || Output_size(result) != n || Output_pos(result) < 0
+    if !Output_done(result) || Output_size(result) != n
+        || Output_pos(result) < 0
         || (Output_pos(result) + 7) / 8 != View_length(v)
     {
         window(v, 0, -1)

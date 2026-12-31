@@ -104,7 +104,14 @@ fn wrap(mode: Wrap) -> Int
 fn sampling(t: Texture, filter: Filter, x: Wrap, y: Wrap) -> Bool
 {
     let linear = cases(filter, Linear(), true, Nearest(), false);
-    filterGL(Texture_owner(t), Texture_key(t), Texture_slot(t), linear, wrap(x), wrap(y))
+    filterGL(
+        Texture_owner(t),
+        Texture_key(t),
+        Texture_slot(t),
+        linear,
+        wrap(x),
+        wrap(y)
+    )
 }
 
 fn colorTarget(t: Texture) -> Target

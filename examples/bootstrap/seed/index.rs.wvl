@@ -57,7 +57,8 @@ struct Scan
     total: Int
 }
 
-fn accept(scan: Scan, line: Text, end: Int, spans: Buffer) -> Scan needs { State }
+fn accept(scan: Scan, line: Text, end: Int, spans: Buffer) -> Scan needs {\
+| State }
 {
     let start = Scan_start(scan) + 3;
     let width = checked_span(start, Scan_start(scan) + end);
@@ -73,11 +74,15 @@ fn collect(scan: Scan, line: Text, spans: Buffer) -> Scan needs { State }
     cases(
         parsed,
         Ok(end), accept(scan, line, end, spans),
-        Err(error), with_Scan_errors(scan, Errors_push(Scan_errors(scan), error))
+        Err(error), with_Scan_errors(
+            scan,
+            Errors_push(Scan_errors(scan), error)
+        )
     )
 }
 
-fn newline(scan: Scan, input: Bytes, stop: Int, spans: Buffer) -> Scan needs { State }
+fn newline(scan: Scan, input: Bytes, stop: Int, spans: Buffer) -> Scan needs {
+    State }
 {
     let line = raw_line(input, Scan_start(scan), stop);
     let next = if starts_definition(line)
@@ -92,7 +97,8 @@ fn newline(scan: Scan, input: Bytes, stop: Int, spans: Buffer) -> Scan needs { S
 }
 
 // Divide the byte interval before visiting it. Lines may cross any split.
-fn visit(input: Bytes, lo: Int, hi: Int, scan: Scan, spans: Buffer) -> Scan needs { State }
+fn visit(input: Bytes, lo: Int, hi: Int, scan: Scan, spans: Buffer) -> Scan
+    needs { State }
 {
     if hi - lo <= 64
     {
@@ -104,13 +110,15 @@ fn visit(input: Bytes, lo: Int, hi: Int, scan: Scan, spans: Buffer) -> Scan need
     }
 }
 
-fn split(input: Bytes, lo: Int, hi: Int, middle: Int, scan: Scan, spans: Buffer) -> Scan needs { State }
+fn split(input: Bytes, lo: Int, hi: Int, middle: Int, scan: Scan, spans: Buffer)
+    -> Scan needs { State }
 {
     let first = visit(input, lo, middle, scan, spans);
     visit(input, middle, hi, first, spans)
 }
 
-fn leaf(input: Bytes, i: Int, stop: Int, scan: Scan, spans: Buffer) -> Scan needs { State }
+fn leaf(input: Bytes, i: Int, stop: Int, scan: Scan, spans: Buffer) -> Scan
+    needs { State }
 {
     if i == stop
     {
@@ -145,7 +153,8 @@ fn summary(scan: Scan, index: Bytes) -> Text
     let errors = Scan_errors(scan);
     let table = Scan_index(scan);
     let total = Scan_total(scan);
-    let counts = text_concat(field(total), field(Names_len(Index_names(table))));
+    let counts = text_concat(field(total), field(Names_len(Index_names(table)))\
+|);
     let offsets = text_concat(field(repeated(table)), field(last_stop(index)));
     let first = if Errors_len(errors) > 0
     {

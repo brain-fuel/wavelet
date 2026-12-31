@@ -1,6 +1,7 @@
 // Phases are leading whitespace (0), code (1), trailing comment (2),
 // comment-only (3), and Python indentation containing a tab (4).
-fn end_line(style: Int, i: Int, line: Int, col: Int, phase: Int, gap: Int) -> Int needs { Console }
+fn end_line(style: Int, i: Int, line: Int, col: Int, phase: Int, gap: Int) ->
+    Int needs { Console }
 {
     let add = style != 1 && style != 6 && (phase == 1 || phase == 2);
     let marked = if add
@@ -31,13 +32,15 @@ fn end_line(style: Int, i: Int, line: Int, col: Int, phase: Int, gap: Int) -> In
     }
 }
 
-fn consume(style: Int, i: Int, line: Int, col: Int, tag: Int, stop: Int) -> Int needs { Console }
+fn consume(style: Int, i: Int, line: Int, col: Int, tag: Int, stop: Int) -> Int
+    needs { Console }
 {
     let sent = send_span(tag, i, stop, line, col);
     scan_next(style, stop, line, col + (stop - i), 1)
 }
 
-fn consume_number(style: Int, i: Int, line: Int, col: Int, stop: Int) -> Int needs { Console }
+fn consume_number(style: Int, i: Int, line: Int, col: Int, stop: Int) -> Int
+    needs { Console }
 {
     if stop < 0
     {
@@ -49,7 +52,8 @@ fn consume_number(style: Int, i: Int, line: Int, col: Int, stop: Int) -> Int nee
     }
 }
 
-fn token_at(style: Int, i: Int, line: Int, col: Int, width: Int) -> Int needs { Console }
+fn token_at(style: Int, i: Int, line: Int, col: Int, width: Int) -> Int needs {
+    Console }
 {
     let b = source_byte(i);
     if word_head(b)
@@ -97,7 +101,8 @@ fn token_at(style: Int, i: Int, line: Int, col: Int, width: Int) -> Int needs { 
     }
 }
 
-fn begin_token(style: Int, i: Int, line: Int, col: Int, phase: Int, width: Int) -> Int needs { Console }
+fn begin_token(style: Int, i: Int, line: Int, col: Int, phase: Int, width: Int)
+    -> Int needs { Console }
 {
     let layout = if phase == 4
     {
@@ -124,7 +129,8 @@ fn begin_token(style: Int, i: Int, line: Int, col: Int, phase: Int, width: Int) 
     }
 }
 
-fn read_one(style: Int, i: Int, line: Int, col: Int, phase: Int, width: Int) -> Int needs { Console }
+fn read_one(style: Int, i: Int, line: Int, col: Int, phase: Int, width: Int) ->
+    Int needs { Console }
 {
     let b = source_byte(i);
     if width == 0
@@ -184,7 +190,8 @@ fn read_one(style: Int, i: Int, line: Int, col: Int, phase: Int, width: Int) -> 
     }
 }
 
-fn scan_next(style: Int, i: Int, line: Int, col: Int, phase: Int) -> Int needs { Console }
+fn scan_next(style: Int, i: Int, line: Int, col: Int, phase: Int) -> Int needs {
+    Console }
 {
     let gap = line_break(i);
     if gap > 0 || source_byte(i) < 0

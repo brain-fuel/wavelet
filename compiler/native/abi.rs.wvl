@@ -31,7 +31,10 @@ fn begin_frame(arm: Bool, slots: Int) -> Image needs { State }
     let space = (slots + 1) / 2 * 16;
     if arm
     {
-        word32(word32(word32(out, 2847898621), 2432697341), 3506439167 + space * 1024)
+        word32(
+            word32(word32(out, 2847898621), 2432697341),
+            3506439167 + space * 1024
+        )
     }
     else
     {
@@ -84,7 +87,8 @@ fn register(index: Int, arm: Bool) -> Int
     }
 }
 
-fn memory(out: Image, slot: Int, index: Int, store: Bool) -> Image needs { State }
+fn memory(out: Image, slot: Int, index: Int, store: Bool) -> Image needs {\
+| State }
 {
     let arm = Image_arm(out);
     let r = register(index, arm);
@@ -263,7 +267,11 @@ fn skip_x86(out: Image, condition: Text, size: Int) -> Image needs { State }
 
 fn guarded(out: Image, condition: Text, error: Int) -> Image needs { State }
 {
-    let invalid = runtime(immediate(empty_image(Image_arm(out)), error), "wvl_fail", 1);
+    let invalid = runtime(
+        immediate(empty_image(Image_arm(out)), error),
+        "wvl_fail",
+        1
+    );
     join_image(skip(out, condition, Image_size(invalid)), invalid)
 }
 

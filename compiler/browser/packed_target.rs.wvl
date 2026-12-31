@@ -16,81 +16,124 @@ fn join(a: Text, b: Text, c: Text) -> Text
 fn table() -> Text
 {
     let a =
-        "(()=>{const types=[Uint8Array,Int8Array,Uint16Array,Int16Array,Uint32Array,Int32Array,Float32Array,Float64Array];\n";
+        "(()=>{const types=[Uint8Array,Int8Array,Uint16Array,Int16Array,Uint32A\
+|rray,Int32Array,Float32Array,Float64Array];\n";
     let b =
-        "const min=[0,-128,0,-32768,0,-2147483648],max=[255,127,65535,32767,4294967295,2147483647];\n";
+        "const min=[0,-128,0,-32768,0,-2147483648],max=[255,127,65535,32767,429\
+|4967295,2147483647];\n";
     let c =
-        "const pool=new Map(),little=new Uint8Array(new Uint16Array([1]).buffer)[0]===1;let next=1n,closed=false;\n";
-    let d = "if(typeof $dispose==='function')$dispose(()=>{closed=true;pool.clear()});\n";
+        "const pool=new Map(),little=new Uint8Array(new Uint16Array([1]).buffer\
+|)[0]===1;let next=1n,closed=false;\n";
+    let d =
+        "if(typeof $dispose==='function')$dispose(()=>{closed=true;pool.clear()\
+|});\n";
     let e =
-        "function get(key,mutable=false){const e=pool.get(key);return e?.mutable===mutable?e:null}\n";
+        "function get(key,mutable=false){const e=pool.get(key);return\
+| e?.mutable===mutable?e:null}\n";
     let h =
-        "function keep(type,data,mutable=false){if(!data||closed)return 0n;const id=next++;pool.set(id,{type,data,mutable});return id}\n";
+        "function keep(type,data,mutable=false){if(!data||closed)return\
+| 0n;const id=next++;pool.set(id,{type,data,mutable});return id}\n";
     join(join(a, b, c), d, cat(e, h))
 }
 
 fn checks() -> Text
 {
     let a =
-        "function valid(type,x){return Number.isFinite(x)&&(type===7||type===6&&Number.isFinite(Math.fround(x))||type<6&&Number.isInteger(x)&&x>=min[type]&&x<=max[type])}\n";
+        "function valid(type,x){return Number.isFinite(x)&&(type===7||type===6&\
+|&Number.isFinite(Math.fround(x))||type<6&&Number.isInteger(x)&&x>=min[type]&&x\
+|<=max[type])}\n";
     let b =
-        "function alloc(type,n){const T=types[type];return !closed&&T&&Number.isSafeInteger(n)&&n>=0&&n<=67108864/T.BYTES_PER_ELEMENT?new T(n):null}\n";
-    let c = "function range(e,a,b){return !!e&&a>=0n&&b>=a&&b<=e.data.length}\n";
-    let d = "function packSize(key,w){return BigInt(get(key,w)?.data.length??-1)}\n";
+        "function alloc(type,n){const T=types[type];return !closed&&T&&Number.i\
+|sSafeInteger(n)&&n>=0&&n<=67108864/T.BYTES_PER_ELEMENT?new T(n):null}\n";
+    let c = "function range(e,a,b){return !!e&&a>=0n&&b>=a&&b<=e.data.length}\n\
+|";
+    let d =
+        "function packSize(key,w){return BigInt(get(key,w)?.data.length??-1)}\n\
+|";
     let h =
-        "function packOpen(k,n){const type=Number(k);return keep(type,alloc(type,Number(n)),true)}\n";
-    let i = "function packClose(key,w){return !!get(key,w)&&pool.delete(key)}\n";
+        "function packOpen(k,n){const type=Number(k);return keep(type,alloc(typ\
+|e,Number(n)),true)}\n";
+    let i = "function packClose(key,w){return !!get(key,w)&&pool.delete(key)}\n\
+|";
     join(join(a, b, c), d, cat(h, i))
 }
 
 fn edit() -> Text
 {
     let a =
-        "function packFill(key,a,b,x){const e=get(key,true);if(!range(e,a,b)||!valid(e.type,x))return false;e.data.fill(x,Number(a),Number(b));return true}\n";
+        "function packFill(key,a,b,x){const e=get(key,true);if(!range(e,a,b)||!\
+|valid(e.type,x))return false;e.data.fill(x,Number(a),Number(b));return\
+| true}\n";
     let b =
-        "function packCopy(key,offset,source){const e=get(key,true),s=get(source);if(!s||!e||e.type!==s.type||offset<0n||offset>e.data.length-s.data.length)return false;e.data.set(s.data,Number(offset));return true}\n";
+        "function packCopy(key,offset,source){const e=get(key,true),s=get(sourc\
+|e);if(!s||!e||e.type!==s.type||offset<0n||offset>e.data.length-s.data.length)r\
+|eturn false;e.data.set(s.data,Number(offset));return true}\n";
     let c =
-        "function packSeal(key){const e=get(key,true);if(!e)return 0n;pool.delete(key);return keep(e.type,e.data)}\n";
+        "function packSeal(key){const e=get(key,true);if(!e)return\
+| 0n;pool.delete(key);return keep(e.type,e.data)}\n";
     let d =
-        "function packSlice(key,a,b){const e=get(key);return range(e,a,b)?keep(e.type,e.data.subarray(Number(a),Number(b))):0n}\n";
+        "function packSlice(key,a,b){const e=get(key);return\
+| range(e,a,b)?keep(e.type,e.data.subarray(Number(a),Number(b))):0n}\n";
     let h =
-        "function packRead(key,i){const e=get(key);if(!e||i<0n||i>=e.data.length)throw RangeError('invalid packed read');return e.data[Number(i)]}\n";
+        "function packRead(key,i){const e=get(key);if(!e||i<0n||i>=e.data.lengt\
+|h)throw RangeError('invalid packed read');return e.data[Number(i)]}\n";
     join(join(a, b, c), d, h)
 }
 
 fn exchange() -> Text
 {
     let a =
-        "function ordered(raw,w){const data=new Uint8Array(raw);if(!little&&w>1)for(let i=0;i<data.length;i+=w)data.subarray(i,i+w).reverse();return data}\n";
+        "function ordered(raw,w){const data=new Uint8Array(raw);if(!little&&w>1\
+|)for(let i=0;i<data.length;i+=w)data.subarray(i,i+w).reverse();return data}\n";
     let b =
-        "function packImport(k,raw){const type=Number(k),T=types[type];if(!T||raw.length>67108864||raw.length%T.BYTES_PER_ELEMENT)return 0n;const data=new T(ordered(raw,T.BYTES_PER_ELEMENT).buffer);\n";
-    let c = "if(type>=6&&!data.every(Number.isFinite))return 0n;return keep(type,data)}\n";
+        "function packImport(k,raw){const type=Number(k),T=types[type];if(!T||r\
+|aw.length>67108864||raw.length%T.BYTES_PER_ELEMENT)return 0n;const data=new\
+| T(ordered(raw,T.BYTES_PER_ELEMENT).buffer);\n";
+    let c =
+        "if(type>=6&&!data.every(Number.isFinite))return 0n;return\
+| keep(type,data)}\n";
     let d =
-        "function packExport(key){const data=get(key)?.data;if(!data)return new Uint8Array(0);return ordered(new Uint8Array(data.buffer,data.byteOffset,data.byteLength),data.BYTES_PER_ELEMENT)}\n";
-    let e = "function packToF64(key){return new Float64Array(get(key)?.data??0)}\n";
+        "function packExport(key){const data=get(key)?.data;if(!data)return new\
+| Uint8Array(0);return ordered(new Uint8Array(data.buffer,data.byteOffset,data.\
+|byteLength),data.BYTES_PER_ELEMENT)}\n";
+    let e =
+        "function packToF64(key){return new Float64Array(get(key)?.data??0)}\n";
     join(join(a, b, c), d, e)
 }
 
 fn transform() -> Text
 {
     let a =
-        "function mapped(input,type,scale,bias){if(!input||!Number.isFinite(scale)||!Number.isFinite(bias))return 0n;const out=alloc(type,input.length);if(!out)return 0n;\n";
+        "function mapped(input,type,scale,bias){if(!input||!Number.isFinite(sca\
+|le)||!Number.isFinite(bias))return 0n;const out=alloc(type,input.length);if(!o\
+|ut)return 0n;\n";
     let b =
-        "for(let i=0;i<input.length;i++){const x=scale===1&&bias===0?input[i]:input[i]*scale+bias;if(!valid(type,x))return 0n;out[i]=x}return keep(type,out)}\n";
+        "for(let i=0;i<input.length;i++){const x=scale===1&&bias===0?input[i]:i\
+|nput[i]*scale+bias;if(!valid(type,x))return 0n;out[i]=x}return\
+| keep(type,out)}\n";
     let c =
-        "function packXY(key,xx,xy,dx,yx,yy,dy){const src=get(key)?.data;if(!src||src.length%2||![xx,xy,dx,yx,yy,dy].every(Number.isFinite))return 0n;const out=alloc(7,src.length);if(!out)return 0n;\n";
+        "function packXY(key,xx,xy,dx,yx,yy,dy){const src=get(key)?.data;if(!sr\
+|c||src.length%2||![xx,xy,dx,yx,yy,dy].every(Number.isFinite))return 0n;const\
+| out=alloc(7,src.length);if(!out)return 0n;\n";
     let d =
-        "for(let i=0;i<src.length;i+=2){const x=src[i],y=src[i+1];out[i]=xx*x+xy*y+dx;out[i+1]=yx*x+yy*y+dy;if(!Number.isFinite(out[i])||!Number.isFinite(out[i+1]))return 0n}return keep(7,out)}\n";
+        "for(let i=0;i<src.length;i+=2){const x=src[i],y=src[i+1];out[i]=xx*x+x\
+|y*y+dx;out[i+1]=yx*x+yy*y+dy;if(!Number.isFinite(out[i])||!Number.isFinite(out\
+|[i+1]))return 0n}return keep(7,out)}\n";
     cat(cat(a, b), cat(c, d))
 }
 
 fn api() -> Text
 {
     let a =
-        "return Object.freeze({packOpen,packClose,packSize,packSeal,packRead,packSlice,packCopy,packFill,packImport,packExport,packToF64,packToU8:packExport,packXY,\n";
+        "return Object.freeze({packOpen,packClose,packSize,packSeal,packRead,pa\
+|ckSlice,packCopy,packFill,packImport,packExport,packToF64,packToU8:packExport,\
+|packXY,\n";
     let b =
-        "packKind:key=>BigInt(get(key)?.type??-1),packFromF64:(k,data)=>mapped(data,Number(k),1,0),\n";
-    let c = "packMap:(key,k,scale,bias)=>mapped(get(key)?.data,Number(k),scale,bias)})})()";
+        "packKind:key=>BigInt(get(key)?.type??-1),packFromF64:(k,data)=>mapped(\
+|data,Number(k),1,0),\n";
+    let c =
+        "packMap:(key,k,scale,bias)=>mapped(get(key)?.data,Number(k),scale,bias\
+|)})})()";
     join(a, b, c)
 }
 

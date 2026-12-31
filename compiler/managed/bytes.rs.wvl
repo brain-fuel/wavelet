@@ -118,7 +118,8 @@ fn slot_jvm(out: Buffer, op: Int, i: Int) -> Buffer needs { State }
     }
 }
 
-fn slot(t: Target, out: Buffer, read_slot: Bool, index: Int) -> Buffer needs { State }
+fn slot(t: Target, out: Buffer, read_slot: Bool, index: Int) -> Buffer needs {
+    State }
 {
     let argc = Target_args(t);
     let arg = index < argc;
@@ -400,7 +401,8 @@ fn layout(t: Target, s: Stream, i: Int, state: Layout) -> Layout needs { State }
     }
 }
 
-fn place(t: Target, s: Stream, i: Int, state: Layout, ins: Instruction) -> Layout needs { State }
+fn place(t: Target, s: Stream, i: Int, state: Layout, ins: Instruction) ->
+    Layout needs { State }
 {
     let bytes = buffer_freeze(operation(t, ins, buffer_new()));
     let pos = Layout_size(state);
@@ -430,10 +432,16 @@ fn place(t: Target, s: Stream, i: Int, state: Layout, ins: Instruction) -> Layou
     };
     let offsets = Offsets_push(Layout_offsets(state), pos);
     let chunks = Chunks_push(Layout_chunks(state), bytes);
-    layout(t, s, i + 1, Layout(chunks, labels, offsets, pos + byte_len(bytes) + width))
+    layout(
+        t,
+        s,
+        i + 1,
+        Layout(chunks, labels, offsets, pos + byte_len(bytes) + width)
+    )
 }
 
-fn write(t: Target, s: Stream, i: Int, positions: Layout, out: Buffer) -> Bytes needs { State }
+fn write(t: Target, s: Stream, i: Int, positions: Layout, out: Buffer) -> Bytes
+    needs { State }
 {
     if i == Stream_len(s)
     {
@@ -441,7 +449,15 @@ fn write(t: Target, s: Stream, i: Int, positions: Layout, out: Buffer) -> Bytes 
     }
     else
     {
-        piece(t, s, i, positions, out, Stream_get(s, i), Chunks_get(Layout_chunks(positions), i))
+        piece(
+            t,
+            s,
+            i,
+            positions,
+            out,
+            Stream_get(s, i),
+            Chunks_get(Layout_chunks(positions), i)
+        )
     }
 }
 
@@ -473,7 +489,8 @@ fn piece(
     write(t, s, i + 1, positions, next)
 }
 
-fn displacement(t: Target, out: Buffer, end: Int, dest: Int) -> Buffer needs { State }
+fn displacement(t: Target, out: Buffer, end: Int, dest: Int) -> Buffer needs {
+    State }
 {
     if Target_jvm(t)
     {
@@ -488,11 +505,23 @@ fn displacement(t: Target, out: Buffer, end: Int, dest: Int) -> Buffer needs { S
 fn encode(jvm: Bool, refs: FlagsByName, p: Plan) -> Body needs { State }
 {
     let target = Target(jvm, refs, Plan_params(p));
-    let initial = buffer_freeze(prefix(target, Plan_locals(p), 0, buffer_new()));
-    let start = Layout(Chunks_empty(), Positions_empty(), Offsets_empty(), byte_len(initial));
+    let initial = buffer_freeze(prefix(target, Plan_locals(p), 0,\
+| buffer_new()));
+    let start = Layout(
+        Chunks_empty(),
+        Positions_empty(),
+        Offsets_empty(),
+        byte_len(initial)
+    );
     let result = layout(target, Plan_stream(p), 0, start);
     Body(
-        write(target, Plan_stream(p), 0, result, buffer_append(buffer_new(), initial)),
+        write(
+            target,
+            Plan_stream(p),
+            0,
+            result,
+            buffer_append(buffer_new(), initial)
+        ),
         Layout_offsets(result)
     )
 }

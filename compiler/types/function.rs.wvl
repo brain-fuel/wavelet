@@ -49,7 +49,12 @@ fn parameters(c: Context, n: Node, params: Args, i: Int) -> Context
     else
     {
         parameters(
-            define(c, operand(n, i), Node_value(operand(n, i)), Args_get(params, i)),
+            define(
+                c,
+                operand(n, i),
+                Node_value(operand(n, i)),
+                Args_get(params, i)
+            ),
             n,
             params,
             i + 1
@@ -71,7 +76,12 @@ fn goal(c: Context, clause: Node, result: Ty, phase: Text) -> Context
     };
     let pure = with_Context_allowed(scope, Names_empty());
     let checked = need(infer(pure, operand(clause, 0)), clause, named("Bool"));
-    let stable = unchanged(checked, clause, Context_remaining(c), "linear value in contract");
+    let stable = unchanged(
+        checked,
+        clause,
+        Context_remaining(c),
+        "linear value in contract"
+    );
     let after = with_Context_allowed(
         with_Context_locals(stable, Context_locals(c)),
         Context_allowed(c)
@@ -96,7 +106,13 @@ fn clauses(c: Context, n: Node, result: Ty, phase: Text, i: Int) -> Context
     {
         if Node_tag(operand(n, i)) == phase
         {
-            clauses(goal(c, operand(n, i), result, phase), n, result, phase, i + 1)
+            clauses(
+                goal(c, operand(n, i), result, phase),
+                n,
+                result,
+                phase,
+                i + 1
+            )
         }
         else
         {
@@ -120,7 +136,11 @@ fn lets(c: Context, n: Node, i: Int) -> Context
     {
         if Node_tag(operand(n, i)) == "let"
         {
-            lets(assignment(operand(n, i), infer(c, operand(operand(n, i), 0))), n, i + 1)
+            lets(
+                assignment(operand(n, i), infer(c, operand(operand(n, i), 0))),
+                n,
+                i + 1
+            )
         }
         else
         {

@@ -67,11 +67,14 @@ fn signatures() -> Bool
 fn narrow() -> Bool
 {
     let source =
-        "unit flag function flip (x :: Bool) -> Bool is not x end function law \"|twice| is definition: apply law \"|involution| flip end definition end law end unit";
+        "unit flag function flip (x :: Bool) -> Bool is not x end function law\
+| \"|twice| is definition: apply law \"|involution| flip end definition end law\
+| end unit";
     let model = readSpec(source);
     project(model, "lisp", 42, 16) != "" && project(model, "lisp", 0, 16) == ""
-        && project(model, "ml", 1, 513) == "" && project(readSpec("broken"), "ml", 1, 1) == ""
-        && !supported("asm") && render("fn f() -> Int { 1 }", "asm") == ""
+        && project(model, "ml", 1, 513) == ""
+        && project(readSpec("broken"), "ml", 1, 1) == "" && !supported("asm")
+        && render("fn f() -> Int { 1 }", "asm") == ""
         && render("fn f() -> Int {", "ex") == ""
         && render("fn f() -> Int requires { true } { 1 }", "ml") == ""
         && render("fn f() -> Int needs { Clock } { now() }", "logo") == ""
@@ -80,8 +83,8 @@ fn narrow() -> Bool
 
 fn main() -> Int
 {
-    if signatures() && narrow() && rs() != "" && py() != "" && ml() != "" && logo() != ""
-        && ex() != "" && lisp() != ""
+    if signatures() && narrow() && rs() != "" && py() != "" && ml() != ""
+        && logo() != "" && ex() != "" && lisp() != ""
     {
         42
     }

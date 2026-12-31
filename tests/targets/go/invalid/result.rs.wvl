@@ -1,0 +1,4 @@
+foreign WrongResult "go:strings"
+{
+    fn EqualFold(Text, Text) -> Text
+}

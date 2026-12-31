@@ -1,0 +1,37 @@
+module UseNumbers
+
+import LawNumbers (
+    exact,
+    compareExact
+)
+import Numbers (
+    LawVerdict,
+    spec_big,
+    spec_unsigned,
+    lawCase1,
+    lawCase2
+)
+
+export
+    main
+
+fn holds(result: LawVerdict) -> Bool
+{
+    cases(result, LawHolds(), true, _, false)
+}
+
+fn main() -> Int
+{
+    let maximum = exact(false, "18446744073709551615");
+    let minimum = -9223372036854775807 - 1;
+    if compareExact(spec_big(0), maximum) > 0
+        && compareExact(spec_unsigned(0), maximum) == 0 && holds(lawCase1())
+        && holds(lawCase2(maximum, minimum))
+    {
+        42
+    }
+    else
+    {
+        1
+    }
+}

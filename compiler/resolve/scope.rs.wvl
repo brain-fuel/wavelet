@@ -149,9 +149,21 @@ fn let_collision(s: Scope, target: Site, point: Site, prev: Site) -> Scope
     fail_at(s, category, point, prev)
 }
 
-fn generated(s: Scope, group: Site, member: Text, kind: Text, origin: Node, point: Site) -> Scope
+fn generated(
+    s: Scope,
+    group: Site,
+    member: Text,
+    kind: Text,
+    origin: Node,
+    point: Site
+) -> Scope
 {
-    insert(s, value(member), place(Site_path(group), kind, member, origin), point)
+    insert(
+        s,
+        value(member),
+        place(Site_path(group), kind, member, origin),
+        point
+    )
 }
 
 fn fields(s: Scope, group: Site, n: Node, i: Int, point: Site) -> Scope
@@ -166,11 +178,19 @@ fn fields(s: Scope, group: Site, n: Node, i: Int, point: Site) -> Scope
     }
 }
 
-fn accessors(s: Scope, group: Site, n: Node, i: Int, point: Site, field: Node) -> Scope
+fn accessors(s: Scope, group: Site, n: Node, i: Int, point: Site, field: Node)
+    -> Scope
 {
     let member = key(key(Site_name(group), "_"), Node_value(field));
     let getter = generated(s, group, member, "get", field, point);
-    let setter = generated(getter, group, key("with_", member), "set", field, point);
+    let setter = generated(
+        getter,
+        group,
+        key("with_", member),
+        "set",
+        field,
+        point
+    );
     fields(setter, group, n, i + 1, point)
 }
 
@@ -183,7 +203,14 @@ fn variants(s: Scope, group: Site, n: Node, i: Int, point: Site) -> Scope
     else
     {
         variants(
-            generated(s, group, Node_value(child(n, i)), "constructor", child(n, i), point),
+            generated(
+                s,
+                group,
+                Node_value(child(n, i)),
+                "constructor",
+                child(n, i),
+                point
+            ),
             group,
             n,
             i + 1,
@@ -194,7 +221,14 @@ fn variants(s: Scope, group: Site, n: Node, i: Int, point: Site) -> Scope
 
 fn operation(s: Scope, group: Site, n: Node, name: Text, point: Site) -> Scope
 {
-    generated(s, group, key(key(Site_name(group), "_"), name), "collection", n, point)
+    generated(
+        s,
+        group,
+        key(key(Site_name(group), "_"), name),
+        "collection",
+        n,
+        point
+    )
 }
 
 fn collection(s: Scope, group: Site, n: Node, kind: Text, point: Site) -> Scope
@@ -301,14 +335,27 @@ fn collection(s: Scope, group: Site, n: Node, kind: Text, point: Site) -> Scope
 
 fn data_type(s: Scope, site: Site, n: Node, point: Site) -> Scope
 {
-    let matcher = generated(s, site, key("match_", Node_value(n)), "match", n, point);
+    let matcher = generated(
+        s,
+        site,
+        key("match_", Node_value(n)),
+        "match",
+        n,
+        point
+    );
     if Node_tag(n) == "enum"
     {
         variants(matcher, site, n, 0, point)
     }
     else
     {
-        fields(generated(matcher, site, Node_value(n), "constructor", n, point), site, n, 0, point)
+        fields(
+            generated(matcher, site, Node_value(n), "constructor", n, point),
+            site,
+            n,
+            0,
+            point
+        )
     }
 }
 

@@ -1,0 +1,4 @@
+foreign MissingMember "go:math/bits"
+{
+    fn OnesCount128(Int) -> Int
+}

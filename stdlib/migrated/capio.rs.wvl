@@ -160,7 +160,11 @@ fn write_memory(m: Int, data: Int) -> Int
     {
         ""
     };
-    write(write(allocate("WriteResult"), "committed", integer(size(block))), "error", code)
+    write(
+        write(allocate("WriteResult"), "committed", integer(size(block))),
+        "error",
+        code
+    )
 }
 
 fn record(m: Int, op: Int) -> Int
@@ -207,7 +211,8 @@ fn sync_memory(m: Int) -> Int
     none()
 }
 
-// The descriptor-relative open, close and no-follow checks remain platform code.
+// The descriptor-relative open, close and no-follow checks remain platform\
+| code.
 fn directory(root: Int, create: Int) -> Int
 {
     let d = if flag(create)
@@ -237,7 +242,8 @@ fn valid_parts(names: Int, i: Int) -> Int
     }
     else
     {
-        if equal(index(names, i), ".") || equal(index(names, i), "..") || size(index(names, i)) == 0
+        if equal(index(names, i), ".") || equal(index(names, i), "..")
+            || size(index(names, i)) == 0
         {
             path_error()
         }
@@ -250,8 +256,8 @@ fn valid_parts(names: Int, i: Int) -> Int
 
 fn components(path: Int) -> Int
 {
-    if !host_type(path, "str") || contains(path, "\u0000") || contains(path, "\\")
-        || contains(path, ":") || !utf8_ok(path)
+    if !host_type(path, "str") || contains(path, "\u0000")
+        || contains(path, "\\") || contains(path, ":") || !utf8_ok(path)
     {
         path_error()
     }
@@ -271,7 +277,8 @@ fn stream(provider: Int, capacity: Int, newline: Int, token: Int) -> Int
     {
         bad("InvalidInput", "invalid buffer capacity")
     };
-    let eol = if bytes(newline) && (equal(newline, utf8("\n")) || equal(newline, utf8("\r\n")))
+    let eol = if bytes(newline)
+        && (equal(newline, utf8("\n")) || equal(newline, utf8("\r\n")))
     {
         newline
     }
@@ -391,7 +398,8 @@ fn grant(s: Int, requested: Int) -> Int
 {
     let owner = live(s);
     let keys = rights(requested);
-    if size(keys) == 0 || !subset(keys, rights(rights_of(field(owner, "_provider"))))
+    if size(keys) == 0
+        || !subset(keys, rights(rights_of(field(owner, "_provider"))))
     {
         bad("Denied", "owner lacks requested right")
     }
@@ -527,7 +535,10 @@ fn send_loop(s: Int, data: Int, i: Int) -> Int
             s,
             data,
             i,
-            output_block(field(live(s), "_sink"), cut(data, integer(i), integer(size(data))))
+            output_block(
+                field(live(s), "_sink"),
+                cut(data, integer(i), integer(size(data)))
+            )
         )
     }
 }
@@ -703,7 +714,8 @@ fn sync(v: Int) -> Int
 
 fn exit_stream(s: Int, exc_type: Int, exc: Int, tb: Int) -> Int
 {
-    let dirty = is_none(exc) && !equal(field(s, "_state"), "failed") && truth(field(s, "_dirty"));
+    let dirty = is_none(exc) && !equal(field(s, "_state"), "failed")
+        && truth(field(s, "_dirty"));
     on_exit(s, exc, dirty)
 }
 

@@ -25,7 +25,15 @@ fn finish(time: Int, id: Int) -> Int needs { Console }
     id
 }
 
-fn resume(id: Int, time: Int, a: Int, b: Int, left: Int, right: Int, deadline: Int) -> Int needs { Console }
+fn resume(
+    id: Int,
+    time: Int,
+    a: Int,
+    b: Int,
+    left: Int,
+    right: Int,
+    deadline: Int
+) -> Int needs { Console }
 {
     let event = print(time * 100 + 20 + id);
     if id == 1
@@ -52,7 +60,8 @@ fn resume(id: Int, time: Int, a: Int, b: Int, left: Int, right: Int, deadline: I
     }
 }
 
-fn tick(a: Int, b: Int, left: Int, right: Int, older: Int, deadline: Int) -> Int needs { Console }
+fn tick(a: Int, b: Int, left: Int, right: Int, older: Int, deadline: Int) -> Int
+    needs { Console }
 {
     let id = if a < b
     {
@@ -87,14 +96,16 @@ fn tick(a: Int, b: Int, left: Int, right: Int, older: Int, deadline: Int) -> Int
     }
 }
 
-fn start(a: Int, b: Int, left: Int, right: Int, deadline: Int) -> Int needs { Console }
+fn start(a: Int, b: Int, left: Int, right: Int, deadline: Int) -> Int needs {
+    Console }
 {
     let first = print(21);
     let second = print(22);
     tick(duration(a), duration(b), left, right, 1, deadline)
 }
 
-fn main(a: Int, b: Int, left: Int, right: Int, deadline: Int) -> Int needs { Console }
+fn main(a: Int, b: Int, left: Int, right: Int, deadline: Int) -> Int needs {
+    Console }
     requires
     {
         a >= 0 && b >= 0 && left >= 0 && right >= 0 && deadline >= 0

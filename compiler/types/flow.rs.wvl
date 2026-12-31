@@ -108,7 +108,10 @@ fn error(plan: Plan, reason: Text) -> Plan
 
 fn save(plan: Plan, place: Place) -> Plan
 {
-    with_Plan_active(plan, Places_put(Plan_active(plan), Place_owner(place), place))
+    with_Plan_active(
+        plan,
+        Places_put(Plan_active(plan), Place_owner(place), place)
+    )
 }
 
 fn fresh(plan: Plan, id: Int) -> Plan
@@ -134,7 +137,15 @@ fn emit(plan: Plan, p: Place, op: Text, height: Int, value: Int) -> Plan
     {
         Plan_version(plan)
     };
-    let transition = Transition(op, Place_owner(p), old, Place_depth(p), next, height, value);
+    let transition = Transition(
+        op,
+        Place_owner(p),
+        old,
+        Place_depth(p),
+        next,
+        height,
+        value
+    );
     let steps = Steps_push(Report_steps(Plan_report(plan)), transition);
     let after = if op == "size"
     {
@@ -200,7 +211,11 @@ fn restore(plan: Plan, p: Place, rewind: Bool) -> Plan
 
 fn checkpoint(plan: Plan, p: Place, id: Int) -> Plan
 {
-    let marks = Marks_put(Place_marks(p), id, Mark(Place_depth(p), Place_top(p)));
+    let marks = Marks_put(
+        Place_marks(p),
+        id,
+        Mark(Place_depth(p), Place_top(p))
+    );
     observe(plan, with_Place_top(with_Place_marks(p, marks), id))
 }
 
@@ -228,14 +243,20 @@ fn update(plan: Plan, p: Place, e: Event) -> Plan
             else
             {
                 save(
-                    with_Plan_loans(plan, Slots_remove(Plan_loans(plan), Event_arg(e))),
+                    with_Plan_loans(
+                        plan,
+                        Slots_remove(Plan_loans(plan), Event_arg(e))
+                    ),
                     with_Place_writer(p, 0)
                 )
             }
         }
         else
         {
-            if op == "branch" && (!available(p, Event_left(e)) || !available(p, Event_right(e)))
+            if op == "branch"
+                && (
+                !available(p, Event_left(e)) || !available(p, Event_right(e))
+            )
             {
                 error(plan, "stale edge")
             }
@@ -267,7 +288,10 @@ fn owner_step(plan: Plan, p: Place, e: Event) -> Plan
         if op == "write"
         {
             save(
-                with_Plan_loans(plan, Slots_put(Plan_loans(plan), out, Place_owner(p))),
+                with_Plan_loans(
+                    plan,
+                    Slots_put(Plan_loans(plan), out, Place_owner(p))
+                ),
                 with_Place_writer(p, out)
             )
         }
@@ -354,7 +378,18 @@ fn step(plan: Plan, e: Event, index: Int) -> Plan
     {
         if op == "new"
         {
-            save(plan, Place(Event_out(e), index, 0, 0, 0, Slots_empty(), Marks_empty()))
+            save(
+                plan,
+                Place(
+                    Event_out(e),
+                    index,
+                    0,
+                    0,
+                    0,
+                    Slots_empty(),
+                    Marks_empty()
+                )
+            )
         }
         else
         {
@@ -376,7 +411,11 @@ fn step(plan: Plan, e: Event, index: Int) -> Plan
                     }
                     else
                     {
-                        owner_step(plan, Places_get(Plan_active(plan), owner), e)
+                        owner_step(
+                            plan,
+                            Places_get(Plan_active(plan), owner),
+                            e
+                        )
                     }
                 }
             }
@@ -407,10 +446,12 @@ fn incoming(events: Events, i: Int, count: Int) -> Int
     }
 }
 
-fn advance(plan: Plan, events: Events, i: Int, index: Int, event: Event) -> Report
+fn advance(plan: Plan, events: Events, i: Int, index: Int, event: Event) ->
+    Report
 {
     let op = Event_op(event);
-    let creates = op == "new" || op == "write" || op == "leaf" || op == "branch" || op == "mark";
+    let creates = op == "new" || op == "write" || op == "leaf" || op == "branch"
+        || op == "mark";
     let ready = if creates
     {
         fresh(plan, Event_out(event))
@@ -448,7 +489,8 @@ fn check_steps(plan: Plan, events: Events, i: Int, index: Int) -> Report
         }
         else
         {
-            if index == 0 || Places_len(Plan_active(plan)) != 0 || Slots_len(Plan_loans(plan)) != 0
+            if index == 0 || Places_len(Plan_active(plan)) != 0
+                || Slots_len(Plan_loans(plan)) != 0
             {
                 Report(Steps_empty(), "release every arena")
             }
@@ -495,7 +537,15 @@ fn edge(c: StackState, op: Text, depth: Int, value: Int) -> StackState
     {
         next
     };
-    let step = Transition(op, 1, before, StackState_depth(c), after, depth, value);
+    let step = Transition(
+        op,
+        1,
+        before,
+        StackState_depth(c),
+        after,
+        depth,
+        value
+    );
     let edges = Steps_push(Report_steps(StackState_report(c)), step);
     StackState(
         after,

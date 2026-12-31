@@ -49,7 +49,8 @@ struct Mark
 
 fn before(c: Cursor, n: Node) -> Bool
 {
-    row(c) < Node_line(n) || (row(c) == Node_line(n) && column(c) < Node_column(n))
+    row(c) < Node_line(n)
+        || (row(c) == Node_line(n) && column(c) < Node_column(n))
 }
 
 fn seek(c: Cursor, n: Node) -> Cursor
@@ -97,7 +98,10 @@ fn range(n: Node, start: Cursor, last: Cursor) -> Span
 
 fn stamp(m: Mark, n: Node, start: Cursor, slot: Int) -> Mark
 {
-    with_Mark_spans(m, Ranges_set(Mark_spans(m), slot, range(n, start, Mark_last(m))))
+    with_Mark_spans(
+        m,
+        Ranges_set(Mark_spans(m), slot, range(n, start, Mark_last(m)))
+    )
 }
 
 fn args(m: Mark, n: Node, i: Int) -> Mark

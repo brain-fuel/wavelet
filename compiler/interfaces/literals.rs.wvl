@@ -21,6 +21,7 @@ import InterfaceIndex (
 
 export
     Values,
+    goText,
     collect_values
 
 struct Values
@@ -264,13 +265,16 @@ fn readScalar(src: Bytes, i: Int, bytes: Bool) -> Character
             }
             else
             {
-                Character(byte(decode_utf8(byte_slice(src, i, i + w)), 0), i + w)
+                Character(
+                    byte(decode_utf8(byte_slice(src, i, i + w)), 0),
+                    i + w
+                )
             }
         }
     }
 }
 
-fn append(a: Character, bytes: Bool, state: Decoded) -> Decoded
+fn append(a: Character, bytes: Bool, state: Decoded, chunk: Bool) -> Decoded
 {
     let code = Character_code(a);
     let count = Decoded_count(state);
@@ -280,7 +284,7 @@ fn append(a: Character, bytes: Bool, state: Decoded) -> Decoded
     }
     else
     {
-        if !bytes && count % 512 == 0
+        if chunk && count % 512 == 0
         {
             ")+String.fromCodePoint("
         }
@@ -289,17 +293,23 @@ fn append(a: Character, bytes: Bool, state: Decoded) -> Decoded
             ","
         }
     };
-    if code < 0 || code > 1114111 || (code >= 55296 && code <= 57343) || (bytes && code > 255)
+    if code < 0 || code > 1114111 || (code >= 55296 && code <= 57343)
+        || (bytes && code > 255)
     {
         Decoded(-1, count, "")
     }
     else
     {
-        Decoded(Character_next(a), count + 1, join(Decoded_text(state), prefix, decimal(code)))
+        Decoded(
+            Character_next(a),
+            count + 1,
+            join(Decoded_text(state), prefix, decimal(code))
+        )
     }
 }
 
-fn scan(src: Bytes, state: Decoded, limit: Int, bytes: Bool) -> Decoded
+fn scan(src: Bytes, state: Decoded, limit: Int, bytes: Bool, chunk: Bool) ->
+    Decoded
 {
     let i = Decoded_pos(state);
     if i < 0 || i >= limit
@@ -310,11 +320,23 @@ fn scan(src: Bytes, state: Decoded, limit: Int, bytes: Bool) -> Decoded
     {
         if limit - i > 32
         {
-            scan(src, scan(src, state, i + (limit - i) / 2, bytes), limit, bytes)
+            scan(
+                src,
+                scan(src, state, i + (limit - i) / 2, bytes, chunk),
+                limit,
+                bytes,
+                chunk
+            )
         }
         else
         {
-            scan(src, append(readScalar(src, i, bytes), bytes, state), limit, bytes)
+            scan(
+                src,
+                append(readScalar(src, i, bytes), bytes, state, chunk),
+                limit,
+                bytes,
+                chunk
+            )
         }
     }
 }
@@ -330,7 +352,7 @@ fn string_value(s: Text, bytes: Bool) -> Text
     {
         Decoded(1, 0, "String.fromCodePoint(")
     };
-    let output = scan(src, init, byte_len(src) - 1, bytes);
+    let output = scan(src, init, byte_len(src) - 1, bytes, !bytes);
     if Decoded_pos(output) != byte_len(src) - 1
         || (byte_at(src, 0) == 39 && Decoded_count(output) != 1)
     {
@@ -361,7 +383,10 @@ fn store(values: Values, n: Node, js: Text) -> Values
     }
     else
     {
-        with_Values_literals(values, Links_put(Values_literals(values), site, js))
+        with_Values_literals(
+            values,
+            Links_put(Values_literals(values), site, js)
+        )
     }
 }
 
@@ -399,4 +424,19 @@ fn collect_values(values: Values, n: Node) -> Values
     {
         children(values, n, 0)
     }
+}
+
+// Reuse the checked escape decoder. Only numeric scalar values enter Go
+// source, even for backticks, embedded NUL, quotes or non-BMP characters.
+fn goText(s: Text) -> Text
+{
+    let src = utf8(s);
+    let out = scan(
+        src,
+        Decoded(1, 0, "string([]rune{"),
+        byte_len(src) - 1,
+        false,
+        false
+    );
+    cat(Decoded_text(out), "})")
 }

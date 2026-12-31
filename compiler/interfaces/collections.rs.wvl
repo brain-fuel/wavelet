@@ -45,9 +45,24 @@ fn get_bounds() -> Text
 fn vector(s: Context, p: Text, t: Ty, v: Ty) -> Context
 {
     let index = pair(t, named("Int"));
-    let a = define(s, cat(p, "empty"), pure(Args_empty(), t), "()=>Object.freeze([])");
-    let b = define(a, cat(p, "len"), pure(singleton(t), named("Int")), "xs=>BigInt(xs.length)");
-    let c = define(b, cat(p, "push"), pure(pair(t, v), t), "(xs,v)=>Object.freeze([...xs,v])");
+    let a = define(
+        s,
+        cat(p, "empty"),
+        pure(Args_empty(), t),
+        "()=>Object.freeze([])"
+    );
+    let b = define(
+        a,
+        cat(p, "len"),
+        pure(singleton(t), named("Int")),
+        "xs=>BigInt(xs.length)"
+    );
+    let c = define(
+        b,
+        cat(p, "push"),
+        pure(pair(t, v), t),
+        "(xs,v)=>Object.freeze([...xs,v])"
+    );
     let d = define(
         c,
         cat(p, "get"),
@@ -64,17 +79,42 @@ fn vector(s: Context, p: Text, t: Ty, v: Ty) -> Context
 
 fn map_ops(s: Context, p: Text, t: Ty, k: Ty, v: Ty) -> Context
 {
-    let body = "(xs,k)=>{if(!xs.has(k))throw Error(\"missing key\");return xs.get(k)}";
+    let body =
+        "(xs,k)=>{if(!xs.has(k))throw Error(\"missing key\");return xs.get(k)}";
     let a = define(s, cat(p, "get"), pure(pair(t, k), v), body);
-    define(a, cat(p, "put"), pure(Args_push(pair(t, k), v), t), "(xs,k,v)=>new Map(xs).set(k,v)")
+    define(
+        a,
+        cat(p, "put"),
+        pure(Args_push(pair(t, k), v), t),
+        "(xs,k,v)=>new Map(xs).set(k,v)"
+    )
 }
 
 fn associative(s: Context, p: Text, kind: Text, t: Ty, k: Ty, v: Ty) -> Context
 {
-    let a = define(s, cat(p, "empty"), pure(Args_empty(), t), join("()=>new ", kind, "()"));
-    let b = define(a, cat(p, "len"), pure(singleton(t), named("Int")), "xs=>BigInt(xs.size)");
-    let c = define(b, cat(p, "has"), pure(pair(t, k), named("Bool")), "(xs,k)=>xs.has(k)");
-    let body = join("(xs,k)=>{const copy=new ", kind, "(xs);copy.delete(k);return copy}");
+    let a = define(
+        s,
+        cat(p, "empty"),
+        pure(Args_empty(), t),
+        join("()=>new ", kind, "()")
+    );
+    let b = define(
+        a,
+        cat(p, "len"),
+        pure(singleton(t), named("Int")),
+        "xs=>BigInt(xs.size)"
+    );
+    let c = define(
+        b,
+        cat(p, "has"),
+        pure(pair(t, k), named("Bool")),
+        "(xs,k)=>xs.has(k)"
+    );
+    let body = join(
+        "(xs,k)=>{const copy=new ",
+        kind,
+        "(xs);copy.delete(k);return copy}"
+    );
     let d = define(c, cat(p, "remove"), pure(pair(t, k), t), body);
     if kind == "Map"
     {
@@ -82,13 +122,22 @@ fn associative(s: Context, p: Text, kind: Text, t: Ty, k: Ty, v: Ty) -> Context
     }
     else
     {
-        define(d, cat(p, "insert"), pure(pair(t, k), t), "(xs,k)=>new Set(xs).add(k)")
+        define(
+            d,
+            cat(p, "insert"),
+            pure(pair(t, k), t),
+            "(xs,k)=>new Set(xs).add(k)"
+        )
     }
 }
 
 fn guarded(expr: Text) -> Text
 {
-    join("c=>{if(c[1]>=c[0].length)throw Error(\"iterator exhausted\");return ", expr, "}")
+    join(
+        "c=>{if(c[1]>=c[0].length)throw Error(\"iterator exhausted\");return ",
+        expr,
+        "}"
+    )
 }
 
 fn iterator(s: Context, p: Text, t: Ty, base: Ty, n: Node) -> Context
@@ -116,7 +165,12 @@ fn iterator(s: Context, p: Text, t: Ty, base: Ty, n: Node) -> Context
         pure(singleton(base), t),
         join("xs=>Object.freeze([", data, ",0])")
     );
-    let b = define(a, cat(p, "done"), pure(singleton(t), named("Bool")), "c=>c[1]>=c[0].length");
+    let b = define(
+        a,
+        cat(p, "done"),
+        pure(singleton(t), named("Bool")),
+        "c=>c[1]>=c[0].length"
+    );
     let c = define(
         b,
         cat(p, "next"),
@@ -141,7 +195,12 @@ fn iterator(s: Context, p: Text, t: Ty, base: Ty, n: Node) -> Context
     );
     if map
     {
-        define(d, cat(p, "key"), pure(singleton(t), argument(s, n, 1)), guarded("c[0][c[1]][0]"))
+        define(
+            d,
+            cat(p, "key"),
+            pure(singleton(t), argument(s, n, 1)),
+            guarded("c[0][c[1]][0]")
+        )
     }
     else
     {
@@ -156,10 +215,12 @@ fn iterator(s: Context, p: Text, t: Ty, base: Ty, n: Node) -> Context
     }
 }
 
-fn expand(s: Context, n: Node, p: Text, kind: Text, t: Ty, k: Ty, v: Ty) -> Context
+fn expand(s: Context, n: Node, p: Text, kind: Text, t: Ty, k: Ty, v: Ty) ->
+    Context
 {
     let key = Ty_name(k);
-    let valid = key == "Bool" || key == "Int" || key == "UInt" || key == "Text" || key == "Char";
+    let valid = key == "Bool" || key == "Int" || key == "UInt" || key == "Text"
+        || key == "Char";
     let defs = Index_declarations(Context_index(s));
     let base = qualify(Context_owner(s), Node_value(child(n, 1)));
     if transient(k) || transient(v) || linear_ty(k) || linear_ty(v)
@@ -170,7 +231,8 @@ fn expand(s: Context, n: Node, p: Text, kind: Text, t: Ty, k: Ty, v: Ty) -> Cont
     {
         if kind == "Iter"
         {
-            if Definitions_has(defs, base) && shape(Definitions_get(defs, base)) >= 2
+            if Definitions_has(defs, base)
+                && shape(Definitions_get(defs, base)) >= 2
             {
                 iterator(s, p, t, k, Definitions_get(defs, base))
             }
@@ -218,6 +280,14 @@ fn collection(s: Context, n: Node) -> Context
     }
     else
     {
-        expand(s, n, cat(Node_value(n), "_"), kind, t, argument(s, n, 1), argument(s, n, count - 1))
+        expand(
+            s,
+            n,
+            cat(Node_value(n), "_"),
+            kind,
+            t,
+            argument(s, n, 1),
+            argument(s, n, count - 1)
+        )
     }
 }

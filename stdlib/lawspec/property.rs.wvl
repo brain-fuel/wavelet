@@ -2,6 +2,13 @@ module LawProperty
 
 export
     Test,
+    Decision,
+    Judge,
+    Trials,
+    evaluate,
+    reproduce,
+    forAll,
+    forAllWhen,
     Plan,
     Failure,
     Outcome,
@@ -21,6 +28,21 @@ export
 // numbered from 1. Each plan checks eight directed boundary cases,
 // then count generated values. Shrink probes are counted separately.
 type Test = fn(Int) -> Bool
+
+enum Decision
+{
+    AcceptTrial,
+    RejectTrial,
+    FailTrial
+}
+
+type Judge = fn(Int) -> Decision
+
+struct Trials
+{
+    result: Result,
+    rejected: Int
+}
 
 struct Plan
 {
@@ -42,6 +64,7 @@ enum Outcome
 {
     Sampled,
     Falsified(detail: Failure),
+    NoAcceptedInputs,
     InvalidPlan(reason: Text)
 }
 
@@ -55,6 +78,7 @@ struct Result
 
 struct Cursor
 {
+    rejected: Int,
     seed: Int,
     checked: Int,
     outcome: Outcome
@@ -63,7 +87,7 @@ struct Cursor
 struct Campaign
 {
     plan: Plan,
-    test: Test
+    judge: Judge
 }
 
 fn validate(p: Plan) -> Text
@@ -80,7 +104,8 @@ fn validate(p: Plan) -> Text
         }
         else
         {
-            if Plan_low(p) < -2147483648 || Plan_high(p) > 2147483647 || Plan_low(p) > Plan_high(p)
+            if Plan_low(p) < -2147483648 || Plan_high(p) > 2147483647
+                || Plan_low(p) > Plan_high(p)
             {
                 "expected a nonempty inclusive Int32 range"
             }
@@ -271,9 +296,14 @@ fn draw(p: Plan, i: Int, seed: Int) -> Int
     }
 }
 
+fn survives(judge: Judge, x: Int) -> Bool
+{
+    cases(judge(x), FailTrial(), false, _, true)
+}
+
 fn step(c: Campaign, state: Cursor) -> Cursor
 {
-    let test = Campaign_test(c);
+    let judge = Campaign_judge(c);
     let p = Campaign_plan(c);
     let i = Cursor_checked(state) + 1;
     let seed = Cursor_seed(state);
@@ -286,16 +316,20 @@ fn step(c: Campaign, state: Cursor) -> Cursor
     {
         advance(advance(seed))
     };
-    let outcome = if test(x)
-    {
-        Sampled()
-    }
-    else
-    {
-        Falsified(reduce(test, i, x, anchor(p)))
-    };
-    Cursor(next, i, outcome)
+    let skipped = Cursor_rejected(state);
+    cases(
+        judge(x),
+        AcceptTrial(), Cursor(skipped, next, i, Sampled()),
+        RejectTrial(), Cursor(skipped + 1, next, i, Sampled()),
+        FailTrial(), Cursor(
+            skipped,
+            next,
+            i,
+            Falsified(reduce(survives(judge), i, x, anchor(p)))
+        )
+    )
 }
+
 // Balanced evaluation avoids one stack frame per sample.
 fn visit(c: Campaign, s: Cursor, count: Int) -> Cursor
 {
@@ -324,23 +358,90 @@ fn visit(c: Campaign, s: Cursor, count: Int) -> Cursor
     }
 }
 
-fn execute(name: Text, p: Plan, test: Test) -> Result
+fn execute(name: Text, p: Plan, judge: Judge) -> Trials
 {
-    let state = visit(Campaign(p, test), Cursor(Plan_seed(p), 0, Sampled()), 8 + Plan_count(p));
-    Result(name, p, Cursor_checked(state), Cursor_outcome(state))
+    let state = visit(
+        Campaign(p, judge),
+        Cursor(0, Plan_seed(p), 0, Sampled()),
+        8 + Plan_count(p)
+    );
+    let outcome = if Cursor_rejected(state) == Cursor_checked(state)
+    {
+        NoAcceptedInputs()
+    }
+    else
+    {
+        Cursor_outcome(state)
+    };
+    Trials(
+        Result(name, p, Cursor_checked(state), outcome),
+        Cursor_rejected(state)
+    )
 }
 
-fn run(name: Text, p: Plan, test: Test) -> Result
+fn evaluate(name: Text, p: Plan, judge: Judge) -> Trials
 {
     let problem = validate(p);
     if problem != ""
     {
-        Result(name, p, 0, InvalidPlan(problem))
+        Trials(Result(name, p, 0, InvalidPlan(problem)), 0)
     }
     else
     {
-        execute(name, p, test)
+        execute(name, p, judge)
     }
+}
+
+fn decide(test: Test, x: Int) -> Decision
+{
+    if test(x)
+    {
+        AcceptTrial()
+    }
+    else
+    {
+        FailTrial()
+    }
+}
+
+fn guarded(guard: Test, test: Test, x: Int) -> Decision
+{
+    if guard(x)
+    {
+        decide(test, x)
+    }
+    else
+    {
+        RejectTrial()
+    }
+}
+
+fn run(name: Text, p: Plan, test: Test) -> Result
+{
+    Trials_result(evaluate(name, p, decide(test)))
+}
+
+fn projectResult(t: Trials) -> Text
+{
+    let r = Trials_result(t);
+    if sampled(r)
+    {
+        "sampled"
+    }
+    else
+    {
+        cat(diagnostic(r), field(" rejected=", Trials_rejected(t)))
+    }
+}
+
+fn forAll(name: Text, p: Plan, test: Test) -> Text
+{
+    projectResult(evaluate(name, p, decide(test)))
+}
+
+fn forAllWhen(name: Text, p: Plan, guard: Test, test: Test) -> Text
+{
+    projectResult(evaluate(name, p, guarded(guard, test)))
 }
 
 fn check(name: Text, seed: Int, count: Int, test: Test) -> Result
@@ -352,20 +453,38 @@ fn check(name: Text, seed: Int, count: Int, test: Test) -> Result
 // index, original value and shrink result against the current predicate.
 fn same(a: Failure, b: Failure) -> Bool
 {
-    Failure_trial(a) == Failure_trial(b) && Failure_original(a) == Failure_original(b)
-        && Failure_reduced(a) == Failure_reduced(b) && Failure_probes(a) == Failure_probes(b)
+    Failure_trial(a) == Failure_trial(b)
+        && Failure_original(a) == Failure_original(b)
+        && Failure_reduced(a) == Failure_reduced(b)
+        && Failure_probes(a) == Failure_probes(b)
 }
 
-fn confirm(r: Result, f: Failure, test: Test) -> Bool
+fn confirm(t: Trials, f: Failure, judge: Judge) -> Bool
 {
-    let actual = run(Result_name(r), Result_plan(r), test);
-    Result_checked(r) == Result_checked(actual)
-        && cases(Result_outcome(actual), Falsified(found), same(f, found), _, false)
+    let r = Trials_result(t);
+    let again = evaluate(Result_name(r), Result_plan(r), judge);
+    let actual = Trials_result(again);
+    Trials_rejected(t) == Trials_rejected(again)
+        && Result_checked(r) == Result_checked(actual)
+        && cases(
+        Result_outcome(actual),
+        Falsified(found), same(f, found),
+        _, false
+    )
+}
+
+fn reproduce(t: Trials, judge: Judge) -> Bool
+{
+    cases(
+        Result_outcome(Trials_result(t)),
+        Falsified(f), confirm(t, f, judge),
+        _, false
+    )
 }
 
 fn replay(r: Result, test: Test) -> Bool
 {
-    cases(Result_outcome(r), Falsified(f), confirm(r, f, test), _, false)
+    reproduce(Trials(r, 0), decide(test))
 }
 
 fn cat(a: Text, b: Text) -> Text
@@ -405,14 +524,26 @@ fn field(k: Text, n: Int) -> Text
 
 fn parameters(p: Plan) -> Text
 {
-    let seed = cat(field(" seed=", Plan_seed(p)), field(" count=", Plan_count(p)));
+    let seed = cat(
+        field(" seed=", Plan_seed(p)),
+        field(" count=", Plan_count(p))
+    );
     cat(seed, cat(field(" range=", Plan_low(p)), field("..", Plan_high(p))))
 }
 
 fn detail(f: Failure) -> Text
 {
-    let a = cat(field("failed trial=", Failure_trial(f)), field(" original=", Failure_original(f)));
-    cat(a, cat(field(" reduced=", Failure_reduced(f)), field(" probes=", Failure_probes(f))))
+    let a = cat(
+        field("failed trial=", Failure_trial(f)),
+        field(" original=", Failure_original(f))
+    );
+    cat(
+        a,
+        cat(
+            field(" reduced=", Failure_reduced(f)),
+            field(" probes=", Failure_probes(f))
+        )
+    )
 }
 
 fn diagnostic(r: Result) -> Text
@@ -421,6 +552,7 @@ fn diagnostic(r: Result) -> Text
         Result_outcome(r),
         Sampled(), field("sampled trials=", Result_checked(r)),
         Falsified(f), detail(f),
+        NoAcceptedInputs(), "incomplete, no accepted inputs",
         InvalidPlan(reason), cat("invalid plan, ", reason)
     );
     cat(Result_name(r), cat(" — ", cat(outcome, parameters(Result_plan(r)))))

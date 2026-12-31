@@ -5,16 +5,32 @@ function integral (kind of type Text) -> Bool is
     or kind = "Int8" or kind = "UInt32" or kind = "Int64"
 end function
 
+function exactKind (kind of type Text) -> Bool is
+  kind = "Integer" or kind = "UInt64"
+end function
+
 function builtin (kind of type Text) -> Bool is
-  integral kind or kind = "Bool" or kind = "Float64" or kind = "Text" or kind = "Unit"
+  integral kind or exactKind kind or kind = "Bool" or kind = "Float64" or kind = "Text" or kind = "Unit"
 end function
 
 function literalType (kind of type Text) -> Text is
-  if kind = "integer" then "Int32" else kind end if
+  if kind = "integer" or kind = "@count" then "Int32" else
+  if kind = "@word" then "UInt64" else kind end if end if
+end function
+
+function narrowTarget (kind of type Text) -> Bool is
+  kind = "UInt32" or kind = "UInt16" or kind = "UInt8" or kind = "Int32"
+end function
+
+function fitsTarget (source of type Text) (target of type Text) -> Bool is
+  narrowTarget target and
+    (source = target or source = "UInt8"
+      or (source = "UInt16" and (target = "UInt32" or target = "Int32"))
+      or ((source = "Int8" or source = "Int16") and target = "Int32"))
 end function
 
 function numeric (kind of type Text) -> Bool is
-  integral kind or kind = "integer" or kind = "Float64"
+  integral kind or exactKind kind or kind = "integer" or kind = "Float64"
 end function
 
 function matches (actual of type Text) (expected of type Text) -> Bool is
@@ -43,6 +59,27 @@ function realOp (op of type Text) -> Text is
   if op = "/" then "div" else
   if op = "<" or op = ">" then "lt" else "le"
   end if end if end if end if end if
+end function
+
+type DrawKind is one of DrawNumber DrawTruth DrawText DrawReal DrawWide DrawBig DrawWord DrawData end type
+
+function drawKind (kind of type Text) -> DrawKind is
+  if kind = "Bool" then DrawTruth else
+  if kind = "Text" then DrawText else
+  if kind = "Float64" then DrawReal else
+  if kind = "Int64" then DrawWide else
+  if kind = "Integer" then DrawBig else
+  if kind = "UInt64" then DrawWord else
+  if integral kind then DrawNumber else DrawData
+  end if end if end if end if end if end if end if
+end function
+
+function listTest (op of type Text) -> Bool is
+  op = "any" or op = "all"
+end function
+
+function listTransform (op of type Text) -> Bool is
+  op = "map" or op = "filter" or listTest op
 end function
 
 law "|Arithmetic binds before comparison and logic| is
@@ -81,6 +118,42 @@ law "|The named scalar and container cases stay distinct| is
       and literalType "integer" = "Int32" and literalType "Text" = "Text"
       and listOf (maybeOf "Bool") = "List_Maybe_Bool"
       and realOp ">" = "lt" and realOp "<=" = "le"
+  end definition
+end law
+law "|Sampling distinguishes scalars from declared data| is
+  definition:
+    drawKind "Int64" = DrawWide and drawKind "Int32" = DrawNumber
+      and drawKind "Text" = DrawText and drawKind "Bool" = DrawTruth
+      and drawKind "Float64" = DrawReal and drawKind "Pane" = DrawData
+      and drawKind "Integer" = DrawBig and drawKind "UInt64" = DrawWord
+      and not (integral "UInt64") and not (matches "UInt64" "Int64")
+  end definition
+end law
+
+law "|List tests are transformations that produce a truth value| is
+  definition:
+    for all (op of type Text) =>
+      listTransform op = (listTest op or op = "map" or op = "filter")
+        and listTest "all" and listTest "any" and not (listTest "filter")
+        and listTransform "map" and listTransform "filter"
+    end for all
+  end definition
+end law
+
+law "|Resolving the default literal type twice is stable| is
+  definition: apply law "|idempotent| literalType
+  end definition
+end law
+
+law "|Only conversions preserving the entire source range can omit a bounds check| is
+  definition:
+    for all (kind of type Text) =>
+      fitsTarget kind kind = narrowTarget kind
+        and fitsTarget "UInt8" "UInt16" and fitsTarget "UInt16" "Int32"
+        and not (fitsTarget "Int16" "UInt32") and not (fitsTarget "UInt32" "Int32")
+        and not (fitsTarget "UInt16" "UInt8") and not (fitsTarget "UInt64" "UInt32")
+        and literalType "@count" = "Int32" and literalType "@word" = "UInt64"
+    end for all
   end definition
 end law
 end unit

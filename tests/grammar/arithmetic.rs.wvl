@@ -65,7 +65,12 @@ fn arithmetic() -> Rules
     let g4 = rule(g3, "sum", "term", ref("product"));
     let g5 = rule(g4, "product", "multiply", binary("product", "*", "atom"));
     let g6 = rule(g5, "product", "factor", ref("atom"));
-    let g7 = rule(g6, "atom", "group", between(token("("), ref("sum"), token(")")));
+    let g7 = rule(
+        g6,
+        "atom",
+        "group",
+        between(token("("), ref("sum"), token(")"))
+    );
     let g8 = rule(g7, "atom", "literal", seq(ref("number"), spaces()));
     rule(g8, "number", "number", some(oneOf("0123456789")))
 }

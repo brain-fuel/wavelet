@@ -1,0 +1,8 @@
+foreign StorageHost "wavelet:storage"
+{
+    fn storageReadInt(Text, Text, Int) -> Int
+    fn storageWriteInt(Text, Text, Int) -> Bool
+    fn storageReadText(Text, Text, Text) -> Text
+    fn storageWriteText(Text, Text, Text) -> Bool
+    fn storageRemove(Text, Text) -> Bool
+}

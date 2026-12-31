@@ -60,11 +60,17 @@ fn signatures(out: Buffer, fs: Procedures, i: Int) -> Buffer needs { State }
     }
     else
     {
-        signature(out, fs, i, Names_len(Procedure_signature(Procedures_get(fs, i))))
+        signature(
+            out,
+            fs,
+            i,
+            Names_len(Procedure_signature(Procedures_get(fs, i)))
+        )
     }
 }
 
-fn signature(out: Buffer, fs: Procedures, i: Int, count: Int) -> Buffer needs { State }
+fn signature(out: Buffer, fs: Procedures, i: Int, count: Int) -> Buffer needs {
+    State }
 {
     let params = uint(put(out, 96), count);
     signatures(arguments(params, count), fs, i + 1)
@@ -146,7 +152,8 @@ fn export_item(out: Buffer, p: Procedure, index: Int) -> Buffer needs { State }
     }
 }
 
-fn public_items(out: Buffer, fs: Procedures, base: Int, i: Int) -> Buffer needs { State }
+fn public_items(out: Buffer, fs: Procedures, base: Int, i: Int) -> Buffer needs
+    { State }
 {
     if i == Procedures_len(fs)
     {
@@ -154,17 +161,24 @@ fn public_items(out: Buffer, fs: Procedures, base: Int, i: Int) -> Buffer needs 
     }
     else
     {
-        public_items(export_item(out, Procedures_get(fs, i), base + 3 + i), fs, base, i + 1)
+        public_items(
+            export_item(out, Procedures_get(fs, i), base + 3 + i),
+            fs,
+            base,
+            i + 1
+        )
     }
 }
 
-fn exports_section(out: Buffer, fs: Procedures, base: Int) -> Buffer needs { State }
+fn exports_section(out: Buffer, fs: Procedures, base: Int) -> Buffer needs {
+    State }
 {
     let count = uint(buffer_new(), count_public(fs, 0, 0));
     section(out, 7, public_items(count, fs, base, 0))
 }
 
-fn code(out: Buffer, fs: Procedures, table: FlagsByName, base: Int, i: Int) -> Buffer needs { State }
+fn code(out: Buffer, fs: Procedures, table: FlagsByName, base: Int, i: Int) ->
+    Buffer needs { State }
 {
     if i == Procedures_len(fs)
     {
@@ -172,17 +186,29 @@ fn code(out: Buffer, fs: Procedures, table: FlagsByName, base: Int, i: Int) -> B
     }
     else
     {
-        code(body(out, Procedures_get(fs, i), table, base), fs, table, base, i + 1)
+        code(
+            body(out, Procedures_get(fs, i), table, base),
+            fs,
+            table,
+            base,
+            i + 1
+        )
     }
 }
 
-fn assemble(fs: Procedures, table: FlagsByName, base: Int) -> Bytes needs { State }
+fn assemble(fs: Procedures, table: FlagsByName, base: Int) -> Bytes needs {
+    State }
 {
     let count = Procedures_len(fs);
     let declarations = imports(types(header(), fs), base == 1);
-    let interface_bytes = exports_section(functions(declarations, count), fs, base);
+    let interface_bytes = exports_section(
+        functions(declarations, count),
+        fs,
+        base
+    );
     let length = uint(buffer_new(), count + 3);
-    let private_code = arithmetic(arithmetic(arithmetic(length, 124), 125), 126);
+    let private_code = arithmetic(arithmetic(arithmetic(length, 124), 125),\
+| 126);
     let bodies = code(private_code, fs, table, base, 0);
     buffer_freeze(section(interface_bytes, 10, bodies))
 }

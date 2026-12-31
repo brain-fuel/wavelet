@@ -1,0 +1,465 @@
+module LawNumbers
+
+export
+    Exact,
+    exact,
+    fromInt,
+    compareExact,
+    plusExact,
+    minusExact,
+    timesExact,
+    indexExact,
+    wordSample,
+    bigSample,
+    remainderExact,
+    clampWord,
+    narrowExact,
+    boundedExact,
+    checkedWord
+
+struct Exact
+{
+    negative: Bool,
+    digits: Text
+}
+
+fn trim(s: Text, i: Int) -> Text
+{
+    if i + 1 < text_len(s) && char_code(text_at(s, i)) == 48
+    {
+        trim(s, i + 1)
+    }
+    else
+    {
+        text_slice(s, i, text_len(s))
+    }
+}
+
+fn exact(negative: Bool, digits: Text) -> Exact
+{
+    let n = trim(digits, 0);
+    Exact(negative && n != "0", n)
+}
+
+fn absolute(n: Int) -> Int
+{
+    if n < 0
+    {
+        -n
+    }
+    else
+    {
+        n
+    }
+}
+
+fn digit(n: Int) -> Text
+{
+    char_text(char_of(48 + n))
+}
+
+fn decimal(n: Int) -> Text
+{
+    let right = digit(absolute(n % 10));
+    if n / 10 == 0
+    {
+        right
+    }
+    else
+    {
+        text_concat(decimal(n / 10), right)
+    }
+}
+
+fn fromInt(n: Int) -> Exact
+{
+    Exact(n < 0, decimal(n))
+}
+
+fn order(a: Int, b: Int) -> Int
+{
+    if a < b
+    {
+        -1
+    }
+    else
+    {
+        if a > b
+        {
+            1
+        }
+        else
+        {
+            0
+        }
+    }
+}
+
+fn lex(a: Text, b: Text, i: Int) -> Int
+{
+    if i == text_len(a)
+    {
+        0
+    }
+    else
+    {
+        if text_at(a, i) == text_at(b, i)
+        {
+            lex(a, b, i + 1)
+        }
+        else
+        {
+            order(char_code(text_at(a, i)), char_code(text_at(b, i)))
+        }
+    }
+}
+
+fn magnitude(a: Text, b: Text) -> Int
+{
+    let size = order(text_len(a), text_len(b));
+    if size == 0
+    {
+        lex(a, b, 0)
+    }
+    else
+    {
+        size
+    }
+}
+
+fn compareExact(a: Exact, b: Exact) -> Int
+{
+    let cmp = magnitude(Exact_digits(a), Exact_digits(b));
+    if Exact_negative(a) == Exact_negative(b)
+    {
+        if Exact_negative(a)
+        {
+            -cmp
+        }
+        else
+        {
+            cmp
+        }
+    }
+    else
+    {
+        if Exact_negative(a)
+        {
+            -1
+        }
+        else
+        {
+            1
+        }
+    }
+}
+
+fn atRight(s: Text, i: Int) -> Int
+{
+    let j = text_len(s) - 1 - i;
+    if j < 0
+    {
+        0
+    }
+    else
+    {
+        char_code(text_at(s, j)) - 48
+    }
+}
+
+fn combine(
+    a: Text,
+    b: Text,
+    multiplier: Int,
+    sign: Int,
+    i: Int,
+    carry: Int,
+    out: Text
+) -> Text
+{
+    let total = atRight(a, i) * multiplier + sign * atRight(b, i) + carry;
+    let d = if total < 0
+    {
+        total + 10
+    }
+    else
+    {
+        total % 10
+    };
+    if i >= text_len(a) && i >= text_len(b) && carry == 0
+    {
+        out
+    }
+    else
+    {
+        combine(
+            a,
+            b,
+            multiplier,
+            sign,
+            i + 1,
+            (total - d) / 10,
+            text_concat(digit(d), out)
+        )
+    }
+}
+
+fn plusExact(a: Exact, b: Exact) -> Exact
+{
+    let x = Exact_digits(a);
+    let y = Exact_digits(b);
+    if Exact_negative(a) == Exact_negative(b)
+    {
+        exact(Exact_negative(a), combine(x, y, 1, 1, 0, 0, ""))
+    }
+    else
+    {
+        if magnitude(x, y) >= 0
+        {
+            exact(Exact_negative(a), combine(x, y, 1, -1, 0, 0, ""))
+        }
+        else
+        {
+            exact(Exact_negative(b), combine(y, x, 1, -1, 0, 0, ""))
+        }
+    }
+}
+
+fn minusExact(a: Exact, b: Exact) -> Exact
+{
+    plusExact(a, exact(!Exact_negative(b), Exact_digits(b)))
+}
+
+fn multiply(a: Text, b: Text, i: Int, out: Text) -> Text
+{
+    if i == text_len(b)
+    {
+        out
+    }
+    else
+    {
+        multiply(
+            a,
+            b,
+            i + 1,
+            trim(
+                combine(
+                    a,
+                    text_concat(out, "0"),
+                    char_code(text_at(b, i)) - 48,
+                    1,
+                    0,
+                    0,
+                    ""
+                ),
+                0
+            )
+        )
+    }
+}
+
+fn timesExact(a: Exact, b: Exact) -> Exact
+{
+    exact(
+        Exact_negative(a) != Exact_negative(b),
+        multiply(Exact_digits(a), Exact_digits(b), 0, "0")
+    )
+}
+
+fn small(s: Text, i: Int, n: Int) -> Int
+{
+    if i == text_len(s)
+    {
+        n
+    }
+    else
+    {
+        small(s, i + 1, n * 10 + (char_code(text_at(s, i)) - 48))
+    }
+}
+
+fn indexExact(value: Exact) -> Int
+{
+    let s = Exact_digits(value);
+    if Exact_negative(value)
+    {
+        -1
+    }
+    else
+    {
+        if magnitude(s, "9223372036854775807") > 0
+        {
+            9223372036854775807
+        }
+        else
+        {
+            small(s, 0, 0)
+        }
+    }
+}
+
+fn bigSample(i: Int, x: Int) -> Exact
+{
+    if i == 1 || i == 2
+    {
+        exact(i == 1, "18446744073709551616")
+    }
+    else
+    {
+        fromInt(x)
+    }
+}
+
+fn wordSample(i: Int, low: Int, high: Int) -> Exact
+{
+    if i == 1
+    {
+        fromInt(0)
+    }
+    else
+    {
+        if i == 2
+        {
+            exact(false, "18446744073709551615")
+        }
+        else
+        {
+            plusExact(
+                fromInt(low),
+                timesExact(fromInt(high), fromInt(4294967296))
+            )
+        }
+    }
+}
+
+fn clampWord(a: Exact) -> Exact
+{
+    let maximum = exact(false, "18446744073709551615");
+    if Exact_negative(a)
+    {
+        fromInt(0)
+    }
+    else
+    {
+        if compareExact(a, maximum) > 0
+        {
+            maximum
+        }
+        else
+        {
+            a
+        }
+    }
+}
+
+fn reduceDigit(a: Text, b: Text) -> Text
+{
+    if magnitude(a, b) < 0
+    {
+        a
+    }
+    else
+    {
+        reduceDigit(trim(combine(a, b, 1, -1, 0, 0, ""), 0), b)
+    }
+}
+
+fn residual(a: Text, b: Text, i: Int, r: Text) -> Text
+{
+    if i == text_len(a)
+    {
+        r
+    }
+    else
+    {
+        residual(
+            a,
+            b,
+            i + 1,
+            reduceDigit(trim(text_concat(r, text_slice(a, i, i + 1)), 0), b)
+        )
+    }
+}
+
+fn smallResidual(a: Text, b: Int, i: Int, r: Int) -> Int
+{
+    if i == text_len(a)
+    {
+        r
+    }
+    else
+    {
+        smallResidual(
+            a,
+            b,
+            i + 1,
+            (r * 10 + (char_code(text_at(a, i)) - 48)) % b
+        )
+    }
+}
+
+fn remainderExact(a: Exact, b: Exact) -> Exact
+    requires
+    {
+        Exact_digits(b) != "0"
+    }
+{
+    let x = Exact_digits(a);
+    let y = Exact_digits(b);
+    let r = if text_len(y) <= 17
+    {
+        decimal(smallResidual(x, small(y, 0, 0), 0, 0))
+    }
+    else
+    {
+        residual(x, y, 0, "0")
+    };
+    exact(Exact_negative(a), r)
+}
+
+fn boundedExact(a: Exact, low: Int, high: Int) -> Exact
+{
+    if compareExact(a, fromInt(low)) < 0
+    {
+        fromInt(low)
+    }
+    else
+    {
+        if compareExact(a, fromInt(high)) > 0
+        {
+            fromInt(high)
+        }
+        else
+        {
+            a
+        }
+    }
+}
+
+fn narrowExact(a: Exact, low: Int, high: Int) -> Int
+    requires
+    {
+        compareExact(a, fromInt(low)) >= 0
+            && compareExact(a, fromInt(high)) <= 0
+    }
+{
+    let n = small(Exact_digits(a), 0, 0);
+    if Exact_negative(a)
+    {
+        -n
+    }
+    else
+    {
+        n
+    }
+}
+
+fn checkedWord(a: Exact) -> Exact
+    requires
+    {
+        !Exact_negative(a)
+            && compareExact(a, exact(false, "18446744073709551615")) <= 0
+    }
+{
+    a
+}

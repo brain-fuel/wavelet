@@ -35,6 +35,7 @@ import Prefix (
 )
 
 export
+    quoteProcedure,
     logo_decl,
     logo_expr,
     signature
@@ -95,7 +96,8 @@ fn word_operator(word: Text) -> Text
                                     }
                                     else
                                     {
-                                        if word == "and" || word == "or" || word == "not"
+                                        if word == "and" || word == "or"
+                                            || word == "not"
                                         {
                                             word
                                         }
@@ -246,10 +248,86 @@ fn procedure(c: Pos) -> Read
     }
 }
 
+// A parenthesized call carries its own argument boundary. This lets a
+// module call imported procedures before their signatures are in scope.
+fn explicit(c: Pos, out: Node) -> Read
+{
+    if stuck(c) || peek(c, ")")
+    {
+        Read(c, out)
+    }
+    else
+    {
+        continueExplicit(atom(c), out)
+    }
+}
+
+fn continueExplicit(arg: Read, out: Node) -> Read
+{
+    explicit(rest(arg), attach(out, node(arg)))
+}
+
+// A quoted procedure head names a user function even when an imported
+// name also spells a Logo operator or introduces a special form.
+fn quoteProcedure(word: Text) -> Bool
+{
+    word_operator(word) != "" || word == "ifelse" || word == "make"
+        || word == "apply" || word == "partial" || word == "match"
+}
+
 fn group(c: Pos) -> Read
 {
-    let sub = logo_expr(next(c));
+    let head = next(c);
+    if peek(head, "[")
+    {
+        quotedCall(next(head))
+    }
+    else
+    {
+        grouped(head)
+    }
+}
+
+fn quotedCall(id: Pos) -> Read
+{
+    let args = expect(name(id), "]");
+    let sub = explicit(args, leaf(id, "call"));
     Read(expect(rest(sub), ")"), node(sub))
+}
+
+fn grouped(head: Pos) -> Read
+{
+    let word = here(head);
+    let external = kind(head) == 1 && word_operator(word) == ""
+        && word != "ifelse" && !boolean_or_number(head) && word != "_"
+        && !(
+        rich(head) && (word == "apply" || word == "partial" || word == "match")
+    );
+    let declared = arity(head, word) >= 0;
+    let sub = if external && !declared
+    {
+        explicit(next(head), leaf(head, "call"))
+    }
+    else
+    {
+        logo_expr(head)
+    };
+    closeGroup(head, sub, external && rich(head) && declared)
+}
+
+// An explicitly delimited application can supply fewer arguments in the
+// extended view. Keep a well-formed grouped infix expression as-is.
+fn closeGroup(head: Pos, sub: Read, partial: Bool) -> Read
+{
+    let item = if partial && (stuck(rest(sub)) || !peek(rest(sub), ")"))
+    {
+        explicit(next(head), leaf(head, "call"))
+    }
+    else
+    {
+        sub
+    };
+    Read(expect(rest(item), ")"), node(item))
 }
 
 fn unary(c: Pos) -> Read
@@ -333,7 +411,10 @@ fn partial_form(c: Pos) -> Read
     {
         if count < 2
         {
-            error_node(c, "partial expects a procedure with at least two inputs")
+            error_node(
+                c,
+                "partial expects a procedure with at least two inputs"
+            )
         }
         else
         {
@@ -480,8 +561,17 @@ fn logo_decl(c: Pos) -> Read
     let locals = bindings(rest(clauses), node(clauses));
     let start = expect(rest(locals), "output");
     let value = logo_expr(start);
-    let stop = expect(expect(expect(rest(value), "<newline>"), "end"), "<newline>");
-    range(c, Read(stop, attach(node(locals), tree(start, "body", "", one(node(value))))))
+    let stop = expect(
+        expect(expect(rest(value), "<newline>"), "end"),
+        "<newline>"
+    );
+    range(
+        c,
+        Read(
+            stop,
+            attach(node(locals), tree(start, "body", "", one(node(value))))
+        )
+    )
 }
 
 fn argument(c: Pos, out: Node, count: Int) -> Read

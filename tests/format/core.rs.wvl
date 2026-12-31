@@ -12,22 +12,28 @@ fn stable(input: Text, expected: Text, d: Text) -> Bool
 {
     let a = format(input, d);
     let b = format(expected, d);
-    Formatted_error(a) == "" && Formatted_error(b) == "" && Formatted_text(a) == expected
-        && Formatted_text(b) == expected
+    Formatted_error(a) == "" && Formatted_error(b) == ""
+        && Formatted_text(a) == expected && Formatted_text(b) == expected
 }
 
 fn main() -> Int
 {
-    let source = "module Sample\nimport core.api (f,g)\nexport main\nfn main()->Int{f(1,g(-2))}";
+    let source =
+        "module Sample\nimport core.api (f,g)\nexport main\nfn\
+| main()->Int{f(1,g(-2))}";
     let expected =
-        "module Sample\n\nimport core.api (\n    f,\n    g\n)\n\nexport\n    main\n\nfn main() -> Int\n{\n    f(1, g(-2))\n}\n";
+        "module Sample\n\nimport core.api (\n    f,\n    g\n)\n\nexport\n   \
+| main\n\nfn main() -> Int\n{\n    f(1, g(-2))\n}\n";
     let data = "struct R{x:Int,y:Text}\nenum E{A,B(v:R)}";
-    let types = "struct R\n{\n    x: Int,\n    y: Text\n}\n\nenum E\n{\n    A,\n    B(v: R)\n}\n";
+    let types =
+        "struct R\n{\n    x: Int,\n    y: Text\n}\n\nenum E\n{\n    A,\n   \
+| B(v: R)\n}\n";
     let quoted = "fn say()->Text{\"// { 🐢 }\"} // done  ";
     let preserved = "fn say() -> Text\n{\n    \"// { 🐢 }\"\n}  // done\n";
     let error = Formatted_error(format("fn bad() -> Int { 1", "rs"));
     if stable(source, expected, "rs") && stable(data, types, "rs")
-        && stable(quoted, preserved, "rs") && stable("", "\n", "ml") && error != ""
+        && stable(quoted, preserved, "rs") && stable("", "\n", "ml")
+        && error != ""
     {
         42
     }

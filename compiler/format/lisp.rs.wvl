@@ -113,11 +113,13 @@ fn closer(s: Text) -> Text
 fn generic(t: Tokens, i: Int) -> Bool
 {
     raw(t, i + 1) == "[" && row(t, i) == row(t, i + 1)
-        && col(t, i) + text_len(raw(t, i)) == col(t, i + 1) && raw(t, i + 2) != "]"
-        && !comment(t, i + 2)
+        && col(t, i) + text_len(raw(t, i)) == col(t, i + 1)
+        && raw(t, i + 2) != "]" && !comment(t, i + 2)
         && (
         raw(t, i + 3) == "]"
-            || (raw(t, i) == "Stack" && raw(t, i + 3) == "+" && raw(t, i + 5) == "]")
+            || (
+            raw(t, i) == "Stack" && raw(t, i + 3) == "+" && raw(t, i + 5) == "]"
+        )
     )
 }
 
@@ -172,7 +174,16 @@ fn group(t: Tokens, i: Int, end: Text) -> Parsed
     let flat = join(raw(t, i), Group_flat(g), stop);
     let head = mark(Group_parts(g), 0);
     let hard = Group_hard(g) || head == "let" || head == "match";
-    let item = Form(raw(t, i), stop, Group_parts(g), flat, hard, false, row(t, i), row(t, j));
+    let item = Form(
+        raw(t, i),
+        stop,
+        Group_parts(g),
+        flat,
+        hard,
+        false,
+        row(t, i),
+        row(t, j)
+    );
     Parsed(
         item,
         if stop == ""
@@ -192,7 +203,12 @@ fn add(g: Group, next: Parsed) -> Group
     let xs = Group_parts(g);
     let space = gap(mark(xs, Forms_len(xs) - 1), Form_mark(f));
     let flat = join(Group_flat(g), space, Form_flat(f));
-    Group(Forms_push(xs, f), Parsed_next(next), flat, Group_hard(g) || Form_hard(f))
+    Group(
+        Forms_push(xs, f),
+        Parsed_next(next),
+        flat,
+        Group_hard(g) || Form_hard(f)
+    )
 }
 
 fn collect(t: Tokens, g: Group, end: Text, limit: Int) -> Group
@@ -243,7 +259,8 @@ fn render(p: Page, f: Form, role: Text, reserve: Int) -> Page
     };
     let fits = Page_column(p) + text_len(Form_flat(f)) + reserve <= 80;
     let bindings = role == "pairs" && Forms_len(xs) > 2;
-    if Forms_len(xs) == 0 || (fits && !bindings && !Form_hard(f) && !declaration(head))
+    if Forms_len(xs) == 0
+        || (fits && !bindings && !Form_hard(f) && !declaration(head))
     {
         write(p, Form_flat(f))
     }
@@ -357,7 +374,8 @@ fn split(k: Text, n: Int) -> Bool
 // vector fits. A short vector should move as one unit with its result.
 fn resultWidth(xs: Forms, c: Context, i: Int) -> Int
 {
-    if Context_role(c) == "defn" && mark(xs, i + 1) == "->" && i + 2 < Forms_len(xs)
+    if Context_role(c) == "defn" && mark(xs, i + 1) == "->"
+        && i + 2 < Forms_len(xs)
     {
         4 + text_len(Form_flat(Forms_get(xs, i + 2)))
     }
@@ -569,7 +587,12 @@ fn emit(xs: Forms, i: Int, end: Int, p: Page, f: Form) -> Page
 fn layout(input: Text) -> Text
 {
     let t = tokens(input, "lisp");
-    let group = collect(t, Group(Forms_empty(), 0, "", false), "", Tokens_size(t));
+    let group = collect(
+        t,
+        Group(Forms_empty(), 0, "", false),
+        "",
+        Tokens_size(t)
+    );
     let xs = Group_parts(group);
     let output = top(xs, 0, Forms_len(xs), Page("", 0));
     if Forms_len(xs) == 0

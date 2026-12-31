@@ -151,7 +151,8 @@ fn telescope(ty: Term, domain: Term, meter: Stack) -> Term needs { State }
     }
 }
 
-fn family(m: Term, domain: Term, env: Terms, meter: Stack) -> Bool needs { State }
+fn family(m: Term, domain: Term, env: Terms, meter: Stack) -> Bool needs {\
+| State }
 {
     let ty = head(synth(m, env, meter), meter);
     Term_tag(telescope(ty, domain, meter)) == "U"
@@ -198,10 +199,12 @@ fn nat_case(t: Term, env: Terms, meter: Stack) -> Term needs { State }
     }
 }
 
-fn vector_cons(t: Term, a: Term, env: Terms, meter: Stack) -> Term needs { State }
+fn vector_cons(t: Term, a: Term, env: Terms, meter: Stack) -> Term needs {\
+| State }
 {
     let k = get_arg(t, 1);
-    if expect(k, atom("Nat"), env, meter) && expect(get_arg(t, 2), a, env, meter)
+    if expect(k, atom("Nat"), env, meter)
+        && expect(get_arg(t, 2), a, env, meter)
         && expect(get_arg(t, 3), two("Vec", a, k), env, meter)
     {
         two("Vec", a, one("succ", k))
@@ -217,23 +220,38 @@ fn vector_step(a: Term, m: Term, meter: Stack) -> Term needs { State }
 {
     let tail = two("Vec", lift(a, 2, meter), variable(1));
     let ih = ap(ap(lift(m, 3, meter), variable(2)), variable(0));
-    let cons = four("cons", lift(a, 4, meter), variable(3), variable(2), variable(1));
+    let cons = four(
+        "cons",
+        lift(a, 4, meter),
+        variable(3),
+        variable(2),
+        variable(1)
+    );
     let out = ap(ap(lift(m, 4, meter), one("succ", variable(3))), cons);
     pi_ty(atom("Nat"), pi_ty(lift(a, 1, meter), pi_ty(tail, pi_ty(ih, out))))
 }
 
-fn vector_case(t: Term, a: Term, env: Terms, meter: Stack) -> Term needs { State }
+fn vector_case(t: Term, a: Term, env: Terms, meter: Stack) -> Term needs {\
+| State }
 {
     let m = get_arg(t, 1);
     let k = get_arg(t, 4);
     let xs = get_arg(t, 5);
     let mt = head(synth(m, env, meter), meter);
     let next = telescope(mt, atom("Nat"), meter);
-    let range = telescope(next, two("Vec", lift(a, 1, meter), variable(0)), meter);
+    let range = telescope(
+        next,
+        two("Vec", lift(a, 1, meter), variable(0)),
+        meter
+    );
     if Term_tag(range) == "U" && expect(k, atom("Nat"), env, meter)
         && expect(xs, two("Vec", a, k), env, meter)
-        && expect(get_arg(t, 2), ap(ap(m, atom("zero")), one("nil", a)), env, meter)
-        && expect(get_arg(t, 3), vector_step(a, m, meter), env, meter)
+        && expect(
+        get_arg(t, 2),
+        ap(ap(m, atom("zero")), one("nil", a)),
+        env,
+        meter
+    ) && expect(get_arg(t, 3), vector_step(a, m, meter), env, meter)
     {
         ap(ap(m, k), xs)
     }
@@ -367,7 +385,8 @@ fn inject(t: Term, env: Terms, meter: Stack) -> Term needs { State }
     }
 }
 
-fn inject_as(ty: Term, slot: Int, x: Term, env: Terms, meter: Stack) -> Term needs { State }
+fn inject_as(ty: Term, slot: Int, x: Term, env: Terms, meter: Stack) -> Term
+    needs { State }
 {
     if Term_tag(ty) == "sum" && expect(x, get_arg(ty, slot), env, meter)
     {
@@ -381,7 +400,8 @@ fn inject_as(ty: Term, slot: Int, x: Term, env: Terms, meter: Stack) -> Term nee
 
 fn fold_as(ty: Term, x: Term, env: Terms, meter: Stack) -> Term needs { State }
 {
-    if Term_tag(ty) == "mu" && expect(x, subst(get_arg(ty, 0), ty, meter), env, meter)
+    if Term_tag(ty) == "mu"
+        && expect(x, subst(get_arg(ty, 0), ty, meter), env, meter)
     {
         ty
     }
@@ -556,7 +576,12 @@ fn synth(t: Term, env: Terms, meter: Stack) -> Term needs { State }
                                 {
                                     if k == "succ"
                                     {
-                                        if expect(get_arg(t, 0), atom("Nat"), env, meter)
+                                        if expect(
+                                            get_arg(t, 0),
+                                            atom("Nat"),
+                                            env,
+                                            meter
+                                        )
                                         {
                                             atom("Nat")
                                         }

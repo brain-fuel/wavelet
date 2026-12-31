@@ -75,7 +75,10 @@ fn local(c: Context, n: Node, role: Text) -> Context
         }
         else
         {
-            with_Context_locals(emit(c, point, point), Table_put(table, name, point))
+            with_Context_locals(
+                emit(c, point, point),
+                Table_put(table, name, point)
+            )
         }
     }
 }
@@ -110,7 +113,12 @@ fn reference(c: Context, n: Node, role: Text) -> Context
 
 fn type_ref(c: Context, n: Node) -> Context
 {
-    lookup(c, at_node(Context_path(c), "type", n), ty(Node_value(n)), "unknown type")
+    lookup(
+        c,
+        at_node(Context_path(c), "type", n),
+        ty(Node_value(n)),
+        "unknown type"
+    )
 }
 
 fn pattern(c: Context, n: Node) -> Context
@@ -164,7 +172,10 @@ fn arms(c: Context, n: Node, i: Int) -> Context
     else
     {
         arms(
-            with_Context_locals(expr(pattern(c, child(n, i)), child(n, i + 1)), Context_locals(c)),
+            with_Context_locals(
+                expr(pattern(c, child(n, i)), child(n, i + 1)),
+                Context_locals(c)
+            ),
             n,
             i + 2
         )
@@ -215,7 +226,12 @@ fn expr(c: Context, n: Node) -> Context
         }
         else
         {
-            issue(place_ref, "invalid arms", at_node(Context_path(c), tag, n), absent())
+            issue(
+                place_ref,
+                "invalid arms",
+                at_node(Context_path(c), tag, n),
+                absent()
+            )
         }
     }
     else
@@ -226,7 +242,13 @@ fn expr(c: Context, n: Node) -> Context
 
 fn result_name(c: Context, n: Node) -> Context
 {
-    let label = Node("result", "result", Node_line(n), Node_column(n), Children_empty());
+    let label = Node(
+        "result",
+        "result",
+        Node_line(n),
+        Node_column(n),
+        Children_empty()
+    );
     local(c, label, "result")
 }
 
@@ -241,7 +263,10 @@ fn body(c: Context, n: Node) -> Context
     {
         if tag == "ensures"
         {
-            with_Context_locals(expr(result_name(c, n), child(n, 0)), Context_locals(c))
+            with_Context_locals(
+                expr(result_name(c, n), child(n, 0)),
+                Context_locals(c)
+            )
         }
         else
         {
@@ -286,7 +311,8 @@ fn member(c: Context, n: Node, signature: Bool) -> Context
             }
             else
             {
-                if tag == "let" || tag == "body" || tag == "ensures" || tag == "requires"
+                if tag == "let" || tag == "body" || tag == "ensures"
+                    || tag == "requires"
                 {
                     body(c, n)
                 }
@@ -361,7 +387,12 @@ fn export_name(c: Context, n: Node, strict: Bool) -> Context
     {
         if strict && Table_has(Context_locals(c), id)
         {
-            issue(c, "duplicate export", point, Table_get(Context_locals(c), id))
+            issue(
+                c,
+                "duplicate export",
+                point,
+                Table_get(Context_locals(c), id)
+            )
         }
         else
         {
@@ -378,8 +409,8 @@ fn export_name(c: Context, n: Node, strict: Bool) -> Context
 fn check_export(c: Context, point: Site, target: Site, strict: Bool) -> Context
 {
     let kind = Site_kind(target);
-    let generated = kind == "get" || kind == "set" || kind == "match" || kind == "collection"
-        || kind == "constructor";
+    let generated = kind == "get" || kind == "set" || kind == "match"
+        || kind == "collection" || kind == "constructor";
     if strict && (Site_path(target) != Context_path(c) || generated)
     {
         issue(c, "unknown export", point, target)

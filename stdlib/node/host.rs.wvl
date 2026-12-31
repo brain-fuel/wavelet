@@ -1,0 +1,608 @@
+module NodeHost
+
+export
+    main
+
+// Emit an ES module alongside wvl web output. Only this platform adapter
+// touches the filesystem, SQLite, process arguments and HTTP sockets.
+fn importsSource() -> Text
+{
+    let line0 = "import {createServer} from 'node:http'\n";
+    let line1 = text_concat(
+        line0,
+        "import {DatabaseSync, constants as sql} from 'node:sqlite'\n"
+    );
+    let line2 = text_concat(
+        line1,
+        "import {createReadStream, createWriteStream, mkdtempSync, rmSync,\
+| realpathSync, statSync} from 'node:fs'\n"
+    );
+    let line3 = text_concat(line2, "import {tmpdir} from 'node:os'\n");
+    let line4 = text_concat(line3, "import {join, resolve} from 'node:path'\n");
+    let line5 = text_concat(line4, "import {pathToFileURL} from 'node:url'\n");
+    let line6 = text_concat(
+        line5,
+        "import {pipeline} from 'node:stream/promises'\n"
+    );
+    let line7 = text_concat(line6, "import * as zlib from 'node:zlib'\n");
+    let line8 = text_concat(line7, "\n");
+    let line9 = text_concat(line8, "const MiB = 1024 * 1024\n");
+    let line10 = text_concat(
+        line9,
+        "const text = new TextDecoder('utf-8', {fatal:true, ignoreBOM:true})\n"
+    );
+    let line11 = text_concat(line10, "const resources = new Map()\n");
+    let line12 = text_concat(
+        line11,
+        "let database, scratch, active, serial = 0n\n"
+    );
+    let line13 = text_concat(line12, "\n");
+    line13
+}
+
+fn requestsSource() -> Text
+{
+    let line0 = "export function resource(name) {\n";
+    let line1 = text_concat(line0, "  return resources.get(name) ?? ''\n");
+    let line2 = text_concat(line1, "}\n");
+    let line3 = text_concat(line2, "export function queryValue(query, key)\
+| {\n");
+    let line4 = text_concat(
+        line3,
+        "  return new URLSearchParams(query).get(key) ?? ''\n"
+    );
+    let line5 = text_concat(line4, "}\n");
+    let line6 = text_concat(line5, "export function hasQuery(query, key) {\n");
+    let line7 = text_concat(
+        line6,
+        "  return new URLSearchParams(query).has(key)\n"
+    );
+    let line8 = text_concat(line7, "}\n");
+    let line9 = text_concat(line8, "export function replyStatus(code) {\n");
+    let line10 = text_concat(
+        line9,
+        "  if (!active || typeof code !== 'bigint' || code < 200n || code >\
+| 599n) return false\n"
+    );
+    let line11 = text_concat(line10, "  active.status = Number(code)\n");
+    let line12 = text_concat(line11, "  return true\n");
+    let line13 = text_concat(line12, "}\n");
+    let line14 = text_concat(line13, "\n");
+    line14
+}
+
+fn rowsSource() -> Text
+{
+    let line0 = "export function rowCount(handle) {\n";
+    let line1 = text_concat(
+        line0,
+        "  const result = active?.tables.get(handle)\n"
+    );
+    let line2 = text_concat(
+        line1,
+        "  return result ? BigInt(result.rows.length) : -1n\n"
+    );
+    let line3 = text_concat(line2, "}\n");
+    let line4 = text_concat(
+        line3,
+        "export function cell(handle, row, column) {\n"
+    );
+    let line5 = text_concat(
+        line4,
+        "  const result = active?.tables.get(handle)\n"
+    );
+    let line6 = text_concat(
+        line5,
+        "  if (!result || row < 0n || row >= result.rows.length) return ''\n"
+    );
+    let line7 = text_concat(
+        line6,
+        "  const values = result.rows[Number(row)]\n"
+    );
+    let line8 = text_concat(
+        line7,
+        "  return column < 0n || column >= values.length ? '' :\
+| values[Number(column)]\n"
+    );
+    let line9 = text_concat(line8, "}\n");
+    let line10 = text_concat(line9, "export function releaseRows(handle) {\n");
+    let line11 = text_concat(
+        line10,
+        "  const result = active?.tables.get(handle)\n"
+    );
+    let line12 = text_concat(line11, "  if (!result) return false\n");
+    let line13 = text_concat(line12, "  active.used -= result.size\n");
+    let line14 = text_concat(line13, "  return active.tables.delete(handle)\n");
+    let line15 = text_concat(line14, "}\n");
+    let line16 = text_concat(line15, "function cells(values) {\n");
+    let line17 = text_concat(
+        line16,
+        "  return values.map(v => v == null ? '' : v instanceof Uint8Array ?\
+| text.decode(v) : String(v))\n"
+    );
+    let line18 = text_concat(line17, "}\n");
+    let line19 = text_concat(line18, "\n");
+    line19
+}
+
+fn selectsSource() -> Text
+{
+    let line0 = "export function selectRows(statement, first, second) {\n";
+    let line1 = text_concat(
+        line0,
+        "  if (!active || active.tables.size >= 64 || statement.length > 65536\
+| || statement.includes('\\0')) return 0n\n"
+    );
+    let line2 = text_concat(line1, "  let cursor\n");
+    let line3 = text_concat(line2, "  try {\n");
+    let line4 = text_concat(line3, "    cursor = database.prepare(statement)\n"\
+|);
+    let line5 = text_concat(
+        line4,
+        "    if (cursor.sourceSQL.trim() !== statement.trim() ||\
+| !cursor.columns().length) return 0n\n"
+    );
+    let line6 = text_concat(line5, "    cursor.setReturnArrays(true)\n");
+    let line7 = text_concat(line6, "    cursor.setReadBigInts(true)\n");
+    let line8 = text_concat(
+        line7,
+        "    cursor.setAllowBareNamedParameters(false)\n"
+    );
+    let line9 = text_concat(
+        line8,
+        "    cursor.setAllowUnknownNamedParameters(true)\n"
+    );
+    let line10 = text_concat(line9, "    const rows = []\n");
+    let line11 = text_concat(line10, "    let size = 0\n");
+    let line12 = text_concat(
+        line11,
+        "    for (const tuple of cursor.iterate({'?1':first,'?2':second})) {\n"
+    );
+    let line13 = text_concat(line12, "      const row = cells(tuple)\n");
+    let line14 = text_concat(
+        line13,
+        "      size += 32 + row.reduce((n,v) => n + 16 + 2*v.length, 0)\n"
+    );
+    let line15 = text_concat(
+        line14,
+        "      if (active.used + size > 32 * MiB || rows.length >= 50000)\
+| return 0n\n"
+    );
+    let line16 = text_concat(line15, "      rows.push(row)\n");
+    let line17 = text_concat(line16, "    }\n");
+    let line18 = text_concat(line17, "    const handle = ++serial\n");
+    let line19 = text_concat(
+        line18,
+        "    active.tables.set(handle, {rows, size})\n"
+    );
+    let line20 = text_concat(line19, "    active.used += size\n");
+    let line21 = text_concat(line20, "    return handle\n");
+    let line22 = text_concat(line21, "  } catch {\n");
+    let line23 = text_concat(line22, "    return 0n\n");
+    let line24 = text_concat(line23, "  } finally {\n");
+    let line25 = text_concat(line24, "    cursor?.close()\n");
+    let line26 = text_concat(line25, "  }\n");
+    let line27 = text_concat(line26, "}\n");
+    let line28 = text_concat(line27, "\n");
+    line28
+}
+
+fn optionsSource() -> Text
+{
+    let line0 = "function options(argv) {\n";
+    let line1 = text_concat(line0, "  const [modulePath, ...args] = argv\n");
+    let line2 = text_concat(
+        line1,
+        "  if (!modulePath) throw Error('expected SERVICE.mjs [--db NAME=FILE]\
+| [--resource NAME=FILE] [--port N | --request METHOD URL]')\n"
+    );
+    let line3 = text_concat(
+        line2,
+        "  const config = {module:pathToFileURL(resolve(modulePath)).href,\
+| databases:new Map(), files:new Map()}\n"
+    );
+    let line4 = text_concat(line3, "  for (let i=0; i<args.length; ) {\n");
+    let line5 = text_concat(
+        line4,
+        "    const flag = args[i++], value = args[i++]\n"
+    );
+    let line6 = text_concat(
+        line5,
+        "    if (!value) throw Error('missing argument for '+flag)\n"
+    );
+    let line7 = text_concat(
+        line6,
+        "    if (flag === '--port' && config.port === undefined &&\
+| !config.request) {\n"
+    );
+    let line8 = text_concat(
+        line7,
+        "      if (!/^[0-9]{1,5}$/.test(value) || Number(value)>65535) throw\
+| Error('invalid port')\n"
+    );
+    let line9 = text_concat(line8, "      config.port = Number(value)\n");
+    let line10 = text_concat(
+        line9,
+        "    } else if (flag === '--request' && !config.request && config.port\
+| === undefined) {\n"
+    );
+    let line11 = text_concat(line10, "      const target = args[i++]\n");
+    let line12 = text_concat(
+        line11,
+        "      if (!target || !/^[A-Z]+$/.test(value)) throw Error('expected\
+| METHOD /path?query')\n"
+    );
+    let line13 = text_concat(line12, "      config.request = [value,target]\n");
+    let line14 = text_concat(
+        line13,
+        "    } else if (flag === '--db' || flag === '--resource') {\n"
+    );
+    let line15 = text_concat(
+        line14,
+        "      declare(config, flag === '--db', value)\n"
+    );
+    let line16 = text_concat(
+        line15,
+        "    } else throw Error('invalid or repeated option '+flag)\n"
+    );
+    let line17 = text_concat(line16, "  }\n");
+    let line18 = text_concat(line17, "  return config\n");
+    let line19 = text_concat(line18, "}\n");
+    let line20 = text_concat(line19, "\n");
+    line20
+}
+
+fn declarationsSource() -> Text
+{
+    let line0 = "function declare(config, db, value) {\n";
+    let line1 = text_concat(
+        line0,
+        "  const i = value.indexOf('='), name = value.slice(0,i)\n"
+    );
+    let line2 = text_concat(
+        line1,
+        "  const table = db ? config.databases : config.files\n"
+    );
+    let line3 = text_concat(
+        line2,
+        "  const valid = db ? /^[A-Za-z_][A-Za-z0-9_]{0,62}$/.test(name) :\
+| /^[A-Za-z0-9_.-]{1,128}$/.test(name)\n"
+    );
+    let line4 = text_concat(
+        line3,
+        "  if (i<=0 || i+1===value.length || !valid || table.has(name)) throw\
+| Error('invalid or duplicate resource name')\n"
+    );
+    let line5 = text_concat(
+        line4,
+        "  if (db && (/^(main|temp)$/i.test(name) || [...table.keys()].some(k=>\
+|k.toLowerCase()===name.toLowerCase()))) throw Error('reserved or duplicate\
+| database name')\n"
+    );
+    let line6 = text_concat(
+        line5,
+        "  if (table.size >= (db ? 10 : 64)) throw Error('too many inputs')\n"
+    );
+    let line7 = text_concat(
+        line6,
+        "  const path = realpathSync(value.slice(i+1))\n"
+    );
+    let line8 = text_concat(
+        line7,
+        "  if (!statSync(path).isFile()) throw Error('expected regular input\
+| file')\n"
+    );
+    let line9 = text_concat(line8, "  table.set(name, path)\n");
+    let line10 = text_concat(line9, "}\n");
+    let line11 = text_concat(line10, "\n");
+    line11
+}
+
+fn streamsSource() -> Text
+{
+    let line0 = "async function load(file, limit, consume) {\n";
+    let line1 = text_concat(line0, "  const input = createReadStream(file)\n");
+    let line2 = text_concat(line1, "  const stages = [input]\n");
+    let line3 = text_concat(line2, "  if (/\\.(zst|zstd)$/i.test(file)) {\n");
+    let line4 = text_concat(
+        line3,
+        "    if (!zlib.createZstdDecompress) throw Error('zstd unavailable')\n"
+    );
+    let line5 = text_concat(
+        line4,
+        "    stages.push(zlib.createZstdDecompress())\n"
+    );
+    let line6 = text_concat(line5, "  }\n");
+    let line7 = text_concat(
+        line6,
+        "  await pipeline(...stages, async function* bounded(source) {\n"
+    );
+    let line8 = text_concat(line7, "    let total = 0\n");
+    let line9 = text_concat(line8, "    for await (const chunk of source) {\n");
+    let line10 = text_concat(line9, "      total += chunk.length\n");
+    let line11 = text_concat(
+        line10,
+        "      if (total > limit) throw Error('input exceeds decoded byte\
+| limit')\n"
+    );
+    let line12 = text_concat(line11, "      yield chunk\n");
+    let line13 = text_concat(line12, "    }\n");
+    let line14 = text_concat(line13, "  }, consume)\n");
+    let line15 = text_concat(line14, "}\n");
+    let line16 = text_concat(
+        line15,
+        "async function databasePath(name, file) {\n"
+    );
+    let line17 = text_concat(
+        line16,
+        "  if (!/\\.(zst|zstd)$/i.test(file)) return file\n"
+    );
+    let line18 = text_concat(
+        line17,
+        "  scratch ??= mkdtempSync(join(tmpdir(),'wavelet-sql-'))\n"
+    );
+    let line19 = text_concat(
+        line18,
+        "  const target = join(scratch, name+'.sqlite')\n"
+    );
+    let line20 = text_concat(
+        line19,
+        "  await load(file, 2048*MiB, createWriteStream(target,\
+| {mode:0o600,flags:'wx'}))\n"
+    );
+    let line21 = text_concat(line20, "  return target\n");
+    let line22 = text_concat(line21, "}\n");
+    let line23 = text_concat(line22, "\n");
+    line23
+}
+
+fn startupSource() -> Text
+{
+    let line0 = "async function initialize(config) {\n";
+    let line1 = text_concat(line0, "  let remaining = 64*MiB\n");
+    let line2 = text_concat(
+        line1,
+        "  for (const [name,file] of config.files) {\n"
+    );
+    let line3 = text_concat(line2, "    const chunks = []\n");
+    let line4 = text_concat(
+        line3,
+        "    await load(file, remaining, async source => {\n"
+    );
+    let line5 = text_concat(
+        line4,
+        "      for await (const chunk of source) { chunks.push(chunk);\
+| remaining -= chunk.length }\n"
+    );
+    let line6 = text_concat(line5, "    })\n");
+    let line7 = text_concat(
+        line6,
+        "    resources.set(name, text.decode(Buffer.concat(chunks)))\n"
+    );
+    let line8 = text_concat(line7, "  }\n");
+    let line9 = text_concat(
+        line8,
+        "  database = new DatabaseSync(':memory:', {allowExtension:false})\n"
+    );
+    let line10 = text_concat(
+        line9,
+        "  database.exec('PRAGMA trusted_schema=OFF; PRAGMA temp_store=MEMORY')\
+|\n"
+    );
+    let line11 = text_concat(
+        line10,
+        "  for (const [name,file] of config.databases) {\n"
+    );
+    let line12 = text_concat(
+        line11,
+        "    const uri = pathToFileURL(await databasePath(name,file))\n"
+    );
+    let line13 = text_concat(
+        line12,
+        "    uri.search = '?mode=ro&immutable=1'\n"
+    );
+    let line14 = text_concat(
+        line13,
+        "    const attach = database.prepare('ATTACH DATABASE ? AS\
+| \"'+name+'\"')\n"
+    );
+    let line15 = text_concat(
+        line14,
+        "    try { attach.run(uri.href) } finally { attach.close() }\n"
+    );
+    let line16 = text_concat(
+        line15,
+        "    database.exec('SELECT count(*) FROM \"'+name+'\".sqlite_schema')\n"
+    );
+    let line17 = text_concat(line16, "  }\n");
+    let line18 = text_concat(
+        line17,
+        "  database.exec('PRAGMA query_only=ON')\n"
+    );
+    let line19 = text_concat(line18, "  database.setAuthorizer(authorize)\n");
+    let line20 = text_concat(line19, "}\n");
+    let line21 = text_concat(line20, "\n");
+    line21
+}
+
+fn policySource() -> Text
+{
+    let line0 = "function authorize(action, object, member) {\n";
+    let line1 = text_concat(
+        line0,
+        "  if (action===sql.SQLITE_SELECT || action===sql.SQLITE_READ ||\
+| action===sql.SQLITE_RECURSIVE) return sql.SQLITE_OK\n"
+    );
+    let line2 = text_concat(
+        line1,
+        "  if (action===sql.SQLITE_FUNCTION && !['load_extension','writefile','\
+|readfile'].includes(String(member).toLowerCase())) return sql.SQLITE_OK\n"
+    );
+    let line3 = text_concat(line2, "  return sql.SQLITE_DENY\n");
+    let line4 = text_concat(line3, "}\n");
+    let line5 = text_concat(line4, "function dispose() {\n");
+    let line6 = text_concat(line5, "  try { database?.close() } finally {\n");
+    let line7 = text_concat(line6, "    database = undefined\n");
+    let line8 = text_concat(
+        line7,
+        "    if (scratch) rmSync(scratch,{recursive:true,force:true})\n"
+    );
+    let line9 = text_concat(line8, "    scratch = undefined\n");
+    let line10 = text_concat(line9, "  }\n");
+    let line11 = text_concat(line10, "}\n");
+    let line12 = text_concat(line11, "\n");
+    line12
+}
+
+fn serviceSource() -> Text
+{
+    let line0 = "function dispatch(serve, method, url) {\n";
+    let line1 = text_concat(line0, "  let route\n");
+    let line2 = text_concat(
+        line1,
+        "  if (!url.startsWith('/')) return [400,'{\"error\":\"bad\
+| request\"}']\n"
+    );
+    let line3 = text_concat(line2, "  const i = url.indexOf('?')\n");
+    let line4 = text_concat(
+        line3,
+        "  try { route = decodeURIComponent(i<0 ? url : url.slice(0,i)) }\n"
+    );
+    let line5 = text_concat(
+        line4,
+        "  catch { return [400,'{\"error\":\"bad path\"}'] }\n"
+    );
+    let line6 = text_concat(
+        line5,
+        "  active = {status:200,tables:new Map(),used:0}\n"
+    );
+    let line7 = text_concat(line6, "  try {\n");
+    let line8 = text_concat(
+        line7,
+        "    const body = serve(method, route, i<0 ? '' : url.slice(i))\n"
+    );
+    let line9 = text_concat(
+        line8,
+        "    if (typeof body !== 'string') throw Error('serve must return\
+| Text')\n"
+    );
+    let line10 = text_concat(
+        line9,
+        "    if (active.status!==204 && active.status!==304) JSON.parse(body)\n"
+    );
+    let line11 = text_concat(line10, "    return [active.status, body]\n");
+    let line12 = text_concat(line11, "  } catch {\n");
+    let line13 = text_concat(
+        line12,
+        "    return [500,'{\"error\":\"invalid service response\"}']\n"
+    );
+    let line14 = text_concat(line13, "  } finally {\n");
+    let line15 = text_concat(line14, "    active = undefined\n");
+    let line16 = text_concat(line15, "  }\n");
+    let line17 = text_concat(line16, "}\n");
+    let line18 = text_concat(line17, "\n");
+    line18
+}
+
+fn listenerSource() -> Text
+{
+    let line0 = "function listen(serve,port) {\n";
+    let line1 = text_concat(
+        line0,
+        "  const server = createServer((req,res)=>{\n"
+    );
+    let line2 = text_concat(line1, "    req.resume()\n");
+    let line3 = text_concat(
+        line2,
+        "    const [status,body] = dispatch(serve, req.method, req.url)\n"
+    );
+    let line4 = text_concat(
+        line3,
+        "    res.writeHead(status, {'content-type':'application/json;\
+| charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'}\
+|)\n"
+    );
+    let line5 = text_concat(
+        line4,
+        "    res.end(req.method==='HEAD' || status===204 || status===304 ?\
+| undefined : body)\n"
+    );
+    let line6 = text_concat(line5, "  })\n");
+    let line7 = text_concat(line6, "  server.on('error', failure)\n");
+    let line8 = text_concat(
+        line7,
+        "  server.listen(port, '127.0.0.1', ()=>console.log('http://127.0.0.1:'\
+|+server.address().port))\n"
+    );
+    let line9 = text_concat(
+        line8,
+        "  for (const signal of ['SIGINT','SIGTERM']) process.once(signal,()=>s\
+|erver.close())\n"
+    );
+    let line10 = text_concat(line9, "}\n");
+    let line11 = text_concat(line10, "\n");
+    line11
+}
+
+fn launchSource() -> Text
+{
+    let line0 = "function failure(error) {\n";
+    let line1 = text_concat(
+        line0,
+        "  console.error('Wavelet Node host: '+error.message)\n"
+    );
+    let line2 = text_concat(line1, "  process.exitCode=1\n");
+    let line3 = text_concat(line2, "}\n");
+    let line4 = text_concat(line3, "async function main() {\n");
+    let line5 = text_concat(
+        line4,
+        "  const config=options(process.argv.slice(2))\n"
+    );
+    let line6 = text_concat(line5, "  process.once('exit',dispose)\n");
+    let line7 = text_concat(line6, "  await initialize(config)\n");
+    let line8 = text_concat(
+        line7,
+        "  const {serve} = await import(config.module)\n"
+    );
+    let line9 = text_concat(
+        line8,
+        "  if (typeof serve!=='function') throw Error('missing\
+| serve(method,path,query) export')\n"
+    );
+    let line10 = text_concat(line9, "  if (config.request) {\n");
+    let line11 = text_concat(
+        line10,
+        "    const [status,body]=dispatch(serve,...config.request)\n"
+    );
+    let line12 = text_concat(line11, "    console.log(body)\n");
+    let line13 = text_concat(
+        line12,
+        "    if (status>=400) process.exitCode=1\n"
+    );
+    let line14 = text_concat(line13, "  } else {\n");
+    let line15 = text_concat(line14, "    listen(serve,config.port??8000)\n");
+    let line16 = text_concat(line15, "  }\n");
+    let line17 = text_concat(line16, "}\n");
+    let line18 = text_concat(
+        line17,
+        "if (import.meta.main) main().catch(failure)\n"
+    );
+    line18
+}
+
+fn main() -> Text
+{
+    let part0 = importsSource();
+    let part1 = text_concat(part0, requestsSource());
+    let part2 = text_concat(part1, rowsSource());
+    let part3 = text_concat(part2, selectsSource());
+    let part4 = text_concat(part3, optionsSource());
+    let part5 = text_concat(part4, declarationsSource());
+    let part6 = text_concat(part5, streamsSource());
+    let part7 = text_concat(part6, startupSource());
+    let part8 = text_concat(part7, policySource());
+    let part9 = text_concat(part8, serviceSource());
+    let part10 = text_concat(part9, listenerSource());
+    let part11 = text_concat(part10, launchSource());
+    part11
+}

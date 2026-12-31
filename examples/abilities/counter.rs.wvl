@@ -95,7 +95,10 @@ fn handle(task: Task, state: Int, write: Bool, explore: Bool) -> Answer
         },
         Pick(a, b, k), if explore
         {
-            collect(handle(k(a), state, write, explore), handle(k(b), state, write, explore))
+            collect(
+                handle(k(a), state, write, explore),
+                handle(k(b), state, write, explore)
+            )
         }
         else
         {

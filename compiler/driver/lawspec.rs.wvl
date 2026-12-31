@@ -71,6 +71,7 @@ import LawViews (
     supported
 )
 import Formatter (
+    logical,
     Formatted,
     format
 )
@@ -121,7 +122,15 @@ struct Job
 
 fn usage() -> Text
 {
-    "wvl spec graph DIR\nwvl spec test FILE --target browser [--bindings FILE.rs.wvl]...\nUse --units DIR with check, test, build, emit or generate to resolve imports by unit name.\nwvl spec generate FILE [--target wavelet] [--module LawModel] [-o FILE.rs.wvl]\nwvl spec check|test|prove|emit|build FILE [--entry Module.main] [--target TARGET] [--bindings FILE.rs.wvl]... [--view bindings|rs|py|ml|logo|ex|lisp] [--seed 42] [--count 100] [-o FILE]\nwvl spec suite FILE... [--prove] [--seed N] [--count N] [-o REPORT]\nwvl spec fmt [--check] FILE...\nA .rs.wvl model exports main() -> Text. Use --entry to override it or supply a LawSpec unit.\n"
+    "wvl spec graph DIR\nwvl spec test FILE --target browser [--bindings\
+| FILE.rs.wvl]...\nUse --units DIR with check, test, build, emit or generate to\
+| resolve imports by unit name.\nwvl spec generate FILE [--target wavelet]\
+| [--module LawModel] [-o FILE.rs.wvl]\nwvl spec check|test|prove|emit|build\
+| FILE [--entry Module.main] [--target TARGET] [--bindings FILE.rs.wvl]...\
+| [--view bindings|inventory|rs|py|ml|logo|ex|lisp] [--seed 42] [--count 100]\
+| [-o FILE]\nwvl spec suite FILE... [--prove] [--seed N] [--count N] [-o\
+| REPORT]\nwvl spec fmt [--check] FILE...\nA .rs.wvl model exports main() ->\
+| Text. Use --entry to override it or supply a LawSpec unit.\n"
 }
 
 fn natural(s: Text, i: Int, n: Int) -> Int
@@ -207,10 +216,14 @@ fn binding(o: Options, v: Text) -> Options
     }
     else
     {
-        if n <= 7 || text_slice(v, 0, 1) == "-" || text_slice(v, n - 7, n) != ".rs.wvl"
+        if n <= 7 || text_slice(v, 0, 1) == "-"
+            || text_slice(v, n - 7, n) != ".rs.wvl"
             || contains(Options_bindings(o), v, 0)
         {
-            with_Options_error(o, "expected a distinct .rs.wvl source path after --bindings")
+            with_Options_error(
+                o,
+                "expected a distinct .rs.wvl source path after --bindings"
+            )
         }
         else
         {
@@ -280,9 +293,18 @@ fn options(o: Options, args: Names, i: Int) -> Options
         }
         else
         {
-            options(flag(o, Names_get(args, i), Names_get(args, i + 1)), args, i + 2)
+            options(
+                flag(o, Names_get(args, i), Names_get(args, i + 1)),
+                args,
+                i + 2
+            )
         }
     }
+}
+
+fn bindingView(view: Text) -> Bool
+{
+    view == "bindings" || view == "inventory"
 }
 
 fn validate(o: Options) -> Options
@@ -295,16 +317,23 @@ fn validate(o: Options) -> Options
     else
     {
         if Options_view(o) != ""
-            && (k != "emit" || (!supported(Options_view(o)) && Options_view(o) != "bindings"))
+            && (
+            k != "emit"
+                || (
+                !supported(Options_view(o)) && !bindingView(Options_view(o))
+            )
+        )
         {
             with_Options_error(
                 o,
-                "--view requires emit and one of bindings, rs, py, ml, logo, ex or lisp"
+                "--view requires emit and one of bindings, inventory, rs, py,\
+| ml, logo, ex or lisp"
             )
         }
         else
         {
-            if k != "check" && k != "prove" && k != "test" && k != "emit" && k != "build"
+            if k != "check" && k != "prove" && k != "test" && k != "emit"
+                && k != "build"
             {
                 with_Options_error(o, usage())
             }
@@ -316,10 +345,13 @@ fn validate(o: Options) -> Options
                 }
                 else
                 {
-                    if Options_seed(o) < 1 || Options_seed(o) > 2147483646 || Options_count(o) < 1
-                        || Options_count(o) > 512
+                    if Options_seed(o) < 1 || Options_seed(o) > 2147483646
+                        || Options_count(o) < 1 || Options_count(o) > 512
                     {
-                        with_Options_error(o, "seed must be 1..2147483646 and count 1..512")
+                        with_Options_error(
+                            o,
+                            "seed must be 1..2147483646 and count 1..512"
+                        )
                     }
                     else
                     {
@@ -329,16 +361,23 @@ fn validate(o: Options) -> Options
                         }
                         else
                         {
-                            if k != "build" && k != "emit" && Options_output(o) != ""
+                            if k != "build" && k != "emit"
+                                && Options_output(o) != ""
                             {
-                                with_Options_error(o, "only emit and build take -o")
+                                with_Options_error(
+                                    o,
+                                    "only emit and build take -o"
+                                )
                             }
                             else
                             {
                                 if (k == "check" || k == "prove" || k == "emit")
                                     && Options_target(o) != ""
                                 {
-                                    with_Options_error(o, "select a target with test or build")
+                                    with_Options_error(
+                                        o,
+                                        "select a target with test or build"
+                                    )
                                 }
                                 else
                                 {
@@ -378,7 +417,20 @@ fn plan(args: Names) -> Options
     {
         ""
     };
-    let o = Options(verb, path, "", "", "", 42, 100, "", "", Names_empty(), "", "");
+    let o = Options(
+        verb,
+        path,
+        "",
+        "",
+        "",
+        42,
+        100,
+        "",
+        "",
+        Names_empty(),
+        "",
+        ""
+    );
     if verb == "graph"
     {
         if Names_len(args) == 2 && path != ""
@@ -411,7 +463,10 @@ fn planOutput(o: Options) -> Options
             if (target != "" && target != "wavelet")
                 || (Options_view(o) != "" && Options_view(o) != "rs")
             {
-                with_Options_error(o, "generate supports --target wavelet and the rs view")
+                with_Options_error(
+                    o,
+                    "generate supports --target wavelet and the rs view"
+                )
             }
             else
             {
@@ -422,7 +477,10 @@ fn planOutput(o: Options) -> Options
         {
             if Options_moduleName(o) != ""
             {
-                with_Options_error(o, "--module requires generate or emit --target wavelet")
+                with_Options_error(
+                    o,
+                    "--module requires generate or emit --target wavelet"
+                )
             }
             else
             {
@@ -443,7 +501,10 @@ fn libraryOptions(o: Options) -> Options
         Options_moduleName(o)
     };
     let emit = with_Options_target(with_Options_verb(o, "emit"), "");
-    with_Options_target(validate(with_Options_moduleName(emit, moduleName)), "wavelet")
+    with_Options_target(
+        validate(with_Options_moduleName(emit, moduleName)),
+        "wavelet"
+    )
 }
 
 fn failure(j: Job, why: Text) -> Job
@@ -582,19 +643,31 @@ fn prepare(o: Options, source: Text) -> Job
         {
             if Options_target(o) == "browser"
             {
-                structured(o, browserUnit(source, Options_seed(o), Options_count(o)))
+                structured(
+                    o,
+                    browserUnit(source, Options_seed(o), Options_count(o))
+                )
             }
             else
             {
-                structured(o, compileUnit(source, Options_seed(o), Options_count(o)))
+                structured(
+                    o,
+                    compileUnit(source, Options_seed(o), Options_count(o))
+                )
             }
         }
     }
     else
     {
-        if Names_len(Options_bindings(o)) > 0
+        if Names_len(Options_bindings(o)) > 0 || bindingView(Options_view(o))
         {
-            Job("", "--bindings requires a structured unit", Tasks_empty(), "", Names_empty())
+            Job(
+                "",
+                "bindings and inventory require a structured unit",
+                Tasks_empty(),
+                "",
+                Names_empty()
+            )
         }
         else
         {
@@ -618,7 +691,13 @@ fn prepare(o: Options, source: Text) -> Job
 
 fn outputLibrary(p: Program) -> Job
 {
-    let j = Job(Program_report(p), Program_problem(p), Tasks_empty(), "", Program_names(p));
+    let j = Job(
+        Program_report(p),
+        Program_problem(p),
+        Tasks_empty(),
+        "",
+        Program_names(p)
+    );
     if Job_error(j) != ""
     {
         j
@@ -631,7 +710,13 @@ fn outputLibrary(p: Program) -> Job
 
 fn structured(o: Options, p: Program) -> Job
 {
-    let j = Job(Program_report(p), Program_problem(p), Tasks_empty(), "", Program_names(p));
+    let j = Job(
+        Program_report(p),
+        Program_problem(p),
+        Tasks_empty(),
+        "",
+        Program_names(p)
+    );
     let verb = Options_verb(o);
     let emitted = cat("module Properties\nexport main\n", Program_code(p));
     if Job_error(j) != "" || verb == "check"
@@ -648,7 +733,7 @@ fn structured(o: Options, p: Program) -> Job
         {
             if verb == "emit"
             {
-                if Options_view(o) == "bindings"
+                if bindingView(Options_view(o))
                 {
                     if Program_adapter(p) == ""
                     {
@@ -656,14 +741,25 @@ fn structured(o: Options, p: Program) -> Job
                     }
                     else
                     {
-                        projected(j, "rs", Program_adapter(p))
+                        if Options_view(o) == "inventory"
+                        {
+                            lower(j, Program_inventory(p))
+                        }
+                        else
+                        {
+                            projected(j, "rs", Program_adapter(p))
+                        }
                     }
                 }
                 else
                 {
                     if Options_view(o) != "" && Options_view(o) != "rs"
                     {
-                        failure(j, "structured units emit the rs or bindings view only")
+                        failure(
+                            j,
+                            "structured units emit the rs, bindings or\
+| inventory view only"
+                        )
                     }
                     else
                     {
@@ -673,7 +769,8 @@ fn structured(o: Options, p: Program) -> Job
             }
             else
             {
-                if Program_adapter(p) != "" && Names_len(Options_bindings(o)) == 0
+                if Program_adapter(p) != ""
+                    && Names_len(Options_bindings(o)) == 0
                 {
                     failure(
                         j,
@@ -698,9 +795,14 @@ fn structured(o: Options, p: Program) -> Job
                     }
                     else
                     {
-                        if Options_target(o) != "js" && Options_target(o) != "browser"
+                        if Options_target(o) != "js"
+                            && Options_target(o) != "browser"
                         {
-                            failure(j, "structured units require --target js or --target browser")
+                            failure(
+                                j,
+                                "structured units require --target js or\
+| --target browser"
+                            )
                         }
                         else
                         {
@@ -805,7 +907,11 @@ fn entryPoint(o: Options, raw: Bytes) -> Text
         }
         else
         {
-            entryName(Report_declarations(parse_source(raw)))
+            entryName(
+                Report_declarations(
+                    parse_source(utf8(logical(decode_utf8(raw))))
+                )
+            )
         }
     }
 }

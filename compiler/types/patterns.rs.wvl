@@ -69,7 +69,12 @@ fn pattern(c: Context, n: Node, ty: Ty) -> Context
     {
         if valid(c, n, Ty_name(ty))
         {
-            fields(c, n, Ty_args(Globals_get(World_globals(Context_world(c)), k)), 0)
+            fields(
+                c,
+                n,
+                Ty_args(Globals_get(World_globals(Context_world(c)), k)),
+                0
+            )
         }
         else
         {
@@ -134,7 +139,15 @@ fn end_cases(v: Value, n: Node, t: Ty, rows: Children) -> Value
     }
 }
 
-fn arm(initial: Value, n: Node, check: Infer, i: Int, rows: Children, previous: Value, pat: Node) -> Value
+fn arm(
+    initial: Value,
+    n: Node,
+    check: Infer,
+    i: Int,
+    rows: Children,
+    previous: Value,
+    pat: Node
+) -> Value
 {
     let start = resume(Value_state(previous), Value_state(initial));
     let t = Value_ty(initial);
@@ -174,7 +187,10 @@ fn after_arm(
     current: Value
 ) -> Value
 {
-    let c = with_Context_locals(Value_state(current), Context_locals(Value_state(initial)));
+    let c = with_Context_locals(
+        Value_state(current),
+        Context_locals(Value_state(initial))
+    );
     let next = if i == 1
     {
         Value(c, Value_ty(current))

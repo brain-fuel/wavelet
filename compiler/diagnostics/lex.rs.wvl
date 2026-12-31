@@ -1,5 +1,6 @@
 // Diagnostic tags 101 UTF-8, 102 character, 103 tab, 104 layout, 105 magnitude.
-fn lex_error(code: Int, i: Int, stop: Int, line: Int, col: Int) -> Int needs { Console }
+fn lex_error(code: Int, i: Int, stop: Int, line: Int, col: Int) -> Int needs {
+    Console }
 {
     let sent = send_span(code, i, stop, line, col);
     code

@@ -173,7 +173,10 @@ fn pattern(p: Pattern, test: Test, value: Text) -> Pattern
         }
         else
         {
-            with_Pattern_context(p, bind_local(Pattern_context(p), binder, value))
+            with_Pattern_context(
+                p,
+                bind_local(Pattern_context(p), binder, value)
+            )
         }
     }
     else
@@ -181,7 +184,11 @@ fn pattern(p: Pattern, test: Test, value: Text) -> Pattern
         checked(
             with_Pattern_guard(
                 p,
-                join(Pattern_guard(p), "&&", join(field(value, 0), "===", decimal(tag)))
+                join(
+                    Pattern_guard(p),
+                    "&&",
+                    join(field(value, 0), "===", decimal(tag))
+                )
             ),
             test,
             value,
@@ -192,7 +199,11 @@ fn pattern(p: Pattern, test: Test, value: Text) -> Pattern
 
 fn branch(p: Pattern, r: Int) -> Text
 {
-    join("if(", Pattern_guard(p), join(")return (", expression(Pattern_context(p), r), ");"))
+    join(
+        "if(",
+        Pattern_guard(p),
+        join(")return (", expression(Pattern_context(p), r), ");")
+    )
 }
 
 fn arms(c: Context, op: Op, temp: Text, i: Int, out: Text) -> Text
@@ -211,7 +222,11 @@ fn arms(c: Context, op: Op, temp: Text, i: Int, out: Text) -> Text
             cat(
                 out,
                 branch(
-                    pattern(Pattern("true", c), Tests_get(Op_tests(op), i), temp),
+                    pattern(
+                        Pattern("true", c),
+                        Tests_get(Op_tests(op), i),
+                        temp
+                    ),
                     Regs_get(Op_inputs(op), i + 1)
                 )
             )
@@ -223,7 +238,11 @@ fn select_arm(c: Context, op: Op, r: Int) -> Text
 {
     let temp = cat("$", decimal(r));
     let body = arms(c, op, temp, 0, join("(", temp, "=>{"));
-    join(body, "throw Error(\"nonexhaustive switch\")})(", cat(child(c, Op_inputs(op), 0), ")"))
+    join(
+        body,
+        "throw Error(\"nonexhaustive switch\")})(",
+        cat(child(c, Op_inputs(op), 0), ")")
+    )
 }
 
 fn comparison(k: Text) -> Text
@@ -339,7 +358,11 @@ fn operation(c: Context, k: Text, args: Regs) -> Text
     let a = child(c, args, 0);
     if k == "if"
     {
-        join("(", join(a, "?", child(c, args, 1)), join(":", child(c, args, 2), ")"))
+        join(
+            "(",
+            join(a, "?", child(c, args, 1)),
+            join(":", child(c, args, 2), ")")
+        )
     }
     else
     {
@@ -402,7 +425,14 @@ fn expression(c: Context, r: Int) -> Text
     }
 }
 
-fn next_root(c: Context, roots: Roots, i: Int, out: Text, item: Root, value: Text) -> Text
+fn next_root(
+    c: Context,
+    roots: Roots,
+    i: Int,
+    out: Text,
+    item: Root,
+    value: Text
+) -> Text
 {
     let key = Root_action(item);
     let name = if key == "body"
@@ -422,7 +452,11 @@ fn next_root(c: Context, roots: Roots, i: Int, out: Text, item: Root, value: Tex
         local(name)
     };
     let decl = join("const ", js, join("=", value, ";\n"));
-    let check = join("if(!(", value, join("))throw Error(\"", key, " failed\");\n"));
+    let check = join(
+        "if(!(",
+        value,
+        join("))throw Error(\"", key, " failed\");\n")
+    );
     if key == "body" || key == "let"
     {
         statements(bind_local(c, name, js), roots, i + 1, cat(out, decl))

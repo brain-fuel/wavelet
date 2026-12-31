@@ -1,0 +1,133 @@
+module ProjectFile
+
+import Project (
+    Sources,
+    Targets,
+    Project,
+    source,
+    test,
+    property,
+    specTest,
+    build,
+    manifest
+)
+
+export
+    main
+
+fn check(t: Targets, name: Text, entry: Text, files: Sources) -> Targets
+{
+    Targets_push(t, test(name, entry, files, "42"))
+}
+
+fn main() -> Text
+{
+    let library = source("../../stdlib/lawspec/*.rs.wvl");
+    let grammar = Sources_push(library, "../../stdlib/parsing/*.rs.wvl");
+    let base = Sources_push(grammar, "../../stdlib/compiler/*.rs.wvl");
+    let parser = Sources_push(base, "../parser/*.rs.wvl");
+    let model = Sources_push(parser, "../../examples/lawspec/model.rs.wvl");
+    let reader = Sources_push(model, "../../tests/lawspec/reader.rs.wvl");
+    let structured = Sources_push(
+        reader,
+        "../../stdlib/lawspec/structured/*.rs.wvl"
+    );
+    let units = Sources_push(
+        structured,
+        "../../tests/lawspec/structured.rs.wvl"
+    );
+    let first = build(test("structured", "StructuredChecks.main", units, "42"));
+    let a = check(first, "reader", "LawReaderChecks.main", reader);
+    let b = check(
+        a,
+        "api",
+        "VolumeSpecChecks.main",
+        Sources_push(reader, "../../tests/lawspec/api.rs.wvl")
+    );
+    let c = check(
+        b,
+        "format",
+        "LawFormatChecks.main",
+        Sources_push(reader, "../../tests/lawspec/format.rs.wvl")
+    );
+    let d = check(
+        c,
+        "finite",
+        "FiniteTests.main",
+        Sources_push(reader, "../../tests/lawspec/finite.rs.wvl")
+    );
+    let e = check(
+        d,
+        "concrete",
+        "ConcreteTests.main",
+        Sources_push(reader, "../../tests/lawspec/finite_reader.rs.wvl")
+    );
+    let f = check(
+        e,
+        "property",
+        "PropertyTests.main",
+        Sources_push(reader, "../../tests/lawspec/property.rs.wvl")
+    );
+    let g = check(
+        f,
+        "suite",
+        "LawSuiteChecks.main",
+        Sources_push(reader, "../../tests/lawspec/suite.rs.wvl")
+    );
+    let h = check(
+        g,
+        "unary",
+        "UnaryLaws.main",
+        Sources_push(reader, "../../tests/lawspec/unary.rs.wvl")
+    );
+    let portable = Sources_push(reader, "../../tests/lawspec/portable.rs.wvl");
+    let i = check(h, "portable", "LawPortableChecks.main", portable);
+    let j = check(
+        i,
+        "views",
+        "LawViewChecks.main",
+        Sources_push(portable, "../../tests/lawspec/views.rs.wvl")
+    );
+    let scanner = Sources_push(
+        Sources_push(portable, "../scanner/*.rs.wvl"),
+        "../symbols/*.rs.wvl"
+    );
+    let views = Sources_push(scanner, "../views/*.rs.wvl");
+    let replay = Sources_push(views, "../../tests/lawspec/views_replay.rs.wvl");
+    let k = check(j, "replay", "LawReplay.main", replay);
+    let formatted = Sources_push(
+        Sources_push(replay, "../format/*.rs.wvl"),
+        "../../tests/lawspec/views_format.rs.wvl"
+    );
+    let all = check(k, "formatted", "LawFormattedReplay.main", formatted);
+    let example = property(
+        "division",
+        "DivisionProperty.main",
+        source("../../examples/lawspec/property.rs.wvl")
+    );
+    let checked = Targets_push(all, example);
+    let rules = specTest("rules", "rules.lawspec", "js", Sources_empty());
+    let text = specTest(
+        "text",
+        "../../tests/lawspec/units/text.lawspec",
+        "js",
+        Sources_empty()
+    );
+    let lists = specTest(
+        "lists",
+        "../../tests/lawspec/units/lists.lawspec",
+        "js",
+        Sources_empty()
+    );
+    let casesChecked = Targets_push(
+        Targets_push(Targets_push(checked, rules), text),
+        lists
+    );
+    let counter = specTest(
+        "counter",
+        "../../tests/lawspec/units/counter.lawspec",
+        "js",
+        source("../../tests/lawspec/units/counter.rs.wvl")
+    );
+    manifest(Project("", "", Targets_push(casesChecked, counter)))
+}

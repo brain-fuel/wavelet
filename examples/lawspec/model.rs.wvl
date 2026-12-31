@@ -24,7 +24,13 @@ fn model() -> Draft
     let lo = Literal(0);
     let hi = Literal(8);
     let clamp = Choose(Less(x, lo), lo, Choose(Less(hi, x), hi, x));
-    let levels = define(unit("volume"), "clampLevel", Signed32(), Signed32(), clamp);
+    let levels = define(
+        unit("volume"),
+        "clampLevel",
+        Signed32(),
+        Signed32(),
+        clamp
+    );
     let toggles = define(levels, "toggle", Flag(), Flag(), Negate(x));
     let bounded = law(toggles, "stableLevel", Stable(), "clampLevel");
     let withCase = example(bounded, "tooHigh", Literal(10), hi);

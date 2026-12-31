@@ -27,7 +27,11 @@ fn product(out: Image) -> Image needs { State }
 {
     if Image_arm(out)
     {
-        guarded(word32(word32(word32(out, 2604760066), 2600565760), 3951098975), "equal", 3)
+        guarded(
+            word32(word32(word32(out, 2604760066), 2600565760), 3951098975),
+            "equal",
+            3
+        )
     }
     else
     {
@@ -172,7 +176,12 @@ fn comparison(out: Image, k: Text) -> Image needs { State }
     }
     else
     {
-        trio(trio(trio(out, 72, 57, 200), 15, x86_condition(k), 192), 15, 182, 192)
+        trio(
+            trio(trio(out, 72, 57, 200), 15, x86_condition(k), 192),
+            15,
+            182,
+            192
+        )
     }
 }
 

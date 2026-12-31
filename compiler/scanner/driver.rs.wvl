@@ -72,7 +72,8 @@ fn materialize(store: Arena, tree: Tree) -> Bool needs { State }
     verified(verify_tree(tree, done, root))
 }
 
-fn line(src: Bytes, style: Int, s: Scan, end: Int, next: Int, store: Arena) -> Scan needs { State }
+fn line(src: Bytes, style: Int, s: Scan, end: Int, next: Int, store: Arena) ->
+    Scan needs { State }
 {
     let prior = Scan_row(s);
     let mark = arena_mark(store);
@@ -158,7 +159,8 @@ fn line(src: Bytes, style: Int, s: Scan, end: Int, next: Int, store: Arena) -> S
     )
 }
 
-fn step(src: Bytes, style: Int, lo: Int, hi: Int, s: Scan, store: Arena) -> Scan needs { State }
+fn step(src: Bytes, style: Int, lo: Int, hi: Int, s: Scan, store: Arena) -> Scan
+    needs { State }
 {
     let width = gap(src, lo);
     let active = width > 0 && lo >= StateRow_offset(Scan_row(s));
@@ -180,7 +182,8 @@ fn step(src: Bytes, style: Int, lo: Int, hi: Int, s: Scan, store: Arena) -> Scan
     }
 }
 
-fn split(src: Bytes, style: Int, lo: Int, hi: Int, s: Scan, store: Arena) -> Scan needs { State }
+fn split(src: Bytes, style: Int, lo: Int, hi: Int, s: Scan, store: Arena) ->
+    Scan needs { State }
 {
     let mid = lo + (hi - lo) / 2;
     let left = visit(src, style, lo, mid, s, store);
@@ -189,7 +192,8 @@ fn split(src: Bytes, style: Int, lo: Int, hi: Int, s: Scan, store: Arena) -> Sca
     with_Scan_tree(right, join_tree(Scan_tree(left), Scan_tree(right)))
 }
 
-fn visit(src: Bytes, style: Int, lo: Int, hi: Int, s: Scan, store: Arena) -> Scan needs { State }
+fn visit(src: Bytes, style: Int, lo: Int, hi: Int, s: Scan, store: Arena) ->
+    Scan needs { State }
 {
     if lo == hi
     {

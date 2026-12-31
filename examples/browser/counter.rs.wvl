@@ -99,7 +99,11 @@ fn typography(size: Text, weight: Text, color: Text) -> Props
 
 fn title() -> Html
 {
-    let eyebrow = style(typography("12px", "700", "#036d78"), "letter-spacing", "0.16em");
+    let eyebrow = style(
+        typography("12px", "700", "#036d78"),
+        "letter-spacing",
+        "0.16em"
+    );
     let heading = style(
         typography("clamp(26px,6vw,38px)", "750", "#133842"),
         "letter-spacing",
@@ -108,7 +112,10 @@ fn title() -> Html
     h(
         "header",
         style(props(), "line-height", "1.5"),
-        pair(leaf("p", eyebrow, "WAVELET"), leaf("h1", heading, "Count the waves"))
+        pair(
+            leaf("p", eyebrow, "WAVELET"),
+            leaf("h1", heading, "Count the waves")
+        )
     )
 }
 
@@ -125,7 +132,11 @@ fn controls(m: Model) -> Html
 {
     let p = style(style(props(), "display", "flex"), "align-items", "center");
     let row = style(style(p, "justify-content", "space-between"), "gap", "8px");
-    let minus = button("less", action("#035664", "#d6f4ed", "Subtract one"), "−");
+    let minus = button(
+        "less",
+        action("#035664", "#d6f4ed", "Subtract one"),
+        "−"
+    );
     let plus = button("more", action("white", "#036975", "Add one"), "+");
     let digits = style(
         typography("clamp(44px,12vw,80px)", "700", "#133842"),
@@ -133,14 +144,26 @@ fn controls(m: Model) -> Html
         "tabular-nums"
     );
     let info = attr(attr(digits, "id", "count"), "aria-live", "polite");
-    let value = leaf("output", number(info, "data-count", Model_count(m)), decimal(Model_count(m)));
+    let value = leaf(
+        "output",
+        number(info, "data-count", Model_count(m)),
+        decimal(Model_count(m))
+    );
     h("div", row, three(minus, value, plus))
 }
 
 fn reset() -> Html
 {
-    let p = style(style(props(), "font", "600 16px system-ui"), "color", "#155663");
-    let b = style(style(p, "background", "transparent"), "border", "1px solid #a6cfcf");
+    let p = style(
+        style(props(), "font", "600 16px system-ui"),
+        "color",
+        "#155663"
+    );
+    let b = style(
+        style(p, "background", "transparent"),
+        "border",
+        "1px solid #a6cfcf"
+    );
     let c = style(style(b, "padding", "11px 24px"), "border-radius", "24px");
     button("reset", style(c, "cursor", "pointer"), "Start over")
 }
@@ -150,7 +173,11 @@ fn card() -> Props
     let p = style(style(props(), "display", "grid"), "gap", "24px");
     let a = style(style(p, "background", "white"), "border-radius", "32px");
     let b = style(style(a, "overflow", "hidden"), "box-sizing", "border-box");
-    let c = style(style(b, "width", "min(92vw,450px)"), "box-shadow", "0 18px 60px #285e7024");
+    let c = style(
+        style(b, "width", "min(92vw,450px)"),
+        "box-shadow",
+        "0 18px 60px #285e7024"
+    );
     style(c, "text-align", "center")
 }
 
@@ -165,10 +192,22 @@ fn scenery() -> Html
 fn view(m: Model) -> Html
 {
     let p = style(style(props(), "display", "grid"), "place-items", "center");
-    let a = style(style(p, "min-height", "100vh"), "font-family", "system-ui,sans-serif");
-    let bg = style(a, "background", "linear-gradient(165deg,#e6f9f2 10%,#bde9ed 94%)");
+    let a = style(
+        style(p, "min-height", "100vh"),
+        "font-family",
+        "system-ui,sans-serif"
+    );
+    let bg = style(
+        a,
+        "background",
+        "linear-gradient(165deg,#e6f9f2 10%,#bde9ed 94%)"
+    );
     let foot = h("div", style(props(), "padding-bottom", "32px"), one(reset()));
-    let row = h("div", style(props(), "padding", "0 clamp(14px,6vw,40px)"), one(controls(m)));
+    let row = h(
+        "div",
+        style(props(), "padding", "0 clamp(14px,6vw,40px)"),
+        one(controls(m))
+    );
     let content = child(three(scenery(), title(), row), foot);
     h("section", bg, one(h("div", card(), content)))
 }
@@ -190,8 +229,8 @@ fn crest(c: Canvas, x: Int, y: Int, phase: Int, span: Int) -> Bool
 
 fn wave(c: Canvas, y: Int, phase: Int, span: Int, ink: Text) -> Bool
 {
-    begin(c) && moveTo(c, f(0), f(120)) && crest(c, 0, y, phase, span) && lineTo(c, f(450), f(120))
-        && closePath(c) && fill(c, ink)
+    begin(c) && moveTo(c, f(0), f(120)) && crest(c, 0, y, phase, span)
+        && lineTo(c, f(450), f(120)) && closePath(c) && fill(c, ink)
 }
 
 fn paint(m: Model) -> Bool
@@ -199,8 +238,9 @@ fn paint(m: Model) -> Bool
     let c = canvas(find("coast"));
     let shift = Model_count(m) * 10;
     fit(c, f(450), f(120), f(2)) && begin(c) && circle(c, f(305), f(61), f(35))
-        && fill(c, "#fff5c7") && begin(c) && circle(c, f(305), f(61), f(29)) && fill(c, "#ffc35d")
-        && wave(c, 73, shift, 21, "#6dcdd4") && wave(c, 87, 30 - shift, 30, "#249baa")
+        && fill(c, "#fff5c7") && begin(c) && circle(c, f(305), f(61), f(29))
+        && fill(c, "#ffc35d") && wave(c, 73, shift, 21, "#6dcdd4")
+        && wave(c, 87, 30 - shift, 30, "#249baa")
         && wave(c, 101, shift + 46, 22, "#056474")
 }
 

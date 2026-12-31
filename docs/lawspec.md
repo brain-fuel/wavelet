@@ -2,6 +2,20 @@
 
 The design decision `DEC-wavelet-lawspec` puts specification, verification and property testing in the standard library. [LawCommand](../compiler/driver/lawspec.rs.wvl) calls the same operations available to Wavelet programs. The kit's `lawspec` executable is an alias for `wvl spec`. It needs no standalone LawSpec installation, npm project or adapter generator.
 
+## Run the compiler as a project
+
+Use the [LawSpec manifest](../compiler/lawspec/wavelet.rs.wvl) to select the structured reader, unary API, finite checks, [property testing](projects.md#run-a-property), suite reporting or six-view replay. Run all targets from the source root with the matching development kit.
+
+```sh
+set -eu
+wvl project compiler/lawspec --list | cut -f1 | while read -r name
+do
+    wvl project compiler/lawspec "$name"
+done
+```
+
+The dedicated solver checks below use separate process grants. The project does not require a solver. Use the [combined bootstrap](targets.md#rebuild-from-the-beta3-seed) for the first build from a public beta.3 seed.
+
 ## Generate a Wavelet library
 
 With the rewritten kit on your path, run the following from the source root.
@@ -14,7 +28,7 @@ wvl spec test compiler/lawspec/rules.lawspec
 wvl project . lawspec
 ```
 
-[The compiler rules](../compiler/lawspec/rules.lawspec) define operator precedence, floating point operator selection, numeric compatibility and container naming. The LawSpec parser and code generator import the [generated module](../stdlib/lawspec/structured/rules.rs.wvl) directly. Edit the specification, regenerate into a new file and review the difference before replacing the checked-in output. Rebuild the compiler, repeat generation, and require the same bytes. The checked-in output lets a prior compiler build the new reader before it can regenerate those rules itself.
+[The compiler rules](../compiler/lawspec/rules.lawspec) define operator precedence, floating point operator selection, numeric compatibility, safe integer widening, container naming, list operations and sample selection. The idempotence law checks that literal types stabilize after one pass. The LawSpec parser and code generator import the [generated module](../stdlib/lawspec/structured/rules.rs.wvl) directly. Edit the specification, regenerate into a new file and review the difference before replacing the checked-in output. Rebuild the compiler, repeat generation, and require the same bytes. The checked-in output lets a prior compiler build the new reader before it can regenerate those rules itself.
 
 The kit's `lawspec generate`, `wvl spec generate` and `wvl spec emit FILE --target wavelet` share one generator. Wavelet is the default and only library target. The default module name is `LawModel`. With no output path, the CLI writes source to stdout. A plain `spec emit FILE` still produces a runnable test program. Library generation does not execute the laws.
 
@@ -22,13 +36,15 @@ A structured library exposes the last unit's visible functions as `spec_NAME` to
 
 The original scalar models export functions under the same prefix. Their checked results are `LawInt32` or `LawBool`. The constructors `LawInteger` and `LawBoolean` carry valid values. `LawIntError()` and `LawBoolError()` preserve arithmetic failure, including an out-of-range Int32 input. Use `spec test` for the scalar property runner.
 
-These independent consumers each return 42.
+Each independent consumer returns 42.
 
 ```sh
 u=tests/lawspec/units
 c=tests/lawspec/consumers
 wvl spec generate "$u/data.lawspec" --module DataExample -o "$out/data.rs.wvl"
 wvl exec UseData.main "$c/data.rs.wvl" "$out/data.rs.wvl"
+wvl spec generate "$u/numbers.lawspec" --module Numbers -o "$out/numbers.rs.wvl"
+wvl exec UseNumbers.main "$c/numbers.rs.wvl" "$out/numbers.rs.wvl" stdlib/lawspec/numbers.rs.wvl
 wvl spec generate "$u/counter.lawspec" -o "$out/counter.rs.wvl"
 wvl exec UseCounter.main "$c/counter.rs.wvl" "$out/counter.rs.wvl" "$u/counter.rs.wvl"
 wvl spec generate examples/lawspec/model.rs.wvl --module Volume -o "$out/volume.rs.wvl"
@@ -39,7 +55,7 @@ wvl exec UseVolume.main "$c/volume.rs.wvl" "$out/volume.rs.wvl"
 
 The Wavelet driver also accepts a subset of standalone LawSpec syntax. It reads typed units with handles, records, variants with zero or one payload, model functions, external declarations and named laws. It emits ordinary Wavelet. No standalone LawSpec executable is needed for these units.
 
-Run these checks from the beta.3 source tree with the matching compiler. The compiler imports the same [unit reader](../stdlib/lawspec/structured/unit.rs.wvl), [program generator](../stdlib/lawspec/structured/program.rs.wvl) and [project resolver](../stdlib/lawspec/structured/project.rs.wvl) available to application modules.
+Run these checks from this source tree. Start with the combined development seed. The compiler imports the same [unit reader](../stdlib/lawspec/structured/unit.rs.wvl), [program generator](../stdlib/lawspec/structured/program.rs.wvl) and [project resolver](../stdlib/lawspec/structured/project.rs.wvl) available to application modules.
 
 ```sh
 out=$(mktemp -d)
@@ -50,6 +66,15 @@ cmp "$out/wvl" "$out/again"
 "$out/wvl" project . lawspec
 u=tests/lawspec/units
 "$out/wvl" spec test "$u/imports.lawspec"
+"$out/wvl" spec test "$u/scopes.lawspec"
+"$out/wvl" spec test "$u/nested.lawspec"
+"$out/wvl" spec test "$u/polymorphic.lawspec"
+"$out/wvl" spec test "$u/collections.lawspec"
+"$out/wvl" spec test "$u/bounds.lawspec"
+"$out/wvl" spec test "$u/bounds.lawspec" --target browser
+"$out/wvl" spec test "$u/named.lawspec"
+"$out/wvl" spec test "$u/applications.lawspec"
+"$out/wvl" spec test "$u/numbers.lawspec"
 "$out/wvl" spec test "$u/data.lawspec"
 "$out/wvl" spec test "$u/lists.lawspec"
 "$out/wvl" spec test "$u/counter.lawspec" --bindings "$u/counter.rs.wvl"
@@ -57,6 +82,20 @@ u=tests/lawspec/units
 ```
 
 `check` validates declarations and law expressions without loading an implementation. `emit` writes a test program. `test` compiles and runs the tests, returning failure for a false law or a quantified guard that never holds. Quantified cases use eight directed trials and the requested number of seeded trials. All arguments share the boundary index. Text and finite floating point samples cover a small subset of possible inputs. Use the same `--seed` and `--count` to replay. A passing run gives sampled evidence.
+
+### Apply a named law
+
+The structured reader reuses the unary reader’s equation and signature checks. Supported prelude names are `involution`, `idempotent`, `satisfies`, `equivalent`, `left inverse`, `left inverse when` and `round trip identity is preserved`. A prelude application occupies a complete definition. Its exported law case accepts the input to the equation. A parameterized law can be a Boolean helper or carry its own quantified inputs and guard. Apply a quantified template as the entire definition of a concrete law. See [switches and lists](../tests/lawspec/units/applications.lawspec).
+
+```
+law "|A switch can flip twice| is
+  definition: apply law "|involution| flip end definition
+end law
+```
+
+For variants, the runner visits constructors in declaration order while the trial budget allows, then selects by seed. List samples start with lengths zero, one and two and stay within eight elements. The reader handles nested constructors, pair patterns, combinations of optional values, and lists with fixed lengths or a bound tail. It rejects unsupported patterns. A model function can take one type variable `a` as its final argument. Each use specializes the body to its argument type. Only concrete model functions have public wrappers.
+
+The prelude includes map, filter, any, all, member, foldLeft, take, drop and fromMaybe. `Set` and `KeyVal` use immutable vectors and structural equality. Use `setOf`, `member` and `insert` for sets. For maps, use `keyValOf` with entries, `lookup`, `put` and `delete`. Replacing a value leaves the prior map intact. Equality ignores insertion order. See [collection examples](../tests/lawspec/units/collections.lawspec).
 
 ### Resolve a directory of units
 
@@ -70,13 +109,25 @@ wvl spec generate "$dir/application.lawspec" --units "$dir" --module Events
 
 Use a directory containing one named unit per `.lawspec` file. Put imports immediately after the unit header. The resolver walks subdirectories, indexes declarations by unit name, checks selected names and reports duplicate units, missing dependencies and cycles with locations. The graph lists dependencies first. A successful graph checks names and ordering only. Run `check` to type-check bodies and `test` to exercise their laws.
 
-With `--units DIR` the selected file must be inside DIR. The compiler checks the selected unit and its transitive dependencies once each. A dependency’s laws are part of the run. A problem in a shared dependency can block several entry points. Law titles and emitted type names must be distinct within the compiled set. When two units declare the same external name, later declarations receive a unit index such as `bind_u1_read`. Inspect the bindings view for the names to implement. EDN manifests and native bindings still require explicit source paths. For a [single file containing several units](../tests/lawspec/units/imports.lawspec), omit `--units` and put dependencies first.
+With `--units DIR` the selected file must be inside DIR. The compiler checks the selected unit and its transitive dependencies once each. A dependency’s laws are part of the run. A problem in a shared dependency can block several entry points. Law titles must be distinct within the compiled set. Distinct units can reuse type and constructor names. The compiler qualifies later collisions in Wavelet, for example `Data_U3_Entry` and `Tag2_Active`. Source imports still use the declared names. Two unqualified imports cannot introduce the same name into one scope. An external adapter belongs to its unit. Laws in that unit can call it. Imports and total model functions cannot use it. When two units declare the same external name, later declarations receive a unit index such as `bind_u1_read`. Inspect the bindings view for the names to implement. EDN manifests and native bindings still require explicit source paths. For a [single file containing several units](../tests/lawspec/units/imports.lawspec), omit `--units` and put dependencies first.
 
 In Wavelet, call `LawProject.resolve(files, bodies, entry)` with parallel path and text vectors. Pass a unit name for `entry` to obtain ordered source, or an empty string to inspect the whole graph. Check `Bundle_problem` before using `Bundle_code`. The [regressions](../tests/lawspec/structured.rs.wvl) cover a shared dependency, missing names, cycles and diagnostic mapping.
 
 ### Connect an implementation
 
-`spec emit FILE --view bindings` gives a starting module with exports and the record, variant and collection definitions. Supply the opaque handle representations and implement each exported `bind_` function in declaration order of its arguments. A nullary external takes no arguments. A model parameter of type `()` is encoded as zero. Handles and named data types have a `Data_` prefix. Alternatives use `Tag_` and can carry one typed value. If laws compare opaque handles, implement the exported `lawEqual_NAME(a: Data_NAME, b: Data_NAME) -> Bool` in your binding. Lists use Wavelet vectors. `Maybe` and `Either` use tagged variants. Pair fields are named `first` and `second`. The generated module needs the implementations before it can compile. See [the counter](../tests/lawspec/units/counter.rs.wvl).
+Use `spec emit FILE --view inventory` to list the work for a structured unit and its dependencies. The tab-separated columns give the declaring unit, kind, original name, Wavelet name and Wavelet signature. Check the unit column when two dependencies have adapters with the same name. Equality and sampling rows appear only when the laws need them.
+
+`spec emit FILE --view bindings` produces a Wavelet module with exports, data definitions and typed functions. Generate into a fresh file. Replace each opaque struct containing an unresolved `Implement_Data_NAME` field with its representation. Replace each `implement_NAME(...)` call with the actual implementation or provide that function. These unresolved names intentionally fail compilation until supplied. Generate the scaffold with the same entry point and `--units` directory as the test run.
+
+```sh
+out=$(mktemp -d)
+u=tests/lawspec/units
+wvl spec emit "$u/counter.lawspec" --view inventory -o "$out/counter.tsv"
+wvl spec emit "$u/counter.lawspec" --view bindings -o "$out/counter.rs.wvl"
+wvl spec test "$u/counter.lawspec" --bindings "$u/counter.rs.wvl"
+```
+
+The last command runs the completed example. To exercise your implementation, point `--bindings` at the edited scaffold instead. A nullary external takes no arguments. A model parameter of type `()` is encoded as zero. Handles and named data types have a `Data_` prefix. Alternatives use `Tag_` and can carry one typed value. If laws compare opaque handles, implement the exported `lawEqual_NAME(a: Data_NAME, b: Data_NAME) -> Bool` in your binding. For opaque handles sampled directly or inside a record, supply the exported `lawDraw_NAME(i: Int, seed: Int) -> Data_NAME`. Lists use Wavelet vectors. `Maybe` and `Either` use tagged variants. Pair fields are named `first` and `second`. The generated module needs the implementations before it can compile. See [the counter](../tests/lawspec/units/counter.rs.wvl).
 
 Supply one `--bindings FILE.rs.wvl` per implementation source. Use the browser target for Float64 or a browser application. The browser runner includes the property sampler, builds a temporary page, runs it in headless Chrome and exits unsuccessfully on a failed law, a vacuous guard or a browser error. To retain a page for inspection, use `build`.
 
@@ -87,7 +138,9 @@ wvl spec test "$u/divider.lawspec" --target browser --bindings "$u/divider.rs.wv
 wvl spec build "$u/divider.lawspec" --target browser --bindings "$u/divider.rs.wvl" -o "$out/divider.html"
 ```
 
-All integer representations use Wavelet's signed 64-bit `Int`. The driver checks literal bounds and draws inputs from the declared ranges. Narrow integer overflow, conversions and arbitrary precision arithmetic lack full standalone semantics. The reader supports a subset of the prelude and pattern matching. In particular UInt64, sets, multiple constructor payloads, standalone project backends, structured proof generation and shrinking remain unsupported. The unary model, formatter, solver and suite described below retain their existing scope.
+Small integers through UInt32 and signed Int64 use Wavelet’s signed 64-bit `Int`. [LawNumbers](../stdlib/lawspec/numbers.rs.wvl) represents Integer and UInt64 as signed decimal digits using `Exact`. Use `exact(negative, digits)` with nonempty decimal digits or `fromInt` in bindings. Integer and UInt64 support comparisons, addition, subtraction, multiplication and remainder. UInt64 arithmetic checks the result range. Explicit narrowing checks the destination range. Use `prelude.saturating` to clamp values. Include the numbers module when compiling a generated library that imports it. Browser tests load the numbers and property modules automatically.
+
+This profile still lacks full bounded overflow checks, general numeric inference and polymorphism, exact division, multiple constructor payloads, standalone project backends, structured proof generation and shrinking. The unary model, formatter, solver and suite described below retain their existing scope.
 
 The new reader reuses Wavelet's scanner, token positions, type utilities, formatter and property sampler. The existing unary reader uses a different grammar and stays available for the original profile.
 
@@ -146,7 +199,7 @@ wvl exec PropertyTests.failureMessage stdlib/lawspec/property.rs.wvl tests/lawsp
 
 ## Targets and boundaries
 
-The compiler routes the same generated Wavelet tests to its normal backend. A new backend needs the scalar calling convention, signed integer operations, conditionals, recursion and a runner. It needs no LawSpec emitter. Verification runs on the build host. The portable kit supplies Node. Other targets currently use the installed reference compiler and its target tools.
+The compiler routes the same generated Wavelet tests to its normal backend. A new backend needs the scalar calling convention, signed integer operations, conditionals, recursion and a runner. It needs no LawSpec emitter. Verification runs on the build host. The development kit uses the [packaged target runner](targets.md) for these scalar programs. Install the platform tools for the requested target. The public beta.3 kit still requires the reference compiler for non-JS execution.
 
 ```sh
 wvl spec test examples/lawspec/model.rs.wvl --target wasm

@@ -1,11 +1,13 @@
 fn posix(p: Int) -> Bool
 {
-    (less(integer(1), p) && less(p, integer(64))) || (less(integer(79), p) && less(p, integer(126)))
+    (less(integer(1), p) && less(p, integer(64)))
+        || (less(integer(79), p) && less(p, integer(126)))
 }
 
 fn windows(w: Int) -> Bool
 {
-    less(integer(1), w) && less(w, integer(4294967296)) && equal(w, integer(259)) == false
+    less(integer(1), w) && less(w, integer(4294967296))
+        && equal(w, integer(259)) == false
         && (less(w, integer(536870912)) || less(integer(536936447), w))
 }
 
@@ -29,13 +31,20 @@ fn scan_exit(p: Int, w: Int, rows: Int, i: Int, found: Bool) -> Int
     }
     else
     {
-        if equal(p, field(index(rows, i), "posix")) && equal(w, field(index(rows, i), "windows"))
+        if equal(p, field(index(rows, i), "posix"))
+            && equal(w, field(index(rows, i), "windows"))
         {
             pack_exit(p, w)
         }
         else
         {
-            scan_exit(p, w, rows, i + 1, found || equal(w, field(index(rows, i), "windows")))
+            scan_exit(
+                p,
+                w,
+                rows,
+                i + 1,
+                found || equal(w, field(index(rows, i), "windows"))
+            )
         }
     }
 }

@@ -1,0 +1,178 @@
+module StorageChecks
+
+import BrowserStorage (
+    readInt,
+    writeInt,
+    readText,
+    writeText,
+    removeItem
+)
+import DOM (
+    find,
+    setText
+)
+import DOMPage (
+    query,
+    replaceQuery
+)
+
+export
+    main
+
+fn scope() -> Text
+{
+    "reader.test.v1"
+}
+
+fn divider() -> Int
+{
+    readInt(scope(), "divider", 10, 90, 50)
+}
+
+fn checkpoint() -> Bool
+{
+    writeInt(scope(), "divider", 68)
+        && writeText(scope(), "place", "Chapter 3 · 旅 🐢")
+}
+
+fn restored() -> Bool
+{
+    divider() == 68 && readText(scope(), "place", "") == "Chapter 3 · 旅 🐢"
+}
+
+fn erase() -> Bool
+{
+    removeItem(scope(), "divider") && removeItem(scope(), "place")
+}
+
+fn denied() -> Bool
+{
+    !writeInt(scope(), "divider", 68)
+        && !writeText(scope(), "place", "Chapter 3")
+        && !removeItem(scope(), "place") && divider() == 50
+        && readText(scope(), "place", "missing") == "missing"
+}
+
+fn repeated(n: Int, value: Text) -> Text
+{
+    if n == 0
+    {
+        value
+    }
+    else
+    {
+        repeated(n - 1, text_concat(value, value))
+    }
+}
+
+fn boundaries() -> Bool
+{
+    let max = 9223372036854775807;
+    let min = -max - 1;
+    let key = "limit";
+    let full = repeated(14, "a");
+    writeInt(scope(), key, max) && readInt(scope(), key, min, max, 0) == max
+        && writeInt(scope(), key, min)
+        && readInt(scope(), key, min, max, 0) == min
+        && writeText(scope(), key, full)
+        && !writeText(scope(), key, text_concat(full, "x"))
+        && readText(scope(), key, "") == full && removeItem(scope(), key)
+}
+
+fn isolated() -> Bool
+{
+    let other = "reader.test.v2";
+    writeInt(other, "divider", 21) && checkpoint() && restored()
+        && readInt(other, "divider", 10, 90, 50) == 21 && erase()
+        && readInt(other, "divider", 10, 90, 50) == 21
+        && removeItem(other, "divider") && !writeInt("", "divider", 20)
+        && !writeInt(scope(), "", 20)
+        && !writeText("reader:test", "divider", "invalid")
+        && !removeItem("reader", "test:divider")
+        && !writeInt(scope(), repeated(8, "x"), 20)
+}
+
+fn defaults() -> Bool
+{
+    erase() && erase() && divider() == 50
+        && readText(scope(), "place", "missing") == "missing"
+        && writeInt(scope(), "divider", 99) && divider() == 50
+        && readInt(scope(), "divider", 100, 1, 25) == 25
+        && readText(scope(), "divider", "missing") == "missing"
+        && writeText(scope(), "divider", "68") && divider() == 50
+        && writeText(scope(), "place", "")
+        && readText(scope(), "place", "missing") == "" && erase()
+}
+
+// The malformed phase checks persisted data supplied from outside Wavelet.
+fn malformed() -> Bool
+{
+    let max = 9223372036854775807;
+    readInt(scope(), "divider", -max - 1, max, 50) == 50
+        && readText(scope(), "place", "missing") == "missing"
+}
+
+// Run this phase only in a disposable browser profile with a prefilled
+// store. A rejected replacement must preserve the previous value.
+fn quota() -> Bool
+{
+    !writeText(scope(), "place", repeated(14, "x"))
+        && readText(scope(), "place", "") == "prior"
+}
+
+fn checks(phase: Text) -> Bool
+{
+    if phase == "save"
+    {
+        checkpoint() && replaceQuery("phase", "load")
+    }
+    else
+    {
+        if phase == "load"
+        {
+            restored() && erase()
+        }
+        else
+        {
+            if phase == "denied"
+            {
+                denied()
+            }
+            else
+            {
+                if phase == "malformed"
+                {
+                    malformed()
+                }
+                else
+                {
+                    if phase == "quota"
+                    {
+                        quota()
+                    }
+                    else
+                    {
+                        defaults() && isolated() && boundaries()
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn main() -> Bool
+{
+    let phase = query("phase");
+    let ok = checks(phase);
+    setText(
+        find("app"),
+        if ok
+        {
+            text_concat("Storage passed ", phase)
+        }
+        else
+        {
+            "Storage failed"
+        }
+    ) && ok
+}

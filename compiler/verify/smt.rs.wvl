@@ -227,17 +227,30 @@ fn link_vars(names: Params, args: Words, i: Int, env: Table) -> Table
             names,
             args,
             i + 1,
-            Table_put(env, Param_label(Params_get(names, i)), Words_get(args, i))
+            Table_put(
+                env,
+                Param_label(Params_get(names, i)),
+                Words_get(args, i)
+            )
         )
     }
 }
 
 fn contains(items: Words, value: Text, i: Int) -> Bool
 {
-    i < Words_len(items) && (Words_get(items, i) == value || contains(items, value, i + 1))
+    i < Words_len(items)
+        && (Words_get(items, i) == value || contains(items, value, i + 1))
 }
 
-fn request(fn_name: Text, loc: Text, kind: Text, prefix: Text, goal: Text) -> Goal
+fn request(fn_name: Text, loc: Text, kind: Text, prefix: Text, goal: Text) ->
+    Goal
 {
-    Goal(fn_name, loc, kind, script(prefix, goal), Words_empty(), Params_empty())
+    Goal(
+        fn_name,
+        loc,
+        kind,
+        script(prefix, goal),
+        Words_empty(),
+        Params_empty()
+    )
 }

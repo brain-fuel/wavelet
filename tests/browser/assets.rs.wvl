@@ -47,13 +47,24 @@ fn main() -> Bool
     let old = fetchBytes("fresh", "?old");
     let latest = fetchText("fresh", "?text");
     let abandoned = fetchImage("cancel", "?old");
-    let small = load("limit", "?small", Binary(), with_Policy_maxBytes(defaults(), 1));
-    let invalid = load("policy", "?none", Utf8(), with_Policy_retries(defaults(), -1));
+    let small = load(
+        "limit",
+        "?small",
+        Binary(),
+        with_Policy_maxBytes(defaults(), 1)
+    );
+    let invalid = load(
+        "policy",
+        "?none",
+        Utf8(),
+        with_Policy_retries(defaults(), -1)
+    );
     let origin = fetchText("origin", "https://example.invalid/remote");
     let raw = fetchBytes("raw", "?raw");
-    setInt(root, "data-checks", 0) && setText(root, "Checking assets…") && isCurrent(latest)
-        && isCurrent(raw) && cancel(abandoned) && !cancel(abandoned) && !isCurrent(old)
-        && !cancel(old) && !release(old) && cases(status(old), Stale(), true, _, false)
+    setInt(root, "data-checks", 0) && setText(root, "Checking assets…")
+        && isCurrent(latest) && isCurrent(raw) && cancel(abandoned)
+        && !cancel(abandoned) && !isCurrent(old) && !cancel(old)
+        && !release(old) && cases(status(old), Stale(), true, _, false)
 }
 
 fn inspect(r: Request, s: Text) -> Bool
@@ -61,7 +72,8 @@ fn inspect(r: Request, s: Text) -> Bool
     let id = Request_id(r);
     if id == "cancel"
     {
-        s == "cancelled" && attempts(r) == 0 && cases(status(r), Cancelled(), true, _, false)
+        s == "cancelled" && attempts(r) == 0
+            && cases(status(r), Cancelled(), true, _, false)
     }
     else
     {
@@ -74,15 +86,16 @@ fn inspect(r: Request, s: Text) -> Bool
         {
             if id == "raw"
             {
-                ready(r) && attempts(r) == 1 && size(r) > 1 && size(r) == byte_len(bytesValue(r))
-                    && textValue(r) == ""
+                ready(r) && attempts(r) == 1 && size(r) > 1
+                    && size(r) == byte_len(bytesValue(r)) && textValue(r) == ""
             }
             else
             {
                 s == "error" && size(r) == 0
                     && cases(
                     status(r),
-                    Failed(why),(why == "size" && id == "limit") || (why == id && attempts(r) == 0),
+                    Failed(why),(why == "size" && id == "limit")
+                        || (why == id && attempts(r) == 0),
                     _, false
                 )
             }
@@ -100,7 +113,12 @@ fn checked(e: Element, r: Request, total: Int) -> Bool
     else
     {
         release(r) && !release(r) && setInt(e, "data-checks", total)
-            && (total < 6 || (total == 6 && clearCache() && setText(e, "Asset checks passed.")))
+            && (
+            total < 6
+                || (
+                total == 6 && clearCache() && setText(e, "Asset checks passed.")
+            )
+        )
     }
 }
 
@@ -121,7 +139,8 @@ fn event(kind: Text, id: Text, x: Float64, y: Float64, value: Text) -> Bool
         }
         else
         {
-            setInt(e, "data-checks", -1) && setText(e, text_concat("Failed asset check ", id))
+            setInt(e, "data-checks", -1)
+                && setText(e, text_concat("Failed asset check ", id))
         }
     }
 }

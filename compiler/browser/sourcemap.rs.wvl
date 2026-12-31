@@ -28,7 +28,8 @@ struct Location
 
 type Locations = Vec<Location>
 
-fn collect(ts: Tokens, i: Int, end: Int, name: Text, out: Locations) -> Locations
+fn collect(ts: Tokens, i: Int, end: Int, name: Text, out: Locations) ->
+    Locations
 {
     let mid = i + (end - i) / 2;
     if i >= end
@@ -54,7 +55,11 @@ fn append(ts: Tokens, i: Int, name: Text, out: Locations) -> Locations
     {
         Locations_push(
             out,
-            Location(join(name, ".", raw(ts, i + 1)), row(ts, i) - 1, col(ts, i) - 1)
+            Location(
+                join(name, ".", raw(ts, i + 1)),
+                row(ts, i) - 1,
+                col(ts, i) - 1
+            )
         )
     }
     else
@@ -71,7 +76,7 @@ fn moduleName(ts: Tokens, i: Int) -> Text
     }
     else
     {
-        if raw(ts, i) == "module"
+        if raw(ts, i) == "module" || raw(ts, i) == "foreign"
         {
             raw(ts, i + 1)
         }
@@ -90,7 +95,8 @@ fn definitions(source: Text) -> Locations
 
 fn digits(n: Int) -> Text
 {
-    let alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let alphabet =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let i = n % 32 + (
         if n >= 32
         {

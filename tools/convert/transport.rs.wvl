@@ -1,0 +1,348 @@
+module ConvertTransport
+
+export
+    main
+
+fn section0() -> Text
+{
+    let p0 = "  if(args[0]==='convert'){\n";
+    let p1 = text_concat(p0, "    const path=require('node:path');\n");
+    let p2 = text_concat(p1, "    const api=name=>M['ViewConversion.'+name];\n"\
+|);
+    let p3 = text_concat(p2, "    const usage=api('usage')();\n");
+    let p4 = text_concat(
+        p3,
+        "    if(args.length===2&&['--help','-h'].includes(args[1])){\n"
+    );
+    let p5 = text_concat(p4, "      process.stdout.write(usage);\n");
+    let p6 = text_concat(p5, "      return 0\n");
+    let p7 = text_concat(p6, "    }\n");
+    let p8 = text_concat(
+        p7,
+        "    let output,from,to,root,check=false,flags=true;\n"
+    );
+    let p9 = text_concat(p8, "    for(let i=1;i<args.length;i++){\n");
+    p9
+}
+
+fn section1() -> Text
+{
+    let p0 = "      const arg=args[i];\n";
+    let p1 = text_concat(p0, "      const take=()=>{\n");
+    let p2 = text_concat(
+        p1,
+        "        if(!args[i+1]||args[i+1].startsWith('-'))throw Error('expected\
+| a value for '+arg);\n"
+    );
+    let p3 = text_concat(p2, "        return args[++i]\n");
+    let p4 = text_concat(p3, "      };\n");
+    let p5 = text_concat(p4, "      if(flags&&arg==='--')flags=false;\n");
+    let p6 = text_concat(
+        p5,
+        "      else if(flags&&arg==='--to'&&!to)to=take();\n"
+    );
+    let p7 = text_concat(
+        p6,
+        "      else if(flags&&arg==='--from'&&!from)from=take();\n"
+    );
+    let p8 = text_concat(
+        p7,
+        "      else if(flags&&(arg==='-o'||arg==='--output')&&!output)output=ta\
+|ke();\n"
+    );
+    let p9 = text_concat(
+        p8,
+        "      else if(flags&&arg==='--check'&&!check)check=true;\n"
+    );
+    p9
+}
+
+fn section2() -> Text
+{
+    let p0 =
+        "      else if(root!==undefined||(flags&&arg.startsWith('-')))throw\
+| Error('unexpected or duplicate argument '+arg+'\\n'+usage);\n";
+    let p1 = text_concat(p0, "      else root=arg\n");
+    let p2 = text_concat(p1, "    }\n");
+    let p3 = text_concat(
+        p2,
+        "    if(!to||!api('supported')(to)||(from&&!api('supported')(from)))thr\
+|ow Error('expected a supported form\\n'+usage);\n"
+    );
+    let p4 = text_concat(p3, "    root=path.resolve(root||'.');\n");
+    let p5 = text_concat(
+        p4,
+        "    const out=path.resolve(output||'wavelet-'+to);\n"
+    );
+    let p6 = text_concat(
+        p5,
+        "    if(fs.lstatSync(out,{throwIfNoEntry:false}))throw Error('output\
+| exists: '+out);\n"
+    );
+    let p7 = text_concat(
+        p6,
+        "    const files=[],destinations=new Map(),groups=new\
+| Map(),errors=[];\n"
+    );
+    let p8 = text_concat(p7, "    const remember=(file,d,text)=>{\n");
+    let p9 = text_concat(p8, "      const group=path.dirname(file);\n");
+    p9
+}
+
+fn section3() -> Text
+{
+    let p0 = "      const names=groups.get(group)||api('initial')();\n";
+    let p1 = text_concat(
+        p0,
+        "      groups.set(group,api('declare')(text,d,names))\n"
+    );
+    let p2 = text_concat(p1, "    };\n");
+    let p3 = text_concat(p2, "    const visit=(file,rel)=>{\n");
+    let p4 = text_concat(p3, "      const info=fs.lstatSync(file);\n");
+    let p5 = text_concat(p4, "      if(info.isDirectory()){\n");
+    let p6 = text_concat(
+        p5,
+        "        for(const child of fs.readdirSync(file).sort()){\n"
+    );
+    let p7 = text_concat(
+        p6,
+        "          const name=path.join(file,child),s=fs.lstatSync(name);\n"
+    );
+    let p8 = text_concat(
+        p7,
+        "          if((s.isDirectory()&&!api('excluded')(child))||(s.isFile()&&\
+|M['Formatter.wavelet'](child))){\n"
+    );
+    let p9 = text_concat(p8, "            visit(name,path.join(rel,child))\n");
+    p9
+}
+
+fn section4() -> Text
+{
+    let p0 = "          }\n";
+    let p1 = text_concat(p0, "        }\n");
+    let p2 = text_concat(p1, "        return\n");
+    let p3 = text_concat(p2, "      }\n");
+    let p4 = text_concat(
+        p3,
+        "      if(!info.isFile()||!M['Formatter.wavelet'](file))throw\
+| Error('expected a regular .wvl file or directory: '+file);\n"
+    );
+    let p5 = text_concat(p4, "      const d=M['Formatter.dialect'](file);\n");
+    let p6 = text_concat(p5, "      if(from&&d!==from){\n");
+    let p7 = text_concat(
+        p6,
+        "        if(from==='logo')remember(file,d,fs.readFileSync(file,'utf8'))\
+|;\n"
+    );
+    let p8 = text_concat(p7, "        return\n");
+    let p9 = text_concat(p8, "      }\n");
+    p9
+}
+
+fn section5() -> Text
+{
+    let p0 = "      if(d==='logo'&&!rel){\n";
+    let p1 = text_concat(
+        p0,
+        "        for(const item of fs.readdirSync(path.dirname(file)).sort()){\\
+|n"
+    );
+    let p2 = text_concat(
+        p1,
+        "          const near=path.join(path.dirname(file),item);\n"
+    );
+    let p3 = text_concat(
+        p2,
+        "          if(near!==file&&M['Formatter.wavelet'](item)&&fs.lstatSync(n\
+|ear).isFile()){\n"
+    );
+    let p4 = text_concat(
+        p3,
+        "            remember(near,M['Formatter.dialect'](item),fs.readFileSync\
+|(near,'utf8'))\n"
+    );
+    let p5 = text_concat(p4, "          }\n");
+    let p6 = text_concat(p5, "        }\n");
+    let p7 = text_concat(p6, "      }\n");
+    let p8 = text_concat(
+        p7,
+        "      const source=rel||path.basename(file),target=api('outputName')(s\
+|ource,d,to);\n"
+    );
+    let p9 = text_concat(
+        p8,
+        "      const key=target.normalize('NFC').toLowerCase();\n"
+    );
+    p9
+}
+
+fn section6() -> Text
+{
+    let p0 =
+        "      if(destinations.has(key))throw Error('output collision:\
+| '+destinations.get(key)+' and '+source+' -> '+target);\n";
+    let p1 = text_concat(p0, "      destinations.set(key,source);\n");
+    let p2 = text_concat(p1, "      const bytes=fs.readFileSync(file);\n");
+    let p3 = text_concat(p2, "      let text;\n");
+    let p4 = text_concat(
+        p3,
+        "      try{text=new TextDecoder('utf-8',{fatal:true}).decode(bytes)}\n"
+    );
+    let p5 = text_concat(
+        p4,
+        "      catch{throw Error(source+': invalid UTF-8')}\n"
+    );
+    let p6 = text_concat(p5, "      const group=path.dirname(file);\n");
+    let p7 = text_concat(
+        p6,
+        "      const bom=bytes[0]===239&&bytes[1]===187&&bytes[2]===191;\n"
+    );
+    let p8 = text_concat(
+        p7,
+        "      files.push({source,target,group,text,d,bom});\n"
+    );
+    let p9 = text_concat(p8, "      remember(file,d,text)\n");
+    p9
+}
+
+fn section7() -> Text
+{
+    let p0 = "    };\n";
+    let p1 = text_concat(p0, "    visit(root,'');\n");
+    let p2 = text_concat(
+        p1,
+        "    if(!files.length)throw Error('no matching Wavelet sources under\
+| '+root);\n"
+    );
+    let p3 = text_concat(p2, "    for(const f of files){\n");
+    let p4 = text_concat(p3, "      try{\n");
+    let p5 = text_concat(
+        p4,
+        "        const [,result,error]=api('convert')(f.text,f.d,to,groups.get(\
+|f.group));\n"
+    );
+    let p6 = text_concat(
+        p5,
+        "        if(error){errors.push(f.source+': '+error);continue}\n"
+    );
+    let p7 = text_concat(
+        p6,
+        "        const crlf=f.text.includes('\\r\\n')&&!/(^|[^\\r])\\n/.test(f.\
+|text);\n"
+    );
+    let p8 = text_concat(
+        p7,
+        "        f.result=(f.bom?'\\ufeff':'')+(crlf?result.replaceAll('\\n','\\
+|\r\\n'):result)\n"
+    );
+    let p9 = text_concat(
+        p8,
+        "      }catch(e){errors.push(f.source+': '+e.message)}\n"
+    );
+    p9
+}
+
+fn section8() -> Text
+{
+    let p0 = "    }\n";
+    let p1 = text_concat(
+        p0,
+        "    if(errors.length){for(const e of errors)console.error(e);return\
+| 1}\n"
+    );
+    let p2 = text_concat(p1, "    if(!check){\n");
+    let p3 = text_concat(p2, "      fs.mkdirSync(out);\n");
+    let p4 = text_concat(p3, "      const made=[],folders=new Set([out]);\n");
+    let p5 = text_concat(p4, "      try{\n");
+    let p6 = text_concat(p5, "        for(const f of files){\n");
+    let p7 = text_concat(p6, "          const name=path.join(out,f.target);\n");
+    let p8 = text_concat(p7, "          let dir=out;\n");
+    let p9 = text_concat(
+        p8,
+        "          for(const part of f.target.split(path.sep).slice(0,-1)){\n"
+    );
+    p9
+}
+
+fn section9() -> Text
+{
+    let p0 = "            dir=path.join(dir,part);\n";
+    let p1 = text_concat(
+        p0,
+        "            if(!folders.has(dir)){fs.mkdirSync(dir);folders.add(dir)}\\
+|n"
+    );
+    let p2 = text_concat(p1, "          }\n");
+    let p3 = text_concat(p2, "          const fd=fs.openSync(name,'wx');\n");
+    let p4 = text_concat(p3, "          made.push(name);\n");
+    let p5 = text_concat(
+        p4,
+        "          try{fs.writeFileSync(fd,f.result)}finally{fs.closeSync(fd)}\\
+|n"
+    );
+    let p6 = text_concat(p5, "        }\n");
+    let p7 = text_concat(p6, "      }catch(e){\n");
+    let p8 = text_concat(
+        p7,
+        "        for(const name of made)try{fs.unlinkSync(name)}catch{}\n"
+    );
+    let p9 = text_concat(
+        p8,
+        "        for(const dir of [...folders].reverse())try{fs.rmdirSync(dir)}\
+|catch{}\n"
+    );
+    p9
+}
+
+fn section10() -> Text
+{
+    let p0 = "        throw e\n";
+    let p1 = text_concat(p0, "      }\n");
+    let p2 = text_concat(p1, "    }\n");
+    let p3 = text_concat(
+        p2,
+        "    if(check)for(const f of files)console.log(f.source+' ->\
+| '+f.target);\n"
+    );
+    let p4 = text_concat(
+        p3,
+        "    console.log('Wavelet '+(check?'checked ':'converted\
+| ')+files.length+' source(s) '+(check?'for ':'in ')+out);\n"
+    );
+    let p5 = text_concat(p4, "    return 0\n");
+    let p6 = text_concat(p5, "  }\n");
+    p6
+}
+
+fn main() -> Text
+{
+    text_concat(
+        section0(),
+        text_concat(
+            section1(),
+            text_concat(
+                section2(),
+                text_concat(
+                    section3(),
+                    text_concat(
+                        section4(),
+                        text_concat(
+                            section5(),
+                            text_concat(
+                                section6(),
+                                text_concat(
+                                    section7(),
+                                    text_concat(
+                                        section8(),
+                                        text_concat(section9(), section10())
+                                    )
+                                )
+                            )
+                        )
+                    )
+                )
+            )
+        )
+    )
+}

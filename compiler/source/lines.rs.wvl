@@ -8,7 +8,12 @@ fn character_width(i: Int) -> Int
     }
     else
     {
-        utf8_width(a, source_byte(i + 1), source_byte(i + 2), source_byte(i + 3))
+        utf8_width(
+            a,
+            source_byte(i + 1),
+            source_byte(i + 2),
+            source_byte(i + 3)
+        )
     }
 }
 

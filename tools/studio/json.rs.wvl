@@ -58,7 +58,11 @@ fn join(a: Text, b: Text, c: Text) -> Text
 
 fn encode(t: Turtle, rule: EscapeRule) -> Text
 {
-    let head = join("{\"name\":", quoteWith(Turtle_name(t), rule), ",\"steps\":");
+    let head = join(
+        "{\"name\":",
+        quoteWith(Turtle_name(t), rule),
+        ",\"steps\":"
+    );
     let body = join(head, decimal(Turtle_steps(t)), ",\"penDown\":");
     join(body, boolean(Turtle_penDown(t)), "}")
 }
@@ -130,7 +134,12 @@ fn member(key: Text, s: Stream, f: Fields, combine: HexStep) -> Decoded
         {
             fields(
                 nextWith(s, combine),
-                Fields(with_Turtle_name(t, textValue(s)), true, Fields_steps(f), Fields_pen(f)),
+                Fields(
+                    with_Turtle_name(t, textValue(s)),
+                    true,
+                    Fields_steps(f),
+                    Fields_pen(f)
+                ),
                 combine
             )
         }
@@ -164,7 +173,11 @@ fn steps(s: Stream, f: Fields, combine: HexStep, n: Integer) -> Decoded
     }
     else
     {
-        fields(nextWith(s, combine), Fields(t, Fields_name(f), true, Fields_pen(f)), combine)
+        fields(
+            nextWith(s, combine),
+            Fields(t, Fields_name(f), true, Fields_pen(f)),
+            combine
+        )
     }
 }
 
@@ -179,7 +192,11 @@ fn pen(s: Stream, f: Fields, combine: HexStep) -> Decoded
     }
     else
     {
-        fields(nextWith(s, combine), Fields(t, Fields_name(f), Fields_steps(f), true), combine)
+        fields(
+            nextWith(s, combine),
+            Fields(t, Fields_name(f), Fields_steps(f), true),
+            combine
+        )
     }
 }
 

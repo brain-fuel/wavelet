@@ -42,7 +42,10 @@ fn intern(t: Table, name: Text) -> Table
     }
     else
     {
-        Table(Names_push(ns, name), ByName_put(ids, name, Symbol(Names_len(ns))))
+        Table(
+            Names_push(ns, name),
+            ByName_put(ids, name, Symbol(Names_len(ns)))
+        )
     }
 }
 

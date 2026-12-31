@@ -88,7 +88,10 @@ fn accept(start: Cursor, parsed: Parse, out: Report) -> Report
     {
         declarations(
             stop,
-            with_Report_declarations(out, Children_push(Report_declarations(out), node(parsed)))
+            with_Report_declarations(
+                out,
+                Children_push(Report_declarations(out), node(parsed))
+            )
         )
     }
 }

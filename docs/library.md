@@ -1,0 +1,228 @@
+# Wavelet library coverage and design
+
+Use Go's [standard packages](https://pkg.go.dev/std) and [toolchain](https://go.dev/doc/cmd) as the functional baseline. A package entry below records demand. Each operation still needs a checked signature, defined semantics, supported profiles and evidence from those profiles. The [target matrix](targets.md) qualifies a scalar language profile. It does not qualify the whole library.
+
+## What to reuse
+
+### Go+ and the Go ecosystem
+
+Go+ now uses the XGo name. At [80e3d6a](https://github.com/goplus/xgo/tree/80e3d6a1446e7d7715b4aa66e08684463747df8b), the [compiler's builtin registry](https://github.com/goplus/xgo/blob/80e3d6a1446e7d7715b4aa66e08684463747df8b/cl/builtin.go) resolves familiar operations to actual packages. It binds printing through fmt and exposes existing string functions as methods. The [test class](https://github.com/goplus/xgo/blob/80e3d6a1446e7d7715b4aa66e08684463747df8b/test/classfile.go) delegates to Go's testing.T. [Tooling metadata](https://github.com/goplus/xgo/blob/80e3d6a1446e7d7715b4aa66e08684463747df8b/doc/tooling-conventions.md) connects a source name, generated implementation and imported type information. The separately versioned [LLGo library](https://github.com/goplus/lib/tree/f4ac4413096c01319501ad305fc5aa7b3a6c621d) has target-specific C representations and Python wrappers.
+
+The [Go target](go.md) now calls 56 functions across math/bits, strings, path and unicode/utf8. Use typed foreign declarations to call the target's real library when contracts match. Keep one source-level signature and link it to each host implementation. For example, Go strings can hold invalid UTF-8 and Go indexing uses byte offsets. Wavelet Text operations use scalar indices. Expose byte offsets explicitly, check encoding at the boundary and compare results on non-ASCII, empty and invalid inputs. Preserve aliases and source locations in diagnostics. An API that depends on machine width needs checked conversions on each architecture.
+
+### Blood
+
+The [standard library layout](https://github.com/anomalyco/blood/blob/6cf9b95ccea5392d61a1a9df3d43ad2382a6389b/std/README.md) separates collections, formats, services and tooling. [Services](https://github.com/anomalyco/blood/blob/6cf9b95ccea5392d61a1a9df3d43ad2382a6389b/docs/guide/effects.md) make a dependency explicit. The [in-memory filesystem](https://github.com/anomalyco/blood/blob/6cf9b95ccea5392d61a1a9df3d43ad2382a6389b/std/test/memfs.blood) illustrates replacing an OS dependency in tests. For Wavelet, keep a typed file or clock interface with host grants and deterministic test implementations. Run the same contract against both. Use maintained system libraries for host functionality before considering a new file format, parser or database engine.
+
+[Gen](https://github.com/anomalyco/blood/blob/6cf9b95ccea5392d61a1a9df3d43ad2382a6389b/std/gen.blood) shares a stream of choices across nested generators. [Tape](https://github.com/anomalyco/blood/blob/6cf9b95ccea5392d61a1a9df3d43ad2382a6389b/std/tape.blood) distinguishes exploration, candidate shrinking and strict replay. The [property runner](https://github.com/anomalyco/blood/blob/6cf9b95ccea5392d61a1a9df3d43ad2382a6389b/pkg/verify/pbt.blood) replays saved cases before fresh trials. The [verification package](https://github.com/anomalyco/blood/blob/6cf9b95ccea5392d61a1a9df3d43ad2382a6389b/pkg/verify/README.md) reuses a model across comparison, exploration, conformance and liveness checks. Its shrinker keeps the failure identity stable. These are useful semantics even when the implementations use different runtime services.
+
+Wavelet's [property API](../stdlib/lawspec/property.rs.wvl) and [LawSuite](../stdlib/lawspec/suite.rs.wvl) now share decisions, counts and replay in a single pass over the original trials. A guard can reject a draw. The campaign fails as incomplete when no draw was accepted. A reduced failure must still violate the predicate inside its domain. The [project example](../examples/lawspec/property.rs.wvl) exercises a typed first-class predicate. A test target can fail on a counterexample without a handwritten test runner.
+
+The next extension is a versioned choice trace for structured values. Store the property identity, input generator version, source identity, bounds and draw sequence. Reject a replay when a choice is out of range or remains unused. Shrink only while the original failure persists. For stateful tests, derive valid commands from the independent reference state, recompute the legal suffix after removal and preserve rejected counts. Replay saved failures before new trials. The current Int runner shrinks scalar inputs. Generated multi-argument tests still need trace replay and shrinking. Exhaustive coverage, sampled checks and proofs stay separate.
+
+### Rattle
+
+The [Rattle library](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/library) separates core operations, allocation and host facilities. The [backend refinement statement](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/compiler/backend/refinement/README.md) relates intermediate behavior to a particular machine and OS model. Foreign calls fall outside that theorem. The [trust inventory](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md) identifies the kernel, front end, contracts, machine model, driver and build assumptions.
+
+For Wavelet, record compiler seed, generated rule comparison, actual runner, host dependencies, architecture, emulation and negative controls separately. An identical rebuild establishes reproducibility with that seed. A Z3 result concerns the supplied formula. A foreign binding requires a test of the real artifact, including errors and lifetime. None of these alone proves the executable correct. Rattle is an unmaintained research preview. This review uses its published design as a reference.
+
+## Work by capability
+
+| Area | Present evidence | What is still needed |
+| --- | --- | --- |
+| Values and containers | Checked Int, Bool and Unit in the nine-target profile. Text, vectors, maps and variants on the richer JS path | Shared representation laws, comparable iteration behavior, checked conversions, allocation limits and equivalent errors on every runner |
+| Formats | ByteView, JsonStream, JsonWrite, Archive, Shapefile and focused tests | Streaming APIs, malformed input corpus, compatibility fixtures, full compression and encoding support |
+| I/O and networking | Node process and shared-library calls, browser asset requests | File handles, bounded reads, cancellation, HTTP server callbacks, TLS through established libraries, SQL drivers, connection lifetime and error mapping |
+| Concurrency | Browser event loop and retained application state | Concurrent task and channel semantics, cancellation, backpressure, race tests and deterministic scheduling |
+| Browser | Typed imports, UI data, resource lifetimes, optional JS/TS bundling | Complete Wasm browser support, structured emission for remaining target templates, tested disposal across providers |
+| Testing | Property targets, scalar shrink and replay, LawSpec unit graph, sample and proof commands | Structured generators and shrinking, state machines, fuzz corpus, coverage, benchmarks, race detection and portable test discovery |
+| Tooling | Project manifests, compilation, formatting, diagnostics, release and package checks | Go-equivalent package resolution, docs, vetting, tracing, profiling, cross-compilation and end-user installation on supported hosts |
+
+For each new package, compare a Wavelet call with the platform implementation, include at least one failing input and replay the same corpus on other supported targets. Where a browser has no direct OS capability, declare the injected provider or return an explicit unsupported result. Availability of a system library alone is insufficient evidence.
+
+## Go package inventory
+
+The Go 1.26.5 installation on macOS arm64 lists 176 public standard package paths after excluding internal and vendored packages. The list is host-specific. Generate it on other supported systems to identify platform-only differences.
+
+```sh
+go list std | grep -Ev '(^|/)(internal|vendor)(/|$)' | LC_ALL=C sort
+```
+
+```text
+archive/tar
+archive/zip
+bufio
+bytes
+cmp
+compress/bzip2
+compress/flate
+compress/gzip
+compress/lzw
+compress/zlib
+container/heap
+container/list
+container/ring
+context
+crypto
+crypto/aes
+crypto/cipher
+crypto/des
+crypto/dsa
+crypto/ecdh
+crypto/ecdsa
+crypto/ed25519
+crypto/elliptic
+crypto/fips140
+crypto/hkdf
+crypto/hmac
+crypto/hpke
+crypto/md5
+crypto/mlkem
+crypto/mlkem/mlkemtest
+crypto/pbkdf2
+crypto/rand
+crypto/rc4
+crypto/rsa
+crypto/sha1
+crypto/sha256
+crypto/sha3
+crypto/sha512
+crypto/subtle
+crypto/tls
+crypto/x509
+crypto/x509/pkix
+database/sql
+database/sql/driver
+debug/buildinfo
+debug/dwarf
+debug/elf
+debug/gosym
+debug/macho
+debug/pe
+debug/plan9obj
+embed
+encoding
+encoding/ascii85
+encoding/asn1
+encoding/base32
+encoding/base64
+encoding/binary
+encoding/csv
+encoding/gob
+encoding/hex
+encoding/json
+encoding/pem
+encoding/xml
+errors
+expvar
+flag
+fmt
+go/ast
+go/build
+go/build/constraint
+go/constant
+go/doc
+go/doc/comment
+go/format
+go/importer
+go/parser
+go/printer
+go/scanner
+go/token
+go/types
+go/version
+hash
+hash/adler32
+hash/crc32
+hash/crc64
+hash/fnv
+hash/maphash
+html
+html/template
+image
+image/color
+image/color/palette
+image/draw
+image/gif
+image/jpeg
+image/png
+index/suffixarray
+io
+io/fs
+io/ioutil
+iter
+log
+log/slog
+log/syslog
+maps
+math
+math/big
+math/bits
+math/cmplx
+math/rand
+math/rand/v2
+mime
+mime/multipart
+mime/quotedprintable
+net
+net/http
+net/http/cgi
+net/http/cookiejar
+net/http/fcgi
+net/http/httptest
+net/http/httptrace
+net/http/httputil
+net/http/pprof
+net/mail
+net/netip
+net/rpc
+net/rpc/jsonrpc
+net/smtp
+net/textproto
+net/url
+os
+os/exec
+os/signal
+os/user
+path
+path/filepath
+plugin
+reflect
+regexp
+regexp/syntax
+runtime
+runtime/cgo
+runtime/coverage
+runtime/debug
+runtime/metrics
+runtime/pprof
+runtime/race
+runtime/trace
+slices
+sort
+strconv
+strings
+structs
+sync
+sync/atomic
+syscall
+testing
+testing/cryptotest
+testing/fstest
+testing/iotest
+testing/quick
+testing/slogtest
+testing/synctest
+text/scanner
+text/tabwriter
+text/template
+text/template/parse
+time
+time/tzdata
+unicode
+unicode/utf16
+unicode/utf8
+unique
+unsafe
+weak
+```

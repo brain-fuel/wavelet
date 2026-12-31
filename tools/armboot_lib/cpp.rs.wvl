@@ -113,7 +113,12 @@ fn children(p: Pattern, test: Test, path: Text, i: Int) -> Pattern
     }
     else
     {
-        children(pattern(p, Tests_get(fields, i), access(path, i + 1)), test, path, i + 1)
+        children(
+            pattern(p, Tests_get(fields, i), access(path, i + 1)),
+            test,
+            path,
+            i + 1
+        )
     }
 }
 
@@ -209,7 +214,11 @@ fn select_arm(c: Frame, op: Op, r: Int) -> Text
         op,
         path,
         0,
-        join("([&]() -> V {const V ", path, join("=", child(c, Op_inputs(op), 0), ";"))
+        join(
+            "([&]() -> V {const V ",
+            path,
+            join("=", child(c, Op_inputs(op), 0), ";")
+        )
     )
 }
 
@@ -309,7 +318,11 @@ fn application(c: Frame, key: Text, args: Regs) -> Text
         }
         else
         {
-            join("::call(", Links_get(Frame_globals(c), key), join(",", params, ")"))
+            join(
+                "::call(",
+                Links_get(Frame_globals(c), key),
+                join(",", params, ")")
+            )
         }
     }
 }
@@ -333,7 +346,11 @@ fn logic(c: Frame, k: Text, args: Regs) -> Text
     {
         ") || ::truth("
     };
-    join("::boolean(::truth(", child(c, args, 0), join(sep, child(c, args, 1), "))"))
+    join(
+        "::boolean(::truth(",
+        child(c, args, 0),
+        join(sep, child(c, args, 1), "))")
+    )
 }
 
 fn operation(c: Frame, k: Text, args: Regs) -> Text
@@ -358,7 +375,11 @@ fn operation(c: Frame, k: Text, args: Regs) -> Text
             {
                 if k == "neg"
                 {
-                    join("binary(Op::sub,Args{::integer(0),", child(c, args, 0), "})")
+                    join(
+                        "binary(Op::sub,Args{::integer(0),",
+                        child(c, args, 0),
+                        "})"
+                    )
                 }
                 else
                 {
@@ -374,7 +395,11 @@ fn operation(c: Frame, k: Text, args: Regs) -> Text
                         }
                         else
                         {
-                            join("binary(Op::", opcode(k), join(",", tuple(c, args), ")"))
+                            join(
+                                "binary(Op::",
+                                opcode(k),
+                                join(",", tuple(c, args), ")")
+                            )
                         }
                     }
                 }
@@ -434,7 +459,8 @@ fn terminal(c: Frame, r: Int) -> Text
     }
     else
     {
-        if is_call(Op_code(op)) && key == Frame_owner(c) && !Links_has(Frame_locals(c), key)
+        if is_call(Op_code(op)) && key == Frame_owner(c)
+            && !Links_has(Frame_locals(c), key)
             && Regs_len(args) == Frame_arity(c)
         {
             join("a=", tuple(c, args), ";\ncontinue;")
@@ -446,7 +472,8 @@ fn terminal(c: Frame, r: Int) -> Text
     }
 }
 
-fn statement(c: Frame, roots: Roots, i: Int, out: Text, item: Root, value: Text) -> Text
+fn statement(c: Frame, roots: Roots, i: Int, out: Text, item: Root, value: Text)
+    -> Text
 {
     let k = Root_action(item);
     let id = cat("v", decimal(i));
@@ -514,7 +541,12 @@ fn parameters(c: Frame, b: Block, i: Int) -> Text
     }
     else
     {
-        parameters(local(c, Names_get(Block_params(b), i), join("a[", decimal(i), "]")), b, i + 1)
+        parameters(
+            local(c, Names_get(Block_params(b), i), join("a[", decimal(i),\
+| "]")),
+            b,
+            i + 1
+        )
     }
 }
 

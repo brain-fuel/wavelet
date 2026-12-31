@@ -201,7 +201,11 @@ fn branch(test: Expr, a: Expr, b: Expr, min: Int, depth: Int) -> Text
     }
     else
     {
-        join(cat("if", indent), expression(test, 0, depth + 2), cat(same, "then"))
+        join(
+            cat("if", indent),
+            expression(test, 0, depth + 2),
+            cat(same, "then")
+        )
     };
     let yes = join(indent, expression(a, 0, depth + 2), cat(same, "else"));
     let no = join(indent, expression(b, 0, depth + 2), cat(same, "end if"));
@@ -244,7 +248,11 @@ fn expression(e: Expr, min: Int, depth: Int) -> Text
 fn signature(f: Function) -> Text
 {
     let name = cat("function ", Function_name(f));
-    let arg = join("(", Function_parameter(f), join(" :: ", Function_input(f), ")"));
+    let arg = join(
+        "(",
+        Function_parameter(f),
+        join(" :: ", Function_input(f), ")")
+    );
     let result = join(" -> ", Function_output(f), " is");
     let flat = join(name, " ", cat(arg, result));
     if text_len(flat) <= 80
@@ -362,7 +370,10 @@ fn render(s: Spec) -> Text
     }
     else
     {
-        cat(claims(Spec_laws(s), 0, definitions(Spec_functions(s), 0, start)), "end unit\n")
+        cat(
+            claims(Spec_laws(s), 0, definitions(Spec_functions(s), 0, start)),
+            "end unit\n"
+        )
     }
 }
 

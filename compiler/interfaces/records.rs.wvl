@@ -50,7 +50,10 @@ fn fields(s: Context, n: Node, i: Int, out: Args) -> Args
 fn valid(types: Args, i: Int) -> Bool
 {
     i == Args_len(types)
-        || (!linear_ty(Args_get(types, i)) && !transient(Args_get(types, i)) && valid(types, i + 1))
+        || (
+        !linear_ty(Args_get(types, i)) && !transient(Args_get(types, i))
+            && valid(types, i + 1)
+    )
 }
 
 fn constructor(s: Context, t: Ty, n: Node, ordinal: Int) -> Context
@@ -58,7 +61,10 @@ fn constructor(s: Context, t: Ty, n: Node, ordinal: Int) -> Context
     let args = fields(s, n, 0, Args_empty());
     let w = Context_world(s);
     let key = Node_value(n);
-    let updated = with_World_constructors(w, NameSet_insert(World_constructors(w), key));
+    let updated = with_World_constructors(
+        w,
+        NameSet_insert(World_constructors(w), key)
+    );
     let body = join("(...xs)=>Object.freeze([", decimal(ordinal), ",...xs])");
     if valid(args, 0)
     {
@@ -72,9 +78,23 @@ fn constructor(s: Context, t: Ty, n: Node, ordinal: Int) -> Context
 
 fn field(s: Context, t: Ty, key: Text, index: Text, member: Ty) -> Context
 {
-    let getter = define(s, key, pure(singleton(t), member), join("x=>x[", index, "]"));
-    let body = join("(x,v)=>{const y=x.slice();y[", index, "]=v;return Object.freeze(y)}");
-    define(getter, cat("with_", key), pure(Args_push(singleton(t), member), t), body)
+    let getter = define(
+        s,
+        key,
+        pure(singleton(t), member),
+        join("x=>x[", index, "]")
+    );
+    let body = join(
+        "(x,v)=>{const y=x.slice();y[",
+        index,
+        "]=v;return Object.freeze(y)}"
+    );
+    define(
+        getter,
+        cat("with_", key),
+        pure(Args_push(singleton(t), member), t),
+        body
+    )
 }
 
 fn accessors(s: Context, t: Ty, n: Node, i: Int) -> Context
@@ -130,7 +150,10 @@ fn layout(s: Context, name: Text, path: Text, tags: Names) -> Context
     let table = NamesByOp_put(World_matchers(w), cat("match_", name), path);
     with_Context_world(
         s,
-        with_World_layouts(with_World_matchers(w, table), Layouts_put(World_layouts(w), path, tags))
+        with_World_layouts(
+            with_World_matchers(w, table),
+            Layouts_put(World_layouts(w), path, tags)
+        )
     )
 }
 

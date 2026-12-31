@@ -28,7 +28,13 @@ fn inputAt(location: Int, k: Format, name: Text) -> Text
         location >= 0
     }
 {
-    let kind = cases(k, Float1(), "float", Float2(), "vec2", Float3(), "vec3", Float4(), "vec4");
+    let kind = cases(
+        k,
+        Float1(), "float",
+        Float2(), "vec2",
+        Float3(), "vec3",
+        Float4(), "vec4"
+    );
     let prefix = text_concat("layout(location=", decimal(location));
     let suffix = text_concat(text_concat(" ", name), ";\n");
     text_concat(text_concat(prefix, ") in "), text_concat(kind, suffix))
@@ -49,9 +55,23 @@ fn decimal(n: Int) -> Text
 
 fn varying(direction: Text, mode: Interpolation, k: Format, name: Text) -> Text
 {
-    let prefix = cases(mode, Smooth(), "", Flat(), "flat ", Centroid(), "centroid ");
-    let kind = cases(k, Float1(), "float", Float2(), "vec2", Float3(), "vec3", Float4(), "vec4");
-    let decl = text_concat(text_concat(prefix, direction), text_concat(kind, " "));
+    let prefix = cases(
+        mode,
+        Smooth(), "",
+        Flat(), "flat ",
+        Centroid(), "centroid "
+    );
+    let kind = cases(
+        k,
+        Float1(), "float",
+        Float2(), "vec2",
+        Float3(), "vec3",
+        Float4(), "vec4"
+    );
+    let decl = text_concat(
+        text_concat(prefix, direction),
+        text_concat(kind, " ")
+    );
     text_concat(decl, text_concat(name, ";\n"))
 }
 

@@ -57,6 +57,9 @@ import Formatter (
 
 export
     Program,
+    style,
+    readView,
+    normalize,
     program
 
 // Flat programs share a namespace. Collect signatures before resolving Logo
@@ -129,16 +132,42 @@ fn style(path: Text) -> Int
     }
 }
 
-fn eol(src: Bytes, i: Int) -> Int
+// Bound stack use even when a generated expression occupies one logical line.
+fn findEnd(src: Bytes, i: Int, end: Int) -> Int
 {
-    if i >= byte_len(src) || byte_at(src, i) == 10
+    let mid = i + (end - i) / 2;
+    if end - i > 96
     {
-        i
+        findRight(src, findEnd(src, i, mid), mid, end)
     }
     else
     {
-        eol(src, i + 1)
+        if i >= end || byte_at(src, i) == 10
+        {
+            i
+        }
+        else
+        {
+            findEnd(src, i + 1, end)
+        }
     }
+}
+
+fn findRight(src: Bytes, first: Int, mid: Int, end: Int) -> Int
+{
+    if first < mid
+    {
+        first
+    }
+    else
+    {
+        findEnd(src, mid, end)
+    }
+}
+
+fn eol(src: Bytes, i: Int) -> Int
+{
+    findEnd(src, i, byte_len(src))
 }
 
 fn tokens(items: Tokens) -> Tree
@@ -159,10 +188,25 @@ fn scan(src: Bytes, view: Int, row: StateRow, acc: Tree) -> Tree needs { State }
     }
 }
 
-fn line(src: Bytes, view: Int, row: StateRow, acc: Tree, end: Int) -> Tree needs { State }
+fn line(src: Bytes, view: Int, row: StateRow, acc: Tree, end: Int) -> Tree needs
+    { State }
 {
-    let items = start_line(view, src, row, end);
-    let next = StateRow(end + 1, StateRow_row(row) + 1, Lexed_levels(items), Lexed_table(items));
+    // eol stops at LF. A preceding CR is part of the line terminator.
+    let stop = if end > StateRow_offset(row) && byte_at(src, end - 1) == 13
+    {
+        end - 1
+    }
+    else
+    {
+        end
+    };
+    let items = start_line(view, src, row, stop);
+    let next = StateRow(
+        end + 1,
+        StateRow_row(row) + 1,
+        Lexed_levels(items),
+        Lexed_table(items)
+    );
     let tree = join_tree(acc, tokens(Lexed_tokens(items)));
     if Lexed_fault(items) != 0
     {
@@ -174,7 +218,28 @@ fn line(src: Bytes, view: Int, row: StateRow, acc: Tree, end: Int) -> Tree needs
     }
 }
 
-fn collect(xs: Names, i: Int, loadSource: ReadSource, p: Parsed, required: Bool) -> Parsed needs { State }
+fn readView(src: Bytes, view: Int, names: Arities, rich: Bool) -> Output needs {
+    State }
+{
+    let initial = StateRow(0, 1, Levels_push(Levels_empty(), 0), empty_table());
+    let tree = scan(src, view, initial, Nothing());
+    if blank_tree(tree)
+    {
+        Output(empty(), "invalid source token", "", 1, 1)
+    }
+    else
+    {
+        complete(prepare(tree, view, rich, names))
+    }
+}
+
+fn complete(file: UnitFile) -> Output
+{
+    finish(file, signatures(file))
+}
+
+fn collect(xs: Names, i: Int, loadSource: ReadSource, p: Parsed, required: Bool)
+    -> Parsed needs { State }
 {
     if i == Names_len(xs) || Parsed_problem(p) != ""
     {
@@ -186,7 +251,13 @@ fn collect(xs: Names, i: Int, loadSource: ReadSource, p: Parsed, required: Bool)
     }
 }
 
-fn collectOne(xs: Names, i: Int, loadSource: ReadSource, p: Parsed, required: Bool) -> Parsed needs { State }
+fn collectOne(
+    xs: Names,
+    i: Int,
+    loadSource: ReadSource,
+    p: Parsed,
+    required: Bool
+) -> Parsed needs { State }
 {
     let path = Names_get(xs, i);
     let src = loadSource(path);
@@ -228,7 +299,12 @@ fn remember(p: Parsed, path: Text, file: UnitFile) -> Parsed
     {
         Parsed_arities(p)
     };
-    Parsed(Units_push(Parsed_units(p), file), names, Names_push(Parsed_paths(p), path), "")
+    Parsed(
+        Units_push(Parsed_units(p), file),
+        names,
+        Names_push(Parsed_paths(p), path),
+        ""
+    )
 }
 
 // Front ends retain source ranges. The type checker expects just semantic
@@ -357,12 +433,19 @@ fn addOne(lib: Library, xs: Children, i: Int, required: Bool) -> Library
             {
                 with_Library_problem(
                     lib,
-                    join("duplicate function '", name, "'. Pass the desired files explicitly")
+                    join(
+                        "duplicate function '",
+                        name,
+                        "'. Pass the desired files explicitly"
+                    )
                 )
             }
             else
             {
-                with_Library_required(lib, Children_push(Library_required(lib), normalize(n)))
+                with_Library_required(
+                    lib,
+                    Children_push(Library_required(lib), normalize(n))
+                )
             }
         }
         else
@@ -431,7 +514,10 @@ fn catalogOne(p: Parsed, count: Int, i: Int, lib: Library) -> Library
 
 fn declared(xs: Children, name: Text, i: Int) -> Bool
 {
-    i < Children_len(xs) && (Node_value(Children_get(xs, i)) == name || declared(xs, name, i + 1))
+    i < Children_len(xs)
+        && (
+        Node_value(Children_get(xs, i)) == name || declared(xs, name, i + 1)
+    )
 }
 
 // Append a dependency before visiting its body so mutual recursion terminates.
@@ -458,14 +544,21 @@ fn visitOne(p: Program, defs: Definitions, xs: Children, i: Int) -> Program
         {
             with_Program_problem(
                 p,
-                join("ambiguous sibling function '", name, "'. Pass the desired files explicitly")
+                join(
+                    "ambiguous sibling function '",
+                    name,
+                    "'. Pass the desired files explicitly"
+                )
             )
         }
         else
         {
             with_Program_root(
                 p,
-                Children_push(Program_root(p), normalize(Definitions_get(defs, name)))
+                Children_push(
+                    Program_root(p),
+                    normalize(Definitions_get(defs, name))
+                )
             )
         }
     }
@@ -489,7 +582,8 @@ fn link(p: Program, defs: Definitions, i: Int) -> Program
     }
 }
 
-fn program(paths: Names, loadSource: ReadSource, list: ListSources) -> Program needs { State }
+fn program(paths: Names, loadSource: ReadSource, list: ListSources) -> Program
+    needs { State }
 {
     let start = Parsed(Units_empty(), begin(false), Names_empty(), "");
     let roots = collect(paths, 0, loadSource, start, true);
@@ -503,24 +597,45 @@ fn program(paths: Names, loadSource: ReadSource, list: ListSources) -> Program n
     };
     let parsed = if Names_len(siblings) > 255
     {
-        with_Parsed_problem(roots, "too many sibling sources. Pass the desired files explicitly")
+        with_Parsed_problem(
+            roots,
+            "too many sibling sources. Pass the desired files explicitly"
+        )
     }
     else
     {
         collect(siblings, 0, loadSource, roots, false)
     };
     let header = Node("module", "Flat", 1, 1, empty());
-    let exports = Node("export", "", 1, 1, one(Node("name", "main", 1, 1, empty())));
-    let base = Library(two(header, exports), Definitions_empty(), Parsed_problem(parsed));
+    let exports = Node(
+        "export",
+        "",
+        1,
+        1,
+        one(Node("name", "main", 1, 1, empty()))
+    );
+    let base = Library(
+        two(header, exports),
+        Definitions_empty(),
+        Parsed_problem(parsed)
+    );
     let lib = catalog(parsed, Names_len(paths), 0, base);
     if Library_problem(lib) == "" && !declared(Library_required(lib), "main", 2)
     {
-        Program(empty(), "expected main in the selected file or directory", true)
+        Program(
+            empty(),
+            "expected main in the selected file or directory",
+            true
+        )
     }
     else
     {
         link(
-            Program(Library_required(lib), Library_problem(lib), Library_problem(lib) != ""),
+            Program(
+                Library_required(lib),
+                Library_problem(lib),
+                Library_problem(lib) != ""
+            ),
             Library_optional(lib),
             2
         )

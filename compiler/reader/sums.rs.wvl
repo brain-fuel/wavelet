@@ -29,7 +29,8 @@ fn next_op(source: Bytes, i: Int, level: Stack, n: Int) -> Int needs { State }
     }
 }
 
-fn op_at(source: Bytes, i: Int, level: Stack, n: Int, ch: Int) -> Int needs { State }
+fn op_at(source: Bytes, i: Int, level: Stack, n: Int, ch: Int) -> Int needs {
+    State }
     requires
     {
         ch == 43 || ch == 45 || ch == 41
@@ -67,7 +68,8 @@ fn digit(ch: Int) -> Int
     ch - 48
 }
 
-fn value_at(source: Bytes, i: Int, level: Stack, acc: Int, sign: Int) -> Int needs { State }
+fn value_at(source: Bytes, i: Int, level: Stack, acc: Int, sign: Int) -> Int
+    needs { State }
     requires
     {
         i < byte_len(source)

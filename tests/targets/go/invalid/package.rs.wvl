@@ -1,0 +1,4 @@
+foreign OtherPackage "go:example.org/unknown"
+{
+    fn Whatever(Int) -> Int
+}

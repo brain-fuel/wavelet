@@ -121,7 +121,11 @@ fn leaf(tag: Text, p: Props, content: Text) -> Html
 
 fn button(id: Text, p: Props, content: Text) -> Html
 {
-    leaf("button", listen(attr(attr(p, "id", id), "type", "button"), "click"), content)
+    leaf(
+        "button",
+        listen(attr(attr(p, "id", id), "type", "button"), "click"),
+        content
+    )
 }
 
 fn digits(x: Int) -> Text
@@ -174,12 +178,14 @@ fn applyProperty(e: Element, p: Property) -> Bool
 
 fn applyAll(e: Element, p: Props, i: Int) -> Bool
 {
-    i == Props_len(p) || (applyProperty(e, Props_get(p, i)) && applyAll(e, p, i + 1))
+    i == Props_len(p)
+        || (applyProperty(e, Props_get(p, i)) && applyAll(e, p, i + 1))
 }
 
 fn mountChildren(e: Element, nodes: Children, i: Int) -> Bool
 {
-    i == Children_len(nodes) || (mount(e, Children_get(nodes, i)) && mountChildren(e, nodes, i + 1))
+    i == Children_len(nodes)
+        || (mount(e, Children_get(nodes, i)) && mountChildren(e, nodes, i + 1))
 }
 
 fn fill(e: Element, view: Html) -> Bool
@@ -208,7 +214,8 @@ fn render(parent: Element, view: Html, clear: Bool) -> Bool
     }
     else
     {
-        if exists(parent) && fill(e, view) && (!clear || setText(parent, "")) && append(parent, e)
+        if exists(parent) && fill(e, view) && (!clear || setText(parent, ""))
+            && append(parent, e)
         {
             true
         }

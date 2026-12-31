@@ -56,7 +56,8 @@ fn discharge(solver: Text, goals: Goals, answers: Words) -> Outcomes
     }
 }
 
-fn check_next(goals: Goals, answers: Words, i: Int, results: Outcomes) -> Outcomes
+fn check_next(goals: Goals, answers: Words, i: Int, results: Outcomes) ->
+    Outcomes
 {
     if i == Goals_len(goals)
     {
@@ -64,11 +65,25 @@ fn check_next(goals: Goals, answers: Words, i: Int, results: Outcomes) -> Outcom
     }
     else
     {
-        record(goals, answers, i, results, Goal_kind(Goals_get(goals, i)), Words_get(answers, i))
+        record(
+            goals,
+            answers,
+            i,
+            results,
+            Goal_kind(Goals_get(goals, i)),
+            Words_get(answers, i)
+        )
     }
 }
 
-fn record(goals: Goals, answers: Words, i: Int, results: Outcomes, kind: Text, answer: Text) -> Outcomes
+fn record(
+    goals: Goals,
+    answers: Words,
+    i: Int,
+    results: Outcomes,
+    kind: Text,
+    answer: Text
+) -> Outcomes
 {
     let status = verdict(kind, answer);
     let accepted = status == "consistent" || status == "discharged";
@@ -96,12 +111,23 @@ fn record(goals: Goals, answers: Words, i: Int, results: Outcomes, kind: Text, a
 fn same(a: Words, b: Words, i: Int) -> Bool
 {
     Words_len(a) == Words_len(b)
-        && (i == Words_len(a) || (Words_get(a, i) == Words_get(b, i) && same(a, b, i + 1)))
+        && (
+        i == Words_len(a)
+            || (Words_get(a, i) == Words_get(b, i) && same(a, b, i + 1))
+    )
 }
 
-fn replay(solver: Text, trust: Text, metadata: Text, stored: Text, rows: Words, saved: Words) -> Bool
+fn replay(
+    solver: Text,
+    trust: Text,
+    metadata: Text,
+    stored: Text,
+    rows: Words,
+    saved: Words
+) -> Bool
 {
-    pinned(solver) && trust == "solver-trusted" && metadata == stored && same(rows, saved, 0)
+    pinned(solver) && trust == "solver-trusted" && metadata == stored
+        && same(rows, saved, 0)
 }
 
 fn assumptions(items: Words) -> Bool
@@ -110,21 +136,26 @@ fn assumptions(items: Words) -> Bool
         && Words_get(items, 0) ==
         "Kernel claims trust the dependent checker and its normalization rules."
         && Words_get(items, 1) ==
-        "Arithmetic and frame proofs trust the symbolic translations and the local Z3 executable reporting the pinned version."
+        "Arithmetic and frame proofs trust the symbolic translations and the\
+| local Z3 executable reporting the pinned version."
         && Words_get(items, 2) ==
-        "V1 proves partial correctness. Clock results are arbitrary Int64 values. V3 scope is the supplied IR and projections."
+        "V1 proves partial correctness. Clock results are arbitrary Int64\
+| values. V3 scope is the supplied IR and projections."
         && Words_get(items, 3) ==
-        "Erasure comparisons cover the listed executions. Generic specialization and closure conversion remain trusted."
+        "Erasure comparisons cover the listed executions. Generic\
+| specialization and closure conversion remain trusted."
         && Words_get(items, 4) ==
-        "No proof covers FFI, host services, ABI shims, binary emitters, linkers or target execution."
+        "No proof covers FFI, host services, ABI shims, binary emitters,\
+| linkers or target execution."
 }
 
 fn equal(a: Item, b: Item) -> Bool
 {
-    Item_trust(a) == "solver-trusted" && Item_trust(b) == Item_trust(a) && Item_checks(a) > 0
-        && Item_checks(b) == Item_checks(a) && Item_validity(a) >= 0
-        && Item_validity(a) <= Item_checks(a) && Item_validity(b) == Item_validity(a)
-        && Item_core(a) == Item_core(b) && Item_queries(a) == Item_queries(b)
+    Item_trust(a) == "solver-trusted" && Item_trust(b) == Item_trust(a)
+        && Item_checks(a) > 0 && Item_checks(b) == Item_checks(a)
+        && Item_validity(a) >= 0 && Item_validity(a) <= Item_checks(a)
+        && Item_validity(b) == Item_validity(a) && Item_core(a) == Item_core(b)
+        && Item_queries(a) == Item_queries(b)
         && Item_receipt(a) == Item_receipt(b)
 }
 
@@ -144,8 +175,15 @@ fn matches(keys: Words, fresh: Inventory, saved: Inventory, i: Int) -> Bool
     }
 }
 
-fn audit(solver: Text, axioms: Words, keys: Words, fresh: Inventory, saved: Inventory) -> Bool
+fn audit(
+    solver: Text,
+    axioms: Words,
+    keys: Words,
+    fresh: Inventory,
+    saved: Inventory
+) -> Bool
 {
-    pinned(solver) && assumptions(axioms) && Words_len(keys) == 16 && Inventory_len(fresh) == 16
-        && Inventory_len(saved) == 16 && matches(keys, fresh, saved, 0)
+    pinned(solver) && assumptions(axioms) && Words_len(keys) == 16
+        && Inventory_len(fresh) == 16 && Inventory_len(saved) == 16
+        && matches(keys, fresh, saved, 0)
 }

@@ -11,6 +11,7 @@ export
     Steps,
     bundle,
     checks,
+    targetChecks,
     packageInfo,
     usage
 
@@ -32,7 +33,11 @@ type Steps = Vec<Step>
 
 fn usage() -> Text
 {
-    "wvl release bump|build|check VERSION\n  bump updates the version in the compiler and README.\n  build packages the committed source tree and checks both archives.\n  check verifies the current commit, checksums and packaged commands.\n  Output goes to .artifacts/VERSION/release. No command pushes or publishes.\n"
+    "wvl release bump|build|check VERSION\n  bump updates the version in the\
+| compiler and README.\n  build packages the committed source tree and checks\
+| both archives.\n  check verifies the current commit, checksums and packaged\
+| commands.\n  Output goes to .artifacts/VERSION/release. No command pushes or\
+| publishes.\n"
 }
 
 fn bundle(v: Text) -> Bundle
@@ -44,14 +49,24 @@ fn bundle(v: Text) -> Bundle
 // The npm command is wvl. The kit also provides a LawSpec alias.
 fn packageInfo(v: Text) -> Text
 {
-    let head = join("{\n  \"name\": \"@goforgedev/wavelet\",\n  \"version\": \"", v, "\",\n");
-    let about = "  \"description\": \"Wavelet compiler, browser tools and LawSpec checks\",\n";
+    let head = join(
+        "{\n  \"name\": \"@goforgedev/wavelet\",\n  \"version\": \"",
+        v,
+        "\",\n"
+    );
+    let about =
+        "  \"description\": \"Wavelet compiler, browser tools and LawSpec\
+| checks\",\n";
     let license = "  \"author\": \"goforge.dev\",\n  \"license\": \"MIT\",\n";
     let repo =
-        "  \"repository\": {\"type\": \"git\", \"url\": \"git+https://github.com/brain-fuel/wavelet.git\"},\n";
-    let cli = "  \"bin\": {\"wvl\": \"wvl.cjs\"},\n  \"engines\": {\"node\": \">=26\"},\n";
+        "  \"repository\": {\"type\": \"git\", \"url\": \"git+https://github.co\
+|m/brain-fuel/wavelet.git\"},\n";
+    let cli =
+        "  \"bin\": {\"wvl\": \"wvl.cjs\"},\n  \"engines\": {\"node\":\
+| \">=26\"},\n";
     let files =
-        "  \"files\": [\"wvl.cjs\", \"REVISION\", \"source\", \"LICENSE\", \"README.md\"]\n}\n";
+        "  \"files\": [\"wvl.cjs\", \"REVISION\", \"source\", \"LICENSE\",\
+| \"README.md\"]\n}\n";
     join(join(head, about, license), repo, cat(cli, files))
 }
 
@@ -71,10 +86,18 @@ fn checks(v: Text, full: Bool) -> Steps
     let e = add(d, "spec test examples/lawspec/model.rs.wvl --seed 42", "");
     let f = add(e, "run examples/armboot/six.rs.wvl", "42");
     let g = add(f, "run examples/armboot", "42");
-    let h = add(g, "run tools/studio/holes.rs.wvl", "42");
+    let wasm = add(g, "run --target wasm tests/targets/answer.rs.wvl", "42");
+    let changed = add(
+        wasm,
+        "run --target wasm --entry Answer.changed tests/targets/answer.rs.wvl",
+        "12"
+    );
+    let h = add(changed, "run tools/studio/holes.rs.wvl", "42");
     let i = add(h, "project . json", "42");
     let j = add(i, "project . lawspec", "42");
-    let k = add(j, "spec test compiler/lawspec/rules.lawspec", "");
+    let campaign = add(j, "project compiler/lawspec division", "sampled");
+    let standalone = add(campaign, "project compiler/lawspec counter", "");
+    let k = add(standalone, "spec test compiler/lawspec/rules.lawspec", "");
     let l = add(
         k,
         "spec graph tests/lawspec/project",
@@ -82,13 +105,15 @@ fn checks(v: Text, full: Bool) -> Steps
     );
     let m = add(
         l,
-        "spec test tests/lawspec/project/application.lawspec --units tests/lawspec/project",
+        "spec test tests/lawspec/project/application.lawspec --units\
+| tests/lawspec/project",
         ""
     );
     let data = add(m, "spec test tests/lawspec/units/data.lawspec", "");
     let bound = add(
         data,
-        "spec test tests/lawspec/units/counter.lawspec --bindings tests/lawspec/units/counter.rs.wvl",
+        "spec test tests/lawspec/units/counter.lawspec --bindings\
+| tests/lawspec/units/counter.rs.wvl",
         ""
     );
     if full
@@ -96,7 +121,8 @@ fn checks(v: Text, full: Bool) -> Steps
         qualify(
             add(
                 bound,
-                "spec test tests/lawspec/units/divider.lawspec --target browser --bindings tests/lawspec/units/divider.rs.wvl",
+                "spec test tests/lawspec/units/divider.lawspec --target browser\
+| --bindings tests/lawspec/units/divider.rs.wvl",
                 ""
             )
         )
@@ -121,5 +147,43 @@ fn qualify(xs: Steps) -> Steps
     let l = add(k, "project . dom", "");
     let m = add(l, "project . assets", "");
     let n = add(m, "project . packed", "");
-    add(n, "project . gl -- --cycle-gl terrain --expect-attr terrain,data-state,restored", "")
+    add(
+        n,
+        "project . gl -- --cycle-gl terrain --expect-attr terrain,data-state,re\
+|stored",
+        ""
+    )
+}
+
+// Run from a clean installation against the checkout on the test host.
+// The transport verifies the diagnostic as well as a failing exit status.
+fn targetChecks(t: Text) -> Steps
+{
+    let run = join("run --target ", t, " ");
+    let file = "tests/targets/answer.rs.wvl";
+    let ok = add(Steps_empty(), cat(run, file), "42");
+    let changed = add(ok, join(run, "--entry Answer.changed ", file), "12");
+    let trap = add(changed, join(run, "--entry Answer.broken ", file), "trap");
+    let mixed = add(trap, cat(run, "examples/armboot/six.rs.wvl"), "42");
+    let spec = cat(
+        "spec test examples/lawspec/model.rs.wvl --seed 42 --count 100 --target\
+| ",
+        t
+    );
+    let checked = add(mixed, spec, cat(t, " seed=42 count=100 passed"));
+    if t == "go"
+    {
+        goChecks(checked, run)
+    }
+    else
+    {
+        checked
+    }
+}
+
+fn goChecks(steps: Steps, run: Text) -> Steps
+{
+    let file = "tests/targets/go/library.rs.wvl";
+    let program = add(steps, cat(run, file), "42");
+    add(program, join(run, "--entry GoLibrary.greet ", file), "NAÏVE 🐢")
 }

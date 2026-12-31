@@ -6,37 +6,56 @@ import InterfaceIndex (
 )
 
 export
-    emit
+    emit,
+    emitStorage
 
 // Every emitted module owns a private handle table. Lookup is stable while
 // retained. A released identity is never recycled for another object.
 fn handles() -> Text
 {
-    let a = "(()=>{let next=1n;const nodes=new Map(),hooks=new Map();let ids=new WeakMap();\n";
+    let a =
+        "(()=>{let next=1n;const nodes=new Map(),hooks=new Map();let ids=new\
+| WeakMap();\n";
     let b =
-        "function keep(e){if(!e)return 0n;if(ids.has(e))return ids.get(e);const h=next++;nodes.set(h,e);ids.set(e,h);return h}\n";
+        "function keep(e){if(!e)return 0n;if(ids.has(e))return ids.get(e);const\
+| h=next++;nodes.set(h,e);ids.set(e,h);return h}\n";
     let c =
-        "function off(h){const sub=hooks.get(h);if(!sub)return false;hooks.delete(h);sub.cancel();return true}\n";
+        "function off(h){const sub=hooks.get(h);if(!sub)return\
+| false;hooks.delete(h);sub.cancel();return true}\n";
     let d =
-        "function release(h){const e=nodes.get(h);if(!e)return false;for(const [id,s] of hooks)if(s.node===e)off(id);dropCaptures(e);ids.delete(e);nodes.delete(h);return true}\n";
+        "function release(h){const e=nodes.get(h);if(!e)return false;for(const\
+| [id,s] of hooks)if(s.node===e)off(id);dropCaptures(e);ids.delete(e);nodes.del\
+|ete(h);return true}\n";
     let e =
-        "function descendants(e){for(const el of e.querySelectorAll('*'))if(ids.has(el))release(ids.get(el))}\n";
+        "function descendants(e){for(const el of e.querySelectorAll('*'))if(ids\
+|.has(el))release(ids.get(el))}\n";
     join(a, b, join(c, d, e))
 }
 
 fn elements() -> Text
 {
     let a =
-        "const tags=new Set('div canvas button p span nav img a h1 h2 h3 h4 h5 h6 ol ul li article section main aside header footer form label input textarea select optgroup option output progress meter fieldset legend figure figcaption dialog details summary strong b em i code pre kbd small br hr table thead tbody tfoot tr th td time'.split(' '));\n";
-    let b = "function domCreate(tag){return tags.has(tag)?keep(document.createElement(tag)):0n}\n";
+        "const tags=new Set('div canvas button p span nav img a h1 h2 h3 h4 h5\
+| h6 ol ul li article section main aside header footer form label input\
+| textarea select optgroup option output progress meter fieldset legend figure\
+| figcaption dialog details summary strong b em i code pre kbd small br hr\
+| table thead tbody tfoot tr th td time'.split(' '));\n";
+    let b =
+        "function domCreate(tag){return tags.has(tag)?keep(document.createEleme\
+|nt(tag)):0n}\n";
     let c =
-        "function domAppend(p,h){const e=nodes.get(p),child=nodes.get(h);if(!e||!child||child.contains(e))return false;e.append(child);return true}\n";
+        "function domAppend(p,h){const e=nodes.get(p),child=nodes.get(h);if(!e|\
+||!child||child.contains(e))return false;e.append(child);return true}\n";
     let d =
-        "function domRemove(h){const e=nodes.get(h);if(!e||e===document.body||e===document.documentElement||(typeof $root==='function'&&e===$root()))return false;descendants(e);e.remove();return release(h)}\n";
+        "function domRemove(h){const e=nodes.get(h);if(!e||e===document.body||e\
+|===document.documentElement||(typeof $root==='function'&&e===$root()))return\
+| false;descendants(e);e.remove();return release(h)}\n";
     let e =
-        "function domSetText(h,s){const e=nodes.get(h);if(!e||!tags.has(e.localName))return false;descendants(e);e.textContent=s;return true}\n";
+        "function domSetText(h,s){const e=nodes.get(h);if(!e||!tags.has(e.local\
+|Name))return false;descendants(e);e.textContent=s;return true}\n";
     let f =
-        "function domSetValue(h,s){const e=nodes.get(h);if(!e||!('value' in e)||e.type==='file')return false;e.value=s;return true}\n";
+        "function domSetValue(h,s){const e=nodes.get(h);if(!e||!('value' in\
+| e)||e.type==='file')return false;e.value=s;return true}\n";
     join(join(a, b, c), d, cat(e, f))
 }
 
@@ -44,24 +63,40 @@ fn attributes() -> Text
 {
     let a = "const safeKey=k=>/^[a-zA-Z][a-zA-Z0-9_.:-]*$/.test(k);\n";
     let b =
-        "function domSetAttr(h,k,v){const e=nodes.get(h);if(!e||!tags.has(e.localName)||!safeKey(k))return false;k=k.toLowerCase();if(k.startsWith('on')||['style','srcdoc','srcset','is','action','formaction','ping','xlink:href'].includes(k))return false;\n";
+        "function domSetAttr(h,k,v){const e=nodes.get(h);if(!e||!tags.has(e.loc\
+|alName)||!safeKey(k))return false;k=k.toLowerCase();if(k.startsWith('on')||['s\
+|tyle','srcdoc','srcset','is','action','formaction','ping','xlink:href'].includ\
+|es(k))return false;\n";
     let c =
-        "if(k==='href'||k==='src'){let url;try{url=new URL(v,document.baseURI)}catch{return false}if(!['https:','http:','file:'].includes(url.protocol)||url.protocol==='file:'&&location.protocol!=='file:')return false}e.setAttribute(k,v);return true}\n";
+        "if(k==='href'||k==='src'){let url;try{url=new URL(v,document.baseURI)}\
+|catch{return false}if(!['https:','http:','file:'].includes(url.protocol)||url.\
+|protocol==='file:'&&location.protocol!=='file:')return false}e.setAttribute(k,\
+|v);return true}\n";
     let d =
-        "function domDropAttr(h,k){const e=nodes.get(h);if(!e||!safeKey(k))return false;e.removeAttribute(k);return true}\n";
+        "function domDropAttr(h,k){const e=nodes.get(h);if(!e||!safeKey(k))retu\
+|rn false;e.removeAttribute(k);return true}\n";
     let e =
-        "function domGetInt(h,k,fallback){const s=nodes.get(h)?.getAttribute(k);if(!s||s.length>20||!/^[-+]?[0-9]+$/.test(s))return fallback;const v=BigInt(s);return BigInt.asIntN(64,v)===v?v:fallback}\n";
+        "function domGetInt(h,k,fallback){const s=nodes.get(h)?.getAttribute(k)\
+|;if(!s||s.length>20||!/^[-+]?[0-9]+$/.test(s))return fallback;const\
+| v=BigInt(s);return BigInt.asIntN(64,v)===v?v:fallback}\n";
     let f =
-        "function domStyle(h,k,v){const e=nodes.get(h);if(!e||!k||(!k.startsWith('--')&&v!==''&&!CSS.supports(k,v)))return false;e.style.setProperty(k,v);return true}\n";
+        "function domStyle(h,k,v){const e=nodes.get(h);if(!e||!k||(!k.startsWit\
+|h('--')&&v!==''&&!CSS.supports(k,v)))return false;e.style.setProperty(k,v);ret\
+|urn true}\n";
     join(join(a, b, c), d, cat(e, f))
 }
 
 fn eventData() -> Text
 {
     let a =
-        "function eventValue(ev){if('key' in ev)return ev.key;if('deltaY' in ev)return String(ev.deltaY);const t=ev.target;if(t?.type==='checkbox'||t?.type==='radio')return String(t.checked);return String(t?.value??'')}\n";
+        "function eventValue(ev){if('key' in ev)return ev.key;if('deltaY' in\
+| ev)return String(ev.deltaY);const t=ev.target;if(t?.type==='checkbox'||t?.typ\
+|e==='radio')return String(t.checked);return String(t?.value??'')}\n";
     let b =
-        "function send(e,id,ev){const pt=ev.touches?.[0]??ev.changedTouches?.[0]??ev;const box=e===window?null:e.getBoundingClientRect();const x=Number.isFinite(pt.clientX)?pt.clientX-(box?.left??0):0;const y=Number.isFinite(pt.clientY)?pt.clientY-(box?.top??0):0;\n";
+        "function send(e,id,ev){const pt=ev.touches?.[0]??ev.changedTouches?.[0\
+|]??ev;const box=e===window?null:e.getBoundingClientRect();const\
+| x=Number.isFinite(pt.clientX)?pt.clientX-(box?.left??0):0;const\
+| y=Number.isFinite(pt.clientY)?pt.clientY-(box?.top??0):0;\n";
     let c = "relay(ev,ev.type,id??e.id,x,y,eventValue(ev))}\n";
     join(a, b, c)
 }
@@ -69,28 +104,43 @@ fn eventData() -> Text
 fn eventHooks() -> Text
 {
     let a =
-        "function listen(e,id,kind){if(!e||!kind||typeof route!=='function')return 0n;for(const [h,s] of hooks)if(s.node===e&&s.id===id&&s.kind===kind)return h;\n";
+        "function listen(e,id,kind){if(!e||!kind||typeof route!=='function')ret\
+|urn 0n;for(const [h,s] of hooks)if(s.node===e&&s.id===id&&s.kind===kind)return\
+| h;\n";
     let b =
-        "const h=next++,fn=ev=>send(e,id,ev);e.addEventListener(kind,fn,{passive:false});hooks.set(h,{node:e,id,kind,cancel:()=>e.removeEventListener(kind,fn)});return h}\n";
+        "const h=next++,fn=ev=>send(e,id,ev);e.addEventListener(kind,fn,{passiv\
+|e:false});hooks.set(h,{node:e,id,kind,cancel:()=>e.removeEventListener(kind,fn\
+|)});return h}\n";
     let c =
-        "function domFrame(id){if(typeof route!=='function')return 0n;const h=next++,r=requestAnimationFrame(t=>{hooks.delete(h);relay(null,'frame',id,t,0,'')});hooks.set(h,{cancel:()=>cancelAnimationFrame(r)});return h}\n";
+        "function domFrame(id){if(typeof route!=='function')return 0n;const\
+| h=next++,r=requestAnimationFrame(t=>{hooks.delete(h);relay(null,'frame',id,t,\
+|0,'')});hooks.set(h,{cancel:()=>cancelAnimationFrame(r)});return h}\n";
     join(a, b, c)
 }
 
 fn context() -> Text
 {
     let a =
-        "function ctx(h){const e=nodes.get(h);return e?.localName==='canvas'?e.getContext('2d'):null}\n";
+        "function ctx(h){const e=nodes.get(h);return e?.localName==='canvas'?e.\
+|getContext('2d'):null}\n";
     let b =
-        "function domFit(h,w,v,d){const c=ctx(h);if(!c||![w,v,d].every(x=>Number.isFinite(x)&&x>0))return false;const x=Math.max(1,Math.round(w*d)),y=Math.max(1,Math.round(v*d));if(x>32767||y>32767||x*y>67108864)return false;\n";
+        "function domFit(h,w,v,d){const c=ctx(h);if(!c||![w,v,d].every(x=>Numbe\
+|r.isFinite(x)&&x>0))return false;const x=Math.max(1,Math.round(w*d)),y=Math.ma\
+|x(1,Math.round(v*d));if(x>32767||y>32767||x*y>67108864)return false;\n";
     let c =
-        "if(c.canvas.width!==x)c.canvas.width=x;if(c.canvas.height!==y)c.canvas.height=y;c.setTransform(x/w,0,0,y/v,0,0);ratios.set(c,[x/w,y/v]);return true}\n";
+        "if(c.canvas.width!==x)c.canvas.width=x;if(c.canvas.height!==y)c.canvas\
+|.height=y;c.setTransform(x/w,0,0,y/v,0,0);ratios.set(c,[x/w,y/v]);return\
+| true}\n";
     let d =
-        "function domClear(h){const c=ctx(h);if(!c)return false;c.save();c.resetTransform();c.clearRect(0,0,c.canvas.width,c.canvas.height);c.restore();return true}\n";
+        "function domClear(h){const c=ctx(h);if(!c)return false;c.save();c.rese\
+|tTransform();c.clearRect(0,0,c.canvas.width,c.canvas.height);c.restore();retur\
+|n true}\n";
     let e =
-        "function draw(method){return(h,...xs)=>{const c=ctx(h);if(!c||!xs.every(Number.isFinite))return false;c[method](...xs);return true}}\n";
+        "function draw(method){return(h,...xs)=>{const c=ctx(h);if(!c||!xs.ever\
+|y(Number.isFinite))return false;c[method](...xs);return true}}\n";
     let f =
-        "function domArc(h,x,y,r,a,b,ccw){const c=ctx(h);if(!c||r<0||![x,y,r,a,b].every(Number.isFinite))return false;c.arc(x,y,r,a,b,ccw);return true}\n";
+        "function domArc(h,x,y,r,a,b,ccw){const c=ctx(h);if(!c||r<0||![x,y,r,a,\
+|b].every(Number.isFinite))return false;c.arc(x,y,r,a,b,ccw);return true}\n";
     join(join(a, b, c), d, cat(e, f))
 }
 
@@ -98,13 +148,20 @@ fn color() -> Text
 {
     let a = "const color=s=>CSS.supports('color',s);\n";
     let b =
-        "function domStroke(h,s,w){const c=ctx(h);if(!c||!Number.isFinite(w)||w<=0||!color(s))return false;c.strokeStyle=s;c.lineWidth=w;c.stroke();return true}\n";
+        "function domStroke(h,s,w){const c=ctx(h);if(!c||!Number.isFinite(w)||w\
+|<=0||!color(s))return false;c.strokeStyle=s;c.lineWidth=w;c.stroke();return\
+| true}\n";
     let c =
-        "function domFill(h,s){const c=ctx(h);if(!c||!color(s))return false;c.fillStyle=s;c.fill();return true}\n";
+        "function domFill(h,s){const c=ctx(h);if(!c||!color(s))return\
+| false;c.fillStyle=s;c.fill();return true}\n";
     let d =
-        "function domFillText(h,s,x,y,font,ink){const c=ctx(h);if(!c||![x,y].every(Number.isFinite)||!color(ink)||!CSS.supports('font',font))return false;c.font=font;c.fillStyle=ink;c.fillText(s,x,y);return true}\n";
+        "function domFillText(h,s,x,y,font,ink){const c=ctx(h);if(!c||![x,y].ev\
+|ery(Number.isFinite)||!color(ink)||!CSS.supports('font',font))return\
+| false;c.font=font;c.fillStyle=ink;c.fillText(s,x,y);return true}\n";
     let e =
-        "function domMeasure(h,s,font){const c=ctx(h);if(!c||!CSS.supports('font',font))return 0;c.save();c.font=font;const w=c.measureText(s).width;c.restore();return w}\n";
+        "function domMeasure(h,s,font){const c=ctx(h);if(!c||!CSS.supports('fon\
+|t',font))return 0;c.save();c.font=font;const w=c.measureText(s).width;c.restor\
+|e();return w}\n";
     join(a, b, join(c, d, e))
 }
 
@@ -112,18 +169,31 @@ fn api() -> Text
 {
     let a = cat(
         join("return Object.freeze({", eventsApi(), cat(pageApi(), pathsApi())),
-        "domFind:id=>keep(typeof $element==='function'?$element(id):document.getElementById(id)),domBody:()=>keep(typeof $root==='function'?$root():document.body),domExists:h=>nodes.has(h),domCreate,domAppend,domRemove,domRelease:release,\n"
+        "domFind:id=>keep(typeof $element==='function'?$element(id):document.ge\
+|tElementById(id)),domBody:()=>keep(typeof $root==='function'?$root():document.\
+|body),domExists:h=>nodes.has(h),domCreate,domAppend,domRemove,domRelease:relea\
+|se,\n"
     );
     let b =
-        "domText:h=>nodes.get(h)?.textContent??'',domSetText,domValue:h=>String(nodes.get(h)?.value??''),domSetValue,domAttr:(h,k)=>nodes.get(h)?.getAttribute(k)??'',domSetAttr,domDropAttr,domGetInt,domStyle,\n";
+        "domText:h=>nodes.get(h)?.textContent??'',domSetText,domValue:h=>String\
+|(nodes.get(h)?.value??''),domSetValue,domAttr:(h,k)=>nodes.get(h)?.getAttribut\
+|e(k)??'',domSetAttr,domDropAttr,domGetInt,domStyle,\n";
     let c =
-        "domFocus:h=>{const e=nodes.get(h);if(!e)return false;e.focus();return document.activeElement===e},domWidth:h=>nodes.get(h)?.getBoundingClientRect().width??0,domHeight:h=>nodes.get(h)?.getBoundingClientRect().height??0,domRatio:()=>window.devicePixelRatio||1,\n";
+        "domFocus:h=>{const e=nodes.get(h);if(!e)return false;e.focus();return\
+| document.activeElement===e},domWidth:h=>nodes.get(h)?.getBoundingClientRect()\
+|.width??0,domHeight:h=>nodes.get(h)?.getBoundingClientRect().height??0,domRati\
+|o:()=>window.devicePixelRatio||1,\n";
     let d =
-        "domOn:(h,kind)=>listen(nodes.get(h),null,kind),domOnWindow:(id,kind)=>listen(window,id,kind),domFrame,domOff:off,domContext:h=>ctx(h)?h:0n,domFit,domClear,\n";
+        "domOn:(h,kind)=>listen(nodes.get(h),null,kind),domOnWindow:(id,kind)=>\
+|listen(window,id,kind),domFrame,domOff:off,domContext:h=>ctx(h)?h:0n,domFit,do\
+|mClear,\n";
     let e =
-        "domSave:draw('save'),domRestore:draw('restore'),domTranslate:draw('translate'),domScale:draw('scale'),domRotate:draw('rotate'),domBegin:draw('beginPath'),domClose:draw('closePath'),\n";
+        "domSave:draw('save'),domRestore:draw('restore'),domTranslate:draw('tra\
+|nslate'),domScale:draw('scale'),domRotate:draw('rotate'),domBegin:draw('beginP\
+|ath'),domClose:draw('closePath'),\n";
     let f =
-        "domMove:draw('moveTo'),domLine:draw('lineTo'),domArc,domRect:draw('rect'),domStroke,domFill,domFillText,domMeasure})})()";
+        "domMove:draw('moveTo'),domLine:draw('lineTo'),domArc,domRect:draw('rec\
+|t'),domStroke,domFill,domFillText,domMeasure})})()";
     join(join(a, b, c), d, cat(e, f))
 }
 // The active event is scoped to one synchronous dispatch. Focus, capture
@@ -132,124 +202,223 @@ fn api() -> Text
 fn dispatch() -> Text
 {
     let a =
-        "let active=null;const captures=new Map();function relay(ev,k,id,x,y,v){const save=active;active=ev;try{if(route(k,id,x,y,v)===true&&ev?.cancelable)ev.preventDefault()}finally{active=save}}\n";
+        "let active=null;const captures=new Map();function relay(ev,k,id,x,y,v)\
+|{const save=active;active=ev;try{if(route(k,id,x,y,v)===true&&ev?.cancelable)e\
+|v.preventDefault()}finally{active=save}}\n";
     let b =
-        "function dropCaptures(e){for(const [i,el] of captures)if(el===e){captures.delete(i);if(e.hasPointerCapture(i))e.releasePointerCapture(i)}}\n";
+        "function dropCaptures(e){for(const [i,el] of captures)if(el===e){captu\
+|res.delete(i);if(e.hasPointerCapture(i))e.releasePointerCapture(i)}}\n";
     let c =
-        "function domCapture(h,n,on){const e=nodes.get(h),i=Number(n);if(!e||n< -2147483648n||n>2147483647n)return false;try{if(on){e.setPointerCapture(i);captures.set(i,e)}else{e.releasePointerCapture(i);if(captures.get(i)===e)captures.delete(i)}return e.hasPointerCapture(i)===on}catch{return false}}\n";
+        "function domCapture(h,n,on){const e=nodes.get(h),i=Number(n);if(!e||n<\
+| -2147483648n||n>2147483647n)return false;try{if(on){e.setPointerCapture(i);ca\
+|ptures.set(i,e)}else{e.releasePointerCapture(i);if(captures.get(i)===e)capture\
+|s.delete(i)}return e.hasPointerCapture(i)===on}catch{return false}}\n";
     let d =
-        "function domObserve(h){const e=nodes.get(h);if(!e||typeof route!=='function'||typeof ResizeObserver!=='function')return 0n;const key=next++,r=new ResizeObserver(entries=>{if(hooks.has(key)){const rect=entries[0].contentRect;relay(null,'resize',e.id,rect.width,rect.height,'')}});r.observe(e);hooks.set(key,{node:e,cancel:()=>r.disconnect()});return key}\n";
+        "function domObserve(h){const e=nodes.get(h);if(!e||typeof\
+| route!=='function'||typeof ResizeObserver!=='function')return 0n;const\
+| key=next++,r=new ResizeObserver(entries=>{if(hooks.has(key)){const\
+| rect=entries[0].contentRect;relay(null,'resize',e.id,rect.width,rect.height,'\
+|')}});r.observe(e);hooks.set(key,{node:e,cancel:()=>r.disconnect()});return\
+| key}\n";
     let e =
-        "function domMotion(id){if(typeof route!=='function')return 0n;const key=next++,q=matchMedia('(prefers-reduced-motion: reduce)'),fn=ev=>relay(ev,'motion',id,0,0,String(ev.matches));q.addEventListener('change',fn);hooks.set(key,{cancel:()=>q.removeEventListener('change',fn)});return key}\n";
+        "function domMotion(id){if(typeof route!=='function')return 0n;const\
+| key=next++,q=matchMedia('(prefers-reduced-motion: reduce)'),fn=ev=>relay(ev,'\
+|motion',id,0,0,String(ev.matches));q.addEventListener('change',fn);hooks.set(k\
+|ey,{cancel:()=>q.removeEventListener('change',fn)});return key}\n";
     join(join(a, b, c), d, e)
 }
 
 fn eventsApi() -> Text
 {
     let a =
-        "domCapture,domObserve,domMotion,domCaptured:(h,n)=>nodes.get(h)?.hasPointerCapture(Number(n))??false,";
+        "domCapture,domObserve,domMotion,domCaptured:(h,n)=>nodes.get(h)?.hasPo\
+|interCapture(Number(n))??false,";
     let b =
-        "domEventInt:k=>Number.isSafeInteger(active?.[k])?BigInt(active[k]):0n,domEventReal:k=>Number.isFinite(active?.[k])?active[k]:0,domEventFlag:k=>active?.[k]===true,domEventText:k=>typeof active?.[k]==='string'?active[k]:'',";
+        "domEventInt:k=>Number.isSafeInteger(active?.[k])?BigInt(active[k]):0n,\
+|domEventReal:k=>Number.isFinite(active?.[k])?active[k]:0,domEventFlag:k=>activ\
+|e?.[k]===true,domEventText:k=>typeof active?.[k]==='string'?active[k]:'',";
     let c =
-        "domPrevent:()=>{if(!active?.cancelable)return false;active.preventDefault();return active.defaultPrevented},domStop:()=>{if(!active)return false;active.stopPropagation();return true},\n";
+        "domPrevent:()=>{if(!active?.cancelable)return false;active.preventDefa\
+|ult();return active.defaultPrevented},domStop:()=>{if(!active)return\
+| false;active.stopPropagation();return true},\n";
     join(a, b, c)
 }
 
 fn page() -> Text
 {
     let a =
-        "function domReplaceQuery(k,v,erase){try{const u=new URL(location.href);if(erase)u.searchParams.delete(k);else u.searchParams.set(k,v);history.replaceState(history.state,'',u);return true}catch{return false}}\n";
+        "function domAddress(path,replace){try{const u=new URL(path,location.hr\
+|ef);if(u.origin!==location.origin||u.username||u.password||!['http:','https:']\
+|.includes(u.protocol))return false;if(replace)history.replaceState(history.sta\
+|te,'',u);else history.pushState(null,'',u);return true}catch{return\
+| false}}\nfunction domReplaceQuery(k,v,erase){try{const u=new\
+| URL(location.href);if(erase)u.searchParams.delete(k);else u.searchParams.set(\
+|k,v);history.replaceState(history.state,'',u);return true}catch{return\
+| false}}\n";
     let b =
-        "function domModal(h,open,result){const e=nodes.get(h);if(e?.localName!=='dialog'||!e.isConnected)return false;try{if(open)e.showModal();else e.close(result);return e.open===open}catch{return false}}\n";
+        "function domModal(h,open,result){const e=nodes.get(h);if(e?.localName!\
+|=='dialog'||!e.isConnected)return false;try{if(open)e.showModal();else\
+| e.close(result);return e.open===open}catch{return false}}\n";
     let c =
-        "function domIcon(d,size,label){if(!Number.isFinite(size)||size<=0)return 0n;const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),p=document.createElementNS(ns,'path');svg.setAttribute('viewBox','0 0 '+size+' '+size);svg.setAttribute('width','1em');svg.setAttribute('height','1em');";
+        "function domIcon(d,size,label){if(!Number.isFinite(size)||size<=0)retu\
+|rn 0n;const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'s\
+|vg'),p=document.createElementNS(ns,'path');svg.setAttribute('viewBox','0 0\
+| '+size+' '+size);svg.setAttribute('width','1em');svg.setAttribute('height','1\
+|em');";
     let d =
-        "if(label){svg.setAttribute('role','img');svg.setAttribute('aria-label',label)}else svg.setAttribute('aria-hidden','true');p.setAttribute('d',d);p.setAttribute('fill','currentColor');svg.append(p);return keep(svg)}\n";
+        "if(label){svg.setAttribute('role','img');svg.setAttribute('aria-label'\
+|,label)}else svg.setAttribute('aria-hidden','true');p.setAttribute('d',d);p.se\
+|tAttribute('fill','currentColor');svg.append(p);return keep(svg)}\n";
     let e =
-        "function domRefocus(h){const e=nodes.get(h);if(!e?.isConnected||e.closest('[inert]'))return false;e.focus({preventScroll:true});return document.activeElement===e}\n";
+        "function domRefocus(h){const e=nodes.get(h);if(!e?.isConnected||e.clos\
+|est('[inert]'))return false;e.focus({preventScroll:true});return\
+| document.activeElement===e}\n";
     join(join(a, b, c), d, e)
 }
 
 fn keyed() -> Text
 {
     let a =
-        "const batches=new Map();function domKeyed(h,k,tag){const p=nodes.get(h);if(!p||!k||!tags.has(tag))return 0n;for(const child of p.children)if(child.getAttribute('data-wvl-key')===k&&child.localName===tag)return keep(child);const e=document.createElement(tag);e.setAttribute('data-wvl-key',k);return keep(e)}\n";
+        "const batches=new Map();function domKeyed(h,k,tag){const\
+| p=nodes.get(h);if(!p||!k||!tags.has(tag))return 0n;for(const child of\
+| p.children)if(child.getAttribute('data-wvl-key')===k&&child.localName===tag)r\
+|eturn keep(child);const e=document.createElement(tag);e.setAttribute('data-wvl\
+|-key',k);return keep(e)}\n";
     let b =
-        "function domKeys(h){const p=nodes.get(h);if(!p)return 0n;const t=next++;batches.set(t,{p,order:new Set(),keys:new Set()});return t}\n";
+        "function domKeys(h){const p=nodes.get(h);if(!p)return 0n;const\
+| t=next++;batches.set(t,{p,order:new Set(),keys:new Set()});return t}\n";
     let c =
-        "function domKeep(t,h){const b=batches.get(t),e=nodes.get(h),k=e?.getAttribute('data-wvl-key');if(!b||!k||b.keys.has(k)||e.contains(b.p)||e.parentNode&&e.parentNode!==b.p)return false;b.keys.add(k);b.order.add(e);return true}\n";
+        "function domKeep(t,h){const b=batches.get(t),e=nodes.get(h),k=e?.getAt\
+|tribute('data-wvl-key');if(!b||!k||b.keys.has(k)||e.contains(b.p)||e.parentNod\
+|e&&e.parentNode!==b.p)return false;b.keys.add(k);b.order.add(e);return\
+| true}\n";
     let d =
-        "function domCommit(t,ok){const b=batches.get(t);batches.delete(t);if(!ok||!b)return false;const {p,order}=b,focus=document.activeElement;let i=0;for(const e of order){const at=p.children[i++]??null;if(e!==at){if(e.isConnected&&p.isConnected&&p.moveBefore)p.moveBefore(e,at);else p.insertBefore(e,at)}}\n";
+        "function domCommit(t,ok){const b=batches.get(t);batches.delete(t);if(!\
+|ok||!b)return false;const {p,order}=b,focus=document.activeElement;let\
+| i=0;for(const e of order){const at=p.children[i++]??null;if(e!==at){if(e.isCo\
+|nnected&&p.isConnected&&p.moveBefore)p.moveBefore(e,at);else\
+| p.insertBefore(e,at)}}\n";
     let e =
-        "for(const el of [...p.children])if(!order.has(el))domRemove(keep(el));if(focus&&p.contains(focus)&&document.activeElement!==focus)focus.focus({preventScroll:true});return true}\n";
+        "for(const el of [...p.children])if(!order.has(el))domRemove(keep(el));\
+|if(focus&&p.contains(focus)&&document.activeElement!==focus)focus.focus({preve\
+|ntScroll:true});return true}\n";
     join(join(a, b, c), d, e)
 }
 
 fn pageApi() -> Text
 {
     let a =
-        "domReplaceQuery,domModal,domIcon,domRefocus,domKeyed,domKeys,domKeep,domCommit,domFocused:()=>keep(document.activeElement),domInert:(h,b)=>{const e=nodes.get(h);if(!e)return false;e.inert=b;return true},";
+        "domLink:(p,icon)=>{try{const u=new URL(p,location.href);if(!p.trim()||\
+|u.origin!==location.origin||u.username||u.password||!['http:','https:'].includ\
+|es(u.protocol))return false;const r=icon?'icon':'stylesheet';for(const l of\
+| document.head.getElementsByTagName('link'))if(l.rel===r&&l.href===u.href)retu\
+|rn true;const l=document.createElement('link');l.rel=r;l.href=u.href;document.\
+|head.appendChild(l);return true}catch{return false}},domScrollTop:h=>BigInt(Ma\
+|th.round(nodes.get(h)?.scrollTop||0)),domSetScrollTop:(h,y)=>{const\
+| e=nodes.get(h);if(!e?.isConnected||!('scrollTop' in e))return\
+| false;e.scrollTop=Number(y);return true},domPathPart:i=>{try{return\
+| i>=0n?decodeURIComponent(location.pathname.split('/')[Number(i)+1]??''):''}ca\
+|tch{return ''}},domSearch:()=>location.search,domAddress,domReplaceQuery,domMo\
+|dal,domIcon,domRefocus,domKeyed,domKeys,domKeep,domCommit,domFocused:()=>keep(\
+|document.activeElement),domInert:(h,b)=>{const e=nodes.get(h);if(!e)return\
+| false;e.inert=b;return true},";
     let b =
-        "domTitle:()=>document.title,domSetTitle:s=>{document.title=s;return true},domQuery:k=>new URL(location.href).searchParams.get(k)??'',domHasQuery:k=>new URL(location.href).searchParams.has(k),domLocation:()=>location.href,";
+        "domTitle:()=>document.title,domSetTitle:s=>{document.title=s;return\
+| true},domQuery:k=>new URL(location.href).searchParams.get(k)??'',domHasQuery:\
+|k=>new URL(location.href).searchParams.has(k),domLocation:()=>location.href,";
     let c =
-        "domReduced:()=>matchMedia('(prefers-reduced-motion: reduce)').matches,domViewportWidth:()=>window.innerWidth,domViewportHeight:()=>window.innerHeight,domDialogResult:h=>nodes.get(h)?.returnValue??'',\n";
+        "domReduced:()=>matchMedia('(prefers-reduced-motion:\
+| reduce)').matches,domViewportWidth:()=>window.innerWidth,domViewportHeight:()\
+|=>window.innerHeight,domDialogResult:h=>nodes.get(h)?.returnValue??'',\n";
     join(a, b, c)
 }
 
 fn paths() -> Text
 {
     let a =
-        "const paths=new Map();function domPath(){const h=next++;paths.set(h,new Path2D());return h}\n";
+        "const paths=new Map();function domPath(){const h=next++;paths.set(h,ne\
+|w Path2D());return h}\n";
     let b =
-        "function pathOp(method){return(h,...args)=>{const p=paths.get(h);if(!p||!args.every(Number.isFinite))return false;p[method](...args);return true}}\n";
+        "function pathOp(method){return(h,...args)=>{const p=paths.get(h);if(!p\
+|||!args.every(Number.isFinite))return false;p[method](...args);return\
+| true}}\n";
     let c =
-        "function domPathArc(h,x,y,r,a,b,ccw){const p=paths.get(h);if(!p||r<0||![x,y,r,a,b].every(Number.isFinite))return false;p.arc(x,y,r,a,b,ccw);return true}\n";
+        "function domPathArc(h,x,y,r,a,b,ccw){const p=paths.get(h);if(!p||r<0||\
+|![x,y,r,a,b].every(Number.isFinite))return false;p.arc(x,y,r,a,b,ccw);return\
+| true}\n";
     let d =
-        "function domPathStroke(h,k,ink,w){const c=ctx(h),p=paths.get(k);if(!c||!p||!color(ink)||!Number.isFinite(w)||w<=0)return false;c.lineWidth=w;c.strokeStyle=ink;c.stroke(p);return true}\n";
+        "function domPathStroke(h,k,ink,w){const c=ctx(h),p=paths.get(k);if(!c|\
+||!p||!color(ink)||!Number.isFinite(w)||w<=0)return false;c.lineWidth=w;c.strok\
+|eStyle=ink;c.stroke(p);return true}\n";
     let e =
-        "function domPathFill(h,k,ink,even){const c=ctx(h),p=paths.get(k);if(!c||!p||!color(ink))return false;c.fillStyle=ink;c.fill(p,even?'evenodd':'nonzero');return true}\n";
+        "function domPathFill(h,k,ink,even){const c=ctx(h),p=paths.get(k);if(!c\
+|||!p||!color(ink))return false;c.fillStyle=ink;c.fill(p,even?'evenodd':'nonzer\
+|o');return true}\n";
     let f =
-        "function domPathClip(h,k,even){const c=ctx(h),p=paths.get(k);if(!c||!p)return false;c.clip(p,even?'evenodd':'nonzero');return true}\n";
+        "function domPathClip(h,k,even){const c=ctx(h),p=paths.get(k);if(!c||!p\
+|)return false;c.clip(p,even?'evenodd':'nonzero');return true}\n";
     join(join(a, b, c), d, cat(e, f))
 }
 
 fn hits() -> Text
 {
     let a =
-        "function domHit(h,k,x,y,even,stroke){const c=ctx(h),p=paths.get(k);if(!c||!p||![x,y].every(Number.isFinite))return false;const scale=ratios.get(c)??[1,1];x*=scale[0];y*=scale[1];return stroke?c.isPointInStroke(p,x,y):c.isPointInPath(p,x,y,even?'evenodd':'nonzero')}\n";
+        "function domHit(h,k,x,y,even,stroke){const c=ctx(h),p=paths.get(k);if(\
+|!c||!p||![x,y].every(Number.isFinite))return false;const scale=ratios.get(c)??\
+|[1,1];x*=scale[0];y*=scale[1];return stroke?c.isPointInStroke(p,x,y):c.isPoint\
+|InPath(p,x,y,even?'evenodd':'nonzero')}\n";
     let b =
-        "function domDash(h,v,phase){const c=ctx(h);if(!c||!Number.isFinite(phase)||!v.every(n=>n>=0&&Number.isFinite(n)))return false;c.setLineDash(v);c.lineDashOffset=phase;return true}\n";
+        "function domDash(h,v,phase){const c=ctx(h);if(!c||!Number.isFinite(pha\
+|se)||!v.every(n=>n>=0&&Number.isFinite(n)))return false;c.setLineDash(v);c.lin\
+|eDashOffset=phase;return true}\n";
     let c =
-        "function domJoin(h,v){const c=ctx(h);if(!c||!['bevel','round','miter'].includes(v))return false;c.lineJoin=v;return true}\n";
+        "function domJoin(h,v){const c=ctx(h);if(!c||!['bevel','round','miter']\
+|.includes(v))return false;c.lineJoin=v;return true}\n";
     let d =
-        "function domImage(h,k,...args){const c=ctx(h),e=nodes.get(k);if(!c||!e||!args.every(Number.isFinite))return false;if(e.localName==='img'){if(!e.complete||!e.naturalWidth)return false}else if(e.localName!=='canvas')return false;try{c.drawImage(e,...args);return true}catch{return false}}\n";
+        "function domImage(h,k,...args){const c=ctx(h),e=nodes.get(k);if(!c||!e\
+|||!args.every(Number.isFinite))return false;if(e.localName==='img'){if(!e.comp\
+|lete||!e.naturalWidth)return false}else if(e.localName!=='canvas')return\
+| false;try{c.drawImage(e,...args);return true}catch{return false}}\n";
     join(a, b, cat(c, d))
 }
 
 fn pixels() -> Text
 {
     let a =
-        "function region(h,x,y,w,v){const c=ctx(h);if(!c||w<=0n||v<=0n||x<0n||y<0n||x+w>c.canvas.width||y+v>c.canvas.height||w*v>67108864n)return null;return c}\n";
+        "function region(h,x,y,w,v){const c=ctx(h);if(!c||w<=0n||v<=0n||x<0n||y\
+|<0n||x+w>c.canvas.width||y+v>c.canvas.height||w*v>67108864n)return null;return\
+| c}\n";
     let b =
-        "function domRead(h,x,y,w,v){const c=region(h,x,y,w,v);if(c)try{return new Uint8Array(c.getImageData(Number(x),Number(y),Number(w),Number(v)).data.buffer)}catch{}return new Uint8Array(0)}\n";
+        "function domRead(h,x,y,w,v){const c=region(h,x,y,w,v);if(c)try{return\
+| new Uint8Array(c.getImageData(Number(x),Number(y),Number(w),Number(v)).data.b\
+|uffer)}catch{}return new Uint8Array(0)}\n";
     let c =
-        "function domWrite(h,x,y,w,v,b){const c=region(h,x,y,w,v);if(!c||w*v*4n!==BigInt(b.length))return false;const data=new Uint8ClampedArray(b.buffer,b.byteOffset,b.length);c.putImageData(new ImageData(data,Number(w),Number(v)),Number(x),Number(y));return true}\n";
+        "function domWrite(h,x,y,w,v,b){const c=region(h,x,y,w,v);if(!c||w*v*4n\
+|!==BigInt(b.length))return false;const data=new Uint8ClampedArray(b.buffer,b.b\
+|yteOffset,b.length);c.putImageData(new ImageData(data,Number(w),Number(v)),Num\
+|ber(x),Number(y));return true}\n";
     join(a, b, c)
 }
 
 fn pathsApi() -> Text
 {
     let a =
-        "domPath,domPathArc,domPathStroke,domPathFill,domPathClip,domHit,domDash,domJoin,domImage,domRegion:domImage,domRead,domWrite,domDropPath:h=>paths.delete(h),";
+        "domPath,domPathArc,domPathStroke,domPathFill,domPathClip,domHit,domDas\
+|h,domJoin,domImage,domRegion:domImage,domRead,domWrite,domDropPath:h=>paths.de\
+|lete(h),";
     let b =
-        "domPathMove:pathOp('moveTo'),domPathLine:pathOp('lineTo'),domPathRect:pathOp('rect'),domPathCurve:pathOp('bezierCurveTo'),domPathQuad:pathOp('quadraticCurveTo'),domPathClose:pathOp('closePath'),\n";
+        "domPathMove:pathOp('moveTo'),domPathLine:pathOp('lineTo'),domPathRect:\
+|pathOp('rect'),domPathCurve:pathOp('bezierCurveTo'),domPathQuad:pathOp('quadra\
+|ticCurveTo'),domPathClose:pathOp('closePath'),\n";
     cat(a, b)
 }
 
 fn cleanup() -> Text
 {
     let a =
-        "const ratios=new WeakMap();if(typeof $dispose==='function')$dispose(()=>{for(const h of hooks.keys())off(h);for(const e of captures.values())dropCaptures(e);nodes.clear();paths.clear();batches.clear();ids=new WeakMap()});\n";
+        "const ratios=new WeakMap();if(typeof $dispose==='function')$dispose(()\
+|=>{for(const h of hooks.keys())off(h);for(const e of captures.values())dropCap\
+|tures(e);nodes.clear();paths.clear();batches.clear();ids=new WeakMap()});\n";
     a
 }
 
@@ -260,4 +429,59 @@ fn emit() -> Text
     let document = join(page(), keyed(), cleanup());
     let drawing = join(join(context(), color(), paths()), hits(), pixels());
     join(common, input, join(document, drawing, api()))
+}
+
+// Storage is a separate provider. A DOM import alone neither includes
+// this code nor touches the browser's potentially throwing storage getter.
+fn storageKeys() -> Text
+{
+    let start = "(()=>{\n";
+    let part =
+        "const part=s=>typeof s==='string'&&s.length>0&&s.length<=128&&!/[^a-zA\
+|-Z0-9._-]/.test(s);\n";
+    let key = "const key=(s,k)=>part(s)&&part(k)?'wavelet:v1:'+s+':'+k:null;\n";
+    let readerCode =
+        "function get(s,k){const id=key(s,k);if(!id)return null;try{return\
+| globalThis.localStorage.getItem(id)}catch{return null}}\n";
+    let writerCode =
+        "function put(s,k,v){const id=key(s,k);if(!id)return\
+| false;try{if(v===null)globalThis.localStorage.removeItem(id);else\
+| globalThis.localStorage.setItem(id,v);return true}catch{return false}}\n";
+    join(start, cat(part, key), cat(readerCode, writerCode))
+}
+
+fn storageInts() -> Text
+{
+    let head =
+        "function storageReadInt(s,k,f){const raw=get(s,k);if(raw===null||raw.l\
+|ength>22||!raw.startsWith('i:'))return f;\n";
+    let parse =
+        "const t=raw.slice(2);if(!/^(0|-?[1-9][0-9]*)$/.test(t))return f;const\
+| n=BigInt(t);return BigInt.asIntN(64,n)===n?n:f}\n";
+    let writerCode =
+        "function storageWriteInt(s,k,n){return typeof n==='bigint'&&BigInt.asI\
+|ntN(64,n)===n&&put(s,k,'i:'+n)}\n";
+    join(head, parse, writerCode)
+}
+
+fn storageTexts() -> Text
+{
+    let valid =
+        "const valid=t=>typeof t==='string'&&t.length<=16384&&!/[\\uD800-\\uDFF\
+|F]/u.test(t);\n";
+    let readerCode =
+        "function storageReadText(s,k,f){const raw=get(s,k);if(raw===null||raw.\
+|length>16386||!raw.startsWith('t:'))return f;const t=raw.slice(2);return\
+| valid(t)?t:f}\n";
+    let writerCode =
+        "function storageWriteText(s,k,t){return valid(t)&&put(s,k,'t:'+t)}\n";
+    join(valid, readerCode, writerCode)
+}
+
+fn emitStorage() -> Text
+{
+    let api =
+        "return {storageReadInt,storageWriteInt,storageReadText,storageWriteTex\
+|t,storageRemove:(s,k)=>put(s,k,null)}})()";
+    join(storageKeys(), storageInts(), cat(storageTexts(), api))
 }

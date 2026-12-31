@@ -12,9 +12,21 @@ export
 
 fn main() -> Int
 {
-    let inRange = cases(spec_clampLevel(80), LawInteger(x), x == 8, LawIntError(), false);
-    let outside = cases(spec_clampLevel(2147483648), LawIntError(), true, _, false);
-    let switched = cases(spec_toggle(false), LawBoolean(b), b, LawBoolError(), false);
+    let inRange = cases(
+        spec_clampLevel(80),
+        LawInteger(x), x == 8,
+        LawIntError(), false
+    );
+    let outside = cases(
+        spec_clampLevel(2147483648),
+        LawIntError(), true,
+        _, false
+    );
+    let switched = cases(
+        spec_toggle(false),
+        LawBoolean(b), b,
+        LawBoolError(), false
+    );
     if inRange && outside && switched
     {
         42

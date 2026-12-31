@@ -339,7 +339,10 @@ fn repeated(g: Rules, body: Expr, rhs: Symbols) -> Built
 {
     let key = digits(Rules_fresh(g));
     let base = appendRule(fresh(g), key, "", Symbols_empty());
-    let step = lower(Built(base, Symbols_push(Symbols_empty(), Call(key))), body);
+    let step = lower(
+        Built(base, Symbols_push(Symbols_empty(), Call(key))),
+        body
+    );
     let done = appendRule(Built_rules(step), key, "", Built_symbols(step));
     Built(done, Symbols_push(rhs, Call(key)))
 }
@@ -352,7 +355,10 @@ fn lower(part: Built, expr: Expr) -> Built
         expr,
         Literal(s), Built(g, literalSymbols(s, 0, rhs)),
         Reference(name), Built(g, Symbols_push(rhs, Call(named(name)))),
-        Character(description, test), Built(g, Symbols_push(rhs, Scan(description, test))),
+        Character(description, test), Built(
+            g,
+            Symbols_push(rhs, Scan(description, test))
+        ),
         Sequence(a, b), lower(lower(part, a), b),
         Choice(a, b), alternative(g, a, b, rhs),
         Repeat(body), repeated(g, body, rhs)
@@ -371,14 +377,19 @@ fn at(chart: Chart) -> Int
 
 fn production(chart: Chart, item: Item) -> Production
 {
-    Productions_get(Rules_productions(Chart_rules(chart)), Item_production(item))
+    Productions_get(
+        Rules_productions(Chart_rules(chart)),
+        Item_production(item)
+    )
 }
 // Slot numbers are disjoint across productions. Each (slot, origin) enters
-// a column at most once, bounding even unproductive and mutually recursive rules.
+// a column at most once, bounding even unproductive and mutually recursive\
+| rules.
 fn insert(g: Rules, col: Column, item: Item) -> Column
 {
     let prod = Productions_get(Rules_productions(g), Item_production(item));
-    let key = Item_origin(item) * Rules_slots(g) + Production_slot(prod) + Item_dot(item);
+    let key = Item_origin(item) * Rules_slots(g) + Production_slot(prod) +
+        Item_dot(item);
     let seen = Column_seen(col);
     if Seen_has(seen, key)
     {
@@ -397,7 +408,10 @@ fn insert(g: Rules, col: Column, item: Item) -> Column
 
 fn put(chart: Chart, item: Item) -> Chart
 {
-    with_Chart_current(chart, insert(Chart_rules(chart), Chart_current(chart), item))
+    with_Chart_current(
+        chart,
+        insert(Chart_rules(chart), Chart_current(chart), item)
+    )
 }
 
 fn predict(chart: Chart, ids: Values, i: Int) -> Chart
@@ -408,7 +422,11 @@ fn predict(chart: Chart, ids: Values, i: Int) -> Chart
     }
     else
     {
-        predict(put(chart, Item(Values_get(ids, i), 0, at(chart), Values_empty())), ids, i + 1)
+        predict(
+            put(chart, Item(Values_get(ids, i), 0, at(chart), Values_empty())),
+            ids,
+            i + 1
+        )
     }
 }
 
@@ -463,7 +481,8 @@ fn forecast(chart: Chart, name: Text) -> Chart
     let index = Rules_index(Chart_rules(chart));
     let col = Chart_current(chart);
     let predicted = Names_insert(Column_predicted(col), name);
-    let ready = with_Chart_current(chart, with_Column_predicted(col, predicted));
+    let ready = with_Chart_current(chart, with_Column_predicted(col,\
+| predicted));
     if Families_has(index, name)
     {
         predict(ready, Families_get(index, name), 0)
@@ -504,7 +523,11 @@ fn scan(chart: Chart, item: Item, description: Text, test: Predicate) -> Chart
     {
         with_Chart_next(
             chart,
-            insert(Chart_rules(chart), Chart_next(chart), with_Item_dot(item, Item_dot(item) + 1))
+            insert(
+                Chart_rules(chart),
+                Chart_next(chart),
+                with_Item_dot(item, Item_dot(item) + 1)
+            )
         )
     }
     else
@@ -517,7 +540,12 @@ fn waiting(chart: Chart, item: Item, lhs: Text) -> Bool
 {
     let rhs = Production_rhs(production(chart, item));
     let i = Item_dot(item);
-    i < Symbols_len(rhs) && cases(Symbols_get(rhs, i), Call(name), name == lhs, Scan(_, _), false)
+    i < Symbols_len(rhs)
+        && cases(
+        Symbols_get(rhs, i),
+        Call(name), name == lhs,
+        Scan(_, _), false
+    )
 }
 
 fn notify(chart: Chart, items: Items, i: Int, lhs: Text, ids: Values) -> Chart
@@ -532,7 +560,14 @@ fn notify(chart: Chart, items: Items, i: Int, lhs: Text, ids: Values) -> Chart
     }
 }
 
-fn notifyNext(chart: Chart, items: Items, i: Int, lhs: Text, ids: Values, item: Item) -> Chart
+fn notifyNext(
+    chart: Chart,
+    items: Items,
+    i: Int,
+    lhs: Text,
+    ids: Values,
+    item: Item
+) -> Chart
 {
     let next = if waiting(chart, item, lhs)
     {
@@ -555,7 +590,10 @@ fn nullableResult(chart: Chart, lhs: Text, ids: Values) -> Chart
     }
     else
     {
-        with_Chart_current(chart, with_Column_nullable(col, Families_put(done, lhs, ids)))
+        with_Chart_current(
+            chart,
+            with_Column_nullable(col, Families_put(done, lhs, ids))
+        )
     }
 }
 
@@ -711,7 +749,17 @@ fn parse(g: Rules, source: Text) -> Parse
 {
     let first = insert(g, blank(), Item(0, 0, 0, Values_empty()));
     readChart(
-        Chart(g, source, Columns_empty(), first, blank(), Nodes_empty(), -1, Names_empty(), "")
+        Chart(
+            g,
+            source,
+            Columns_empty(),
+            first,
+            blank(),
+            Nodes_empty(),
+            -1,
+            Names_empty(),
+            ""
+        )
     )
 }
 
@@ -796,7 +844,8 @@ fn child(p: Parse, i: Int, j: Int) -> Int
 
 // Run typed actions only on the selected complete derivation. Rejected
 // alternatives and nullable cycles cannot trigger semantic work.
-fn foldChildren(p: Parse, i: Int, action: Action, j: Int, done: Values) -> Values
+fn foldChildren(p: Parse, i: Int, action: Action, j: Int, done: Values) ->
+    Values
 {
     if j == count(p, i)
     {
@@ -804,7 +853,13 @@ fn foldChildren(p: Parse, i: Int, action: Action, j: Int, done: Values) -> Value
     }
     else
     {
-        foldChildren(p, i, action, j + 1, Values_push(done, foldAt(p, child(p, i, j), action)))
+        foldChildren(
+            p,
+            i,
+            action,
+            j + 1,
+            Values_push(done, foldAt(p, child(p, i, j), action))
+        )
     }
 }
 

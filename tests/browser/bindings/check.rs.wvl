@@ -1,0 +1,35 @@
+module SharedDevice
+
+import DOM (
+    find,
+    create,
+    setAttr,
+    append,
+    setText
+)
+import DeviceFactory (
+    openGL
+)
+import DeviceLifetime (
+    isLost,
+    closeGL
+)
+
+export
+    main
+
+// The two declarations use independent module names and a single
+// package. Closing through a second registry would lose the handle.
+fn exercise(id: Int) -> Bool
+{
+    id > 0 && !isLost(id) && closeGL(id) && isLost(id)
+}
+
+fn main() -> Bool
+{
+    let root = find("app");
+    let target = create("canvas");
+    setAttr(target, "id", "device") && append(root, target)
+        && exercise(openGL("device", false, false))
+        && setText(root, "Shared device passed")
+}

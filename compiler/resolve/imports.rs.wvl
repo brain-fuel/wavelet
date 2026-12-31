@@ -83,7 +83,8 @@ fn find(files: Files, name: Text, i: Int) -> Int
 
 fn lookup_decl(src: Source, name: Text, i: Int) -> Int
 {
-    if i == declarations(src) || (exportable(item(src, i)) && Node_value(item(src, i)) == name)
+    if i == declarations(src)
+        || (exportable(item(src, i)) && Node_value(item(src, i)) == name)
     {
         i
     }
@@ -124,7 +125,13 @@ fn publish(s: Scope, src: Source, n: Node, point: Site) -> Scope
     let group = declare(s, Source_path(src), n, point);
     if input_name(n) == "Iter" && shape(n) > 1
     {
-        iterator(group, src, n, point, lookup_decl(src, Node_value(child(n, 1)), 0))
+        iterator(
+            group,
+            src,
+            n,
+            point,
+            lookup_decl(src, Node_value(child(n, 1)), 0)
+        )
     }
     else
     {
@@ -156,7 +163,12 @@ fn import_one(s: Scope, src: Source, point: Site) -> Scope
     {
         if !publicly(src, name, 0)
         {
-            fail_at(s, "private import", point, at_node(Source_path(src), "private", item(src, i)))
+            fail_at(
+                s,
+                "private import",
+                point,
+                at_node(Source_path(src), "private", item(src, i))
+            )
         }
         else
         {
@@ -173,11 +185,18 @@ fn selected(s: Scope, path: Text, src: Source, n: Node, i: Int) -> Scope
     }
     else
     {
-        selected(import_one(s, src, at_node(path, "import", child(n, i))), path, src, n, i + 1)
+        selected(
+            import_one(s, src, at_node(path, "import", child(n, i))),
+            path,
+            src,
+            n,
+            i + 1
+        )
     }
 }
 
-fn link(s: Scope, files: Files, path: Text, n: Node, stack: Seen, direct: Bool) -> Scope
+fn link(s: Scope, files: Files, path: Text, n: Node, stack: Seen, direct: Bool)
+    -> Scope
 {
     let point = at_node(path, "module", n);
     let index = find(files, Node_value(n), 0);
@@ -206,7 +225,15 @@ fn link(s: Scope, files: Files, path: Text, n: Node, stack: Seen, direct: Bool) 
     }
 }
 
-fn visit(s: Scope, files: Files, path: Text, n: Node, dep: Source, stack: Seen, direct: Bool) -> Scope
+fn visit(
+    s: Scope,
+    files: Files,
+    path: Text,
+    n: Node,
+    dep: Source,
+    stack: Seen,
+    direct: Bool
+) -> Scope
 {
     let checked = imports(s, files, dep, 0, stack, false, Seen_empty());
     if direct
@@ -219,7 +246,15 @@ fn visit(s: Scope, files: Files, path: Text, n: Node, dep: Source, stack: Seen, 
     }
 }
 
-fn imports(s: Scope, files: Files, src: Source, i: Int, stack: Seen, direct: Bool, used: Seen) -> Scope
+fn imports(
+    s: Scope,
+    files: Files,
+    src: Source,
+    i: Int,
+    stack: Seen,
+    direct: Bool,
+    used: Seen
+) -> Scope
 {
     if bad(s) || i == declarations(src) || Node_tag(item(src, i)) == "fn"
     {
@@ -244,7 +279,12 @@ fn dependency(
 {
     let dep = Node_tag(n) == "import";
     let duplicate = dep && Seen_has(used, Node_value(n));
-    let issue = fail_at(s, "duplicate import", at_node(Source_path(src), "module", n), absent());
+    let issue = fail_at(
+        s,
+        "duplicate import",
+        at_node(Source_path(src), "module", n),
+        absent()
+    );
     let checked = if duplicate
     {
         issue
@@ -338,7 +378,15 @@ fn environment(files: Files, src: Source) -> Scope
 {
     let empty = with_Scope_names(blank(), Source_ambient(src));
     let name = unit_name(src);
-    let base = imports(empty, files, src, 0, Seen_insert(Seen_empty(), name), true, Seen_empty());
+    let base = imports(
+        empty,
+        files,
+        src,
+        0,
+        Seen_insert(Seen_empty(), name),
+        true,
+        Seen_empty()
+    );
     let first = find(files, name, 0);
     if named(src) && Source_path(Files_get(files, first)) != Source_path(src)
     {

@@ -68,7 +68,8 @@ fn replay(
     fuel: Int
 ) -> Answer needs { State }
 {
-    if matches(trust, saved, fresh) && term_id == expected_term && claim_id == expected_claim
+    if matches(trust, saved, fresh) && term_id == expected_term
+        && claim_id == expected_claim
     {
         check(t, claim, fuel)
     }

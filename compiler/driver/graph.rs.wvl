@@ -41,6 +41,8 @@ import Resolver (
 
 export
     Graph,
+    Trees,
+    graphWith,
     flatGraph,
     graph
 
@@ -54,8 +56,11 @@ struct Graph
 struct Profile
 {
     plain: Table,
-    grants: Table
+    grants: Table,
+    trees: Trees
 }
+
+type Trees = Vec<Children>
 
 // A flat program already carries parsed nodes from the six syntax views.
 // Resolve the shared namespace once, with the regular unprivileged profile.
@@ -68,7 +73,10 @@ fn flatGraph(path: Text, nodes: Children, plain: Table) -> Graph
     let g = issue(Graph(files, false, ""), resolution);
     if Fault_code(fault) == "unknown value"
     {
-        with_Graph_error(g, join(Graph_error(g), " ", Site_name(Fault_use_site(fault))))
+        with_Graph_error(
+            g,
+            join(Graph_error(g), " ", Site_name(Fault_use_site(fault)))
+        )
     }
     else
     {
@@ -78,8 +86,15 @@ fn flatGraph(path: Text, nodes: Children, plain: Table) -> Graph
 
 fn graph(inputs: Inputs, plain: Table, grants: Table) -> Graph
 {
+    graphWith(inputs, plain, grants, Trees_empty())
+}
+
+// A frontend may supply declarations in input order. Empty entries use
+// the normal parser. Both paths run the same header and import checks.
+fn graphWith(inputs: Inputs, plain: Table, grants: Table, trees: Trees) -> Graph
+{
     let initial = Graph(Files_empty(), false, "");
-    let parsed = sources(inputs, Profile(plain, grants), initial, 0);
+    let parsed = sources(inputs, Profile(plain, grants, trees), initial, 0);
     if Graph_error(parsed) != ""
     {
         parsed
@@ -105,16 +120,35 @@ fn sources(p: Inputs, profile: Profile, g: Graph, i: Int) -> Graph
                 g,
                 profile,
                 Names_get(Inputs_paths(p), i),
-                parse_source(Blobs_get(Inputs_sources(p), i))
+                parseUnit(
+                    Profile_trees(profile),
+                    i,
+                    Blobs_get(Inputs_sources(p), i)
+                )
             ),
             i + 1
         )
     }
 }
 
+fn parseUnit(trees: Trees, i: Int, raw: Bytes) -> Report
+{
+    if i < Trees_len(trees) && Children_len(Trees_get(trees, i)) > 0
+    {
+        Report(Trees_get(trees, i), Errors_empty())
+    }
+    else
+    {
+        parse_source(raw)
+    }
+}
+
 fn syntax_error(path: Text, e: Problem) -> Text
 {
-    let detail = cat("expected ", join(Problem_expected(e), ", found ", Problem_found(e)));
+    let detail = cat(
+        "expected ",
+        join(Problem_expected(e), ", found ", Problem_found(e))
+    );
     here(path, Problem_line(e), Problem_column(e), detail)
 }
 
@@ -122,7 +156,8 @@ fn add(g: Graph, profile: Profile, path: Text, report: Report) -> Graph
 {
     let nodes = Report_declarations(report);
     let errors = Report_errors(report);
-    let grants = Children_len(nodes) > 1 && Node_tag(Children_get(nodes, 1)) == "grants";
+    let grants = Children_len(nodes) > 1
+        && Node_tag(Children_get(nodes, 1)) == "grants";
     let src = Source(
         path,
         "",
@@ -176,7 +211,12 @@ fn header(src: Source, i: Int, exported: Bool, body: Bool, n: Node) -> Text
         || (body && tag != "fn");
     if misplaced
     {
-        here(Source_path(src), Node_line(n), Node_column(n), cat("misplaced ", tag))
+        here(
+            Source_path(src),
+            Node_line(n),
+            Node_column(n),
+            cat("misplaced ", tag)
+        )
     }
     else
     {
@@ -195,7 +235,14 @@ fn linked(g: Graph, data: Blobs, i: Int) -> Graph
     else
     {
         linked(
-            issue(g, resolve(Graph_files(g), Files_get(Graph_files(g), i), Blobs_get(data, i))),
+            issue(
+                g,
+                resolve(
+                    Graph_files(g),
+                    Files_get(Graph_files(g), i),
+                    Blobs_get(data, i)
+                )
+            ),
             data,
             i + 1
         )
@@ -214,7 +261,12 @@ fn issue(g: Graph, result: Resolution) -> Graph
     {
         with_Graph_error(
             g,
-            here(Site_path(site), Site_line(site), Site_column(site), Fault_code(err))
+            here(
+                Site_path(site),
+                Site_line(site),
+                Site_column(site),
+                Fault_code(err)
+            )
         )
     }
 }

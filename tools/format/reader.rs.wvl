@@ -1,0 +1,57 @@
+module AutomaticReader
+
+export
+    main
+
+fn main() -> Text
+{
+    let p0 = "    if(!snapshot.has(file)){\n";
+    let p1 = text_concat(p0, "      const path=require('node:path');\n");
+    let p2 = text_concat(p1, "      const absolute=path.resolve(file);\n");
+    let p3 = text_concat(p2, "      const parts=absolute.split(path.sep);\n");
+    let p4 = text_concat(
+        p3,
+        "      const source=M['Formatter.wavelet'](file);\n"
+    );
+    let p5 = text_concat(
+        p4,
+        "      const library=path.resolve(process.env.WVL_STDLIB||\n"
+    );
+    let p6 = text_concat(
+        p5,
+        "        path.join(__dirname,'source','stdlib'))+path.sep;\n"
+    );
+    let p7 = text_concat(
+        p6,
+        "      const installed=parts.includes('node_modules')||absolute.startsW\
+|ith(library);\n"
+    );
+    let p8 = text_concat(
+        p7,
+        "      if(source&&(!installed||args[0]==='rebuild'&&!parts.includes('no\
+|de_modules'))){\n"
+    );
+    let p9 = text_concat(
+        p8,
+        "        if(formatTransport(['--',file],false,true)!==0)\n"
+    );
+    let p10 = text_concat(
+        p9,
+        "          throw Error('formatting failed before '+args[0]+':\
+| '+file);\n"
+    );
+    let p11 = text_concat(p10, "      }\n");
+    let p12 = text_concat(p11, "      const data=fs.readFileSync(file);\n");
+    let p13 = text_concat(
+        p12,
+        "      const decoder=new TextDecoder('utf-8',{fatal:true});\n"
+    );
+    let p14 = text_concat(p13, "      snapshot.set(file,source\n");
+    let p15 = text_concat(
+        p14,
+        "        ?Buffer.from(M['Formatter.logical'](decoder.decode(data)))\n"
+    );
+    let p16 = text_concat(p15, "        :data);\n");
+    let p17 = text_concat(p16, "    }\n");
+    p17
+}

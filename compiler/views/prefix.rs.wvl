@@ -48,7 +48,8 @@ struct Choices
 fn boolean_or_number(c: Pos) -> Bool
 {
     let word = here(c);
-    kind(c) == 2 || word == "true" || word == "false" || word == "True" || word == "False"
+    kind(c) == 8 || kind(c) == 2 || word == "true" || word == "false"
+        || word == "True" || word == "False"
 }
 
 fn binary_name(word: Text) -> Text
@@ -82,7 +83,8 @@ fn field_node(id: Pos, ty: Pos, value: Text) -> Node
 
 // The last two children always denote None and Some in that order.
 // Retain each branch's source coordinates even if the order changes.
-fn choices(start: Pos, c: Pos, value: Node, arms: Choices, parse: ReaderFn) -> Read
+fn choices(start: Pos, c: Pos, value: Node, arms: Choices, parse: ReaderFn) ->
+    Read
 {
     let end = if style(c) == 4
     {
@@ -100,7 +102,8 @@ fn choices(start: Pos, c: Pos, value: Node, arms: Choices, parse: ReaderFn) -> R
     {
         if peek(c, end)
         {
-            if Choices_count(arms) == 2 && Choices_found(arms) && Choices_binder(arms) != ""
+            if Choices_count(arms) == 2 && Choices_found(arms)
+                && Choices_binder(arms) != ""
             {
                 assemble(start, c, value, arms)
             }
@@ -116,7 +119,8 @@ fn choices(start: Pos, c: Pos, value: Node, arms: Choices, parse: ReaderFn) -> R
     }
 }
 
-fn choice(start: Pos, tag: Pos, value: Node, arms: Choices, parse: ReaderFn) -> Read
+fn choice(start: Pos, tag: Pos, value: Node, arms: Choices, parse: ReaderFn) ->
+    Read
 {
     let after = name(tag);
     let count = Choices_count(arms) + 1;
@@ -138,7 +142,10 @@ fn choice(start: Pos, tag: Pos, value: Node, arms: Choices, parse: ReaderFn) -> 
             }
             else
             {
-                error_node(start, text_concat("unknown Option pattern ", here(tag)))
+                error_node(
+                    start,
+                    text_concat("unknown Option pattern ", here(tag))
+                )
             }
         }
     }
@@ -167,14 +174,28 @@ fn option_match(start: Pos, parse: ReaderFn) -> Read
 
 fn assemble(start: Pos, c: Pos, value: Node, arms: Choices) -> Read
 {
-    let args = Children_push(two(value, Choices_none(arms)), Choices_some(arms));
+    let args = Children_push(two(value, Choices_none(arms)),\
+| Choices_some(arms));
     Read(next(c), tree(start, "match", Choices_binder(arms), args))
 }
 
-fn none_arm(start: Pos, after: Pos, value: Node, arms: Choices, count: Int, parse: ReaderFn) -> Read
+fn none_arm(
+    start: Pos,
+    after: Pos,
+    value: Node,
+    arms: Choices,
+    count: Int,
+    parse: ReaderFn
+) -> Read
 {
     let branch = parse(after);
-    let updated = Choices(node(branch), Choices_some(arms), Choices_binder(arms), count, true);
+    let updated = Choices(
+        node(branch),
+        Choices_some(arms),
+        Choices_binder(arms),
+        count,
+        true
+    );
     choices(start, expect(rest(branch), "]"), value, updated, parse)
 }
 
@@ -197,6 +218,12 @@ fn some_arm(
         after
     };
     let branch = parse(name(id));
-    let updated = Choices(Choices_none(arms), node(branch), here(id), count, Choices_found(arms));
+    let updated = Choices(
+        Choices_none(arms),
+        node(branch),
+        here(id),
+        count,
+        Choices_found(arms)
+    );
     choices(start, expect(rest(branch), "]"), value, updated, parse)
 }

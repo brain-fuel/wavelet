@@ -1,0 +1,4 @@
+foreign Platform "jvm:java.lang.Math"
+{
+    fn max(Int, Int) -> Int
+}

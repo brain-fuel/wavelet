@@ -87,7 +87,14 @@ fn fail(message: Text) -> Output
     Output(Procedures_empty(), message)
 }
 
-fn build(p: Inputs, plain: Table, grants: Table, core: Interface, enabled: Interface, opt: Bool) -> Output
+fn build(
+    p: Inputs,
+    plain: Table,
+    grants: Table,
+    core: Interface,
+    enabled: Interface,
+    opt: Bool
+) -> Output
 {
     let g = graph(p, plain, grants);
     let files = Graph_files(g);
@@ -116,7 +123,15 @@ fn compile(files: Files, project: Project, opt: Bool) -> Output
     }
     else
     {
-        finish(modules(files, Project_units(project), opt, 0, Output(Procedures_empty(), "")))
+        finish(
+            modules(
+                files,
+                Project_units(project),
+                opt,
+                0,
+                Output(Procedures_empty(), "")
+            )
+        )
     }
 }
 
@@ -160,13 +175,24 @@ fn modules(files: Files, units: Units, opt: Bool, i: Int, out: Output) -> Output
     }
     else
     {
-        modules(files, units, opt, i + 1, unit(Files_get(files, i), Units_get(units, i), opt, out))
+        modules(
+            files,
+            units,
+            opt,
+            i + 1,
+            unit(Files_get(files, i), Units_get(units, i), opt, out)
+        )
     }
 }
 
 fn unit(src: Source, u: Interface, opt: Bool, out: Output) -> Output
 {
-    let c = UnitContext(src, Interface_world(u), links(src, 0, NamesByOp_empty()), opt);
+    let c = UnitContext(
+        src,
+        Interface_world(u),
+        links(src, 0, NamesByOp_empty()),
+        opt
+    );
     functions(c, 0, out)
 }
 
@@ -215,7 +241,11 @@ fn imports(n: Node, i: Int, table: NamesByOp) -> NamesByOp
     }
     else
     {
-        imports(n, i + 1, imported(table, Node_value(n), Node_value(child(n, i))))
+        imports(
+            n,
+            i + 1,
+            imported(table, Node_value(n), Node_value(child(n, i)))
+        )
     }
 }
 
@@ -226,7 +256,8 @@ fn imported(table: NamesByOp, owner: Text, k: Text) -> NamesByOp
 
 fn visible(src: Source, k: Text, i: Int) -> Bool
 {
-    i < declarations(src) && (exported(item(src, i), k, 0) || visible(src, k, i + 1))
+    i < declarations(src)
+        && (exported(item(src, i), k, 0) || visible(src, k, i + 1))
 }
 
 fn exported(n: Node, k: Text, i: Int) -> Bool
@@ -264,7 +295,11 @@ fn declaration(c: UnitContext, n: Node, out: Output) -> Output
 fn typed(c: UnitContext, n: Node, out: Output, ctx: Context) -> Output
 {
     let w = UnitContext_world(c);
-    let env = Environment(w, Trace_types(Context_trace(ctx)), UnitContext_optimized(c));
+    let env = Environment(
+        w,
+        Trace_types(Context_trace(ctx)),
+        UnitContext_optimized(c)
+    );
     if Context_error(ctx) != ""
     {
         fail(
@@ -278,7 +313,12 @@ fn typed(c: UnitContext, n: Node, out: Output, ctx: Context) -> Output
     }
     else
     {
-        append(c, out, lower(env, n), Globals_get(World_globals(w), Node_value(n)))
+        append(
+            c,
+            out,
+            lower(env, n),
+            Globals_get(World_globals(w), Node_value(n))
+        )
     }
 }
 

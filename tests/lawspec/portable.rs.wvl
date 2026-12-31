@@ -20,16 +20,27 @@ export
 fn sample() -> Spec
 {
     readSpec(
-        "unit portable.good\nfunction flip (x :: Bool) -> Bool is not x end function\nfunction clamp (n :: Int32) -> Int32 is if n < 0 then 0 else n end if end function\nfunction encode (b :: Bool) -> Int32 is if flip b then 0 else 1 end if end function\nfunction decode (n :: Int32) -> Bool is n = 1 end function\nlaw \"|flip twice| is definition: apply law \"|involution| flip end definition example \"|turn| : x = true expect flip x = false end example end law\nlaw \"|limits| is definition: apply law \"|idempotent| clamp end definition end law\nlaw \"|recover| is definition: apply law \"|left inverse| decode encode end definition end law\nend unit"
+        "unit portable.good\nfunction flip (x :: Bool) -> Bool is not x end\
+| function\nfunction clamp (n :: Int32) -> Int32 is if n < 0 then 0 else n end\
+| if end function\nfunction encode (b :: Bool) -> Int32 is if flip b then 0\
+| else 1 end if end function\nfunction decode (n :: Int32) -> Bool is n = 1 end\
+| function\nlaw \"|flip twice| is definition: apply law \"|involution| flip end\
+| definition example \"|turn| : x = true expect flip x = false end example end\
+| law\nlaw \"|limits| is definition: apply law \"|idempotent| clamp end\
+| definition end law\nlaw \"|recover| is definition: apply law \"|left inverse|\
+| decode encode end definition end law\nend unit"
     )
 }
 
 fn emit(body: Text, extra: Text) -> Text
 {
     let head =
-        "unit portable.check\nfunction id (x :: Bool) -> Bool is x end function\nfunction f (n :: Int32) -> Int32 is ";
+        "unit portable.check\nfunction id (x :: Bool) -> Bool is x end\
+| function\nfunction f (n :: Int32) -> Int32 is ";
     let tail =
-        " end function\nlaw \"|first| is definition: apply law \"|idempotent| id end definition end law\nlaw \"|second| is definition: apply law \"|involution| f end definition ";
+        " end function\nlaw \"|first| is definition: apply law \"|idempotent|\
+| id end definition end law\nlaw \"|second| is definition: apply law\
+| \"|involution| f end definition ";
     let source = text_concat(
         text_concat(head, body),
         text_concat(tail, text_concat(extra, " end law end unit"))
@@ -70,10 +81,10 @@ fn masked() -> Text
 fn main() -> Int
 {
     let s = sample();
-    let args = program(s, 0, 1) == "" && program(s, 2147483647, 1) == "" && program(s, 1, 0) == ""
-        && program(s, 1, 513) == "";
-    let valid = passing() != "" && failing() != "" && overflow() != "" && example() != ""
-        && seeded() != "" && masked() != "";
+    let args = program(s, 0, 1) == "" && program(s, 2147483647, 1) == ""
+        && program(s, 1, 0) == "" && program(s, 1, 513) == "";
+    let valid = passing() != "" && failing() != "" && overflow() != ""
+        && example() != "" && seeded() != "" && masked() != "";
     if !args
     {
         1

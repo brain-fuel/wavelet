@@ -1,0 +1,100 @@
+module NodeChecks
+
+import HttpHost (
+    replyStatus,
+    queryValue,
+    hasQuery
+)
+import FileHost (
+    resource
+)
+import SqlHost (
+    selectRows,
+    rowCount,
+    cell,
+    releaseRows
+)
+
+export
+    serve
+
+fn status(code: Int, body: Text) -> Text
+{
+    if replyStatus(code)
+    {
+        body
+    }
+    else
+    {
+        "{\"status\":false}"
+    }
+}
+
+fn values() -> Bool
+{
+    let first = "文 🐢' OR 1=1 --";
+    let result = selectRows(
+        "SELECT ?1, ?2, NULL, 9223372036854775807, ?1",
+        first,
+        "second"
+    );
+    rowCount(result) == 1 && cell(result, 0, 0) == first
+        && cell(result, 0, 1) == "second" && cell(result, 0, 2) == ""
+        && cell(result, 0, 3) == "9223372036854775807"
+        && cell(result, 0, 4) == first && cell(result, 1, 0) == ""
+        && cell(result, 0, -1) == "" && releaseRows(result)
+        && !releaseRows(result) && rowCount(result) == -1
+        && cell(result, 0, 0) == ""
+}
+
+fn denied() -> Bool
+{
+    selectRows("DELETE FROM demo.items RETURNING name", "", "") == 0
+        && selectRows("PRAGMA query_only=OFF", "", "") == 0
+        && selectRows("ATTACH DATABASE ':memory:' AS other", "", "") == 0
+        && selectRows("SELECT 1; SELECT 2", "", "") == 0
+        && selectRows("SELECT * FROM missing_table", "", "") == 0
+        && rowCount(0) == -1
+}
+
+fn lookup(name: Text) -> Bool
+{
+    let rows = selectRows("SELECT name FROM demo.items WHERE name=?1", name,\
+| "");
+    let absent = selectRows(
+        "SELECT name FROM demo.items WHERE name=?1",
+        "' OR 1=1 --",
+        ""
+    );
+    rowCount(rows) == 1 && cell(rows, 0, 0) == name && rowCount(absent) == 0
+        && releaseRows(rows) && releaseRows(absent)
+}
+
+fn check(method: Text, path: Text, query: Text) -> Bool
+{
+    let key = queryValue(query, "key");
+    method == "GET" && path == "/read/🐢" && hasQuery(query, "empty")
+        && queryValue(query, "empty") == "" && !hasQuery(query, "missing")
+        && queryValue(query, "missing") == "" && key == "A B+文"
+        && resource("title") == "Reader 🐢" && resource("unknown") == ""
+        && !replyStatus(999) && values() && denied() && lookup(key)
+}
+
+fn serve(method: Text, path: Text, query: Text) -> Text
+{
+    if path == "/health"
+    {
+        "{\"ok\":true}"
+    }
+    else
+    {
+        if check(method, path, query)
+        {
+            status(201, "{\"checked\":true}")
+        }
+        else
+        {
+            status(404, "{\"checked\":false}")
+        }
+    }
+}

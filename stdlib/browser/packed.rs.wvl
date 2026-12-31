@@ -59,7 +59,8 @@ export
     transformXY
 
 // Indices and half-open ranges count elements. Invalid allocations and
-// conversions return an invalid PackedBuffer. A genuine empty buffer remains valid.
+// conversions return an invalid PackedBuffer. A genuine empty buffer remains\
+| valid.
 // Sealing consumes all aliases of a writer and leaves immutable slices safe.
 enum Kind
 {
@@ -316,7 +317,8 @@ fn convert(b: PackedBuffer, target: Kind) -> PackedBuffer
     PackedBuffer(packMap(PackedBuffer_key(b), code(target), f(1), f(0)))
 }
 
-fn scaleBias(b: PackedBuffer, target: Kind, scale: Float64, bias: Float64) -> PackedBuffer
+fn scaleBias(b: PackedBuffer, target: Kind, scale: Float64, bias: Float64) ->
+    PackedBuffer
 {
     PackedBuffer(packMap(PackedBuffer_key(b), code(target), scale, bias))
 }

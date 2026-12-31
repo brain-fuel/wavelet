@@ -52,6 +52,12 @@ foreign DOMHost "wavelet:dom"
     fn domEventText(Text) -> Text
     fn domPrevent() -> Bool
     fn domStop() -> Bool
+    fn domLink(Text, Bool) -> Bool
+    fn domScrollTop(Int) -> Int
+    fn domSetScrollTop(Int, Int) -> Bool
+    fn domPathPart(Int) -> Text
+    fn domSearch() -> Text
+    fn domAddress(Text, Bool) -> Bool
     fn domReplaceQuery(Text, Text, Bool) -> Bool
     fn domModal(Int, Bool, Text) -> Bool
     fn domDialogResult(Int) -> Text
@@ -76,9 +82,11 @@ foreign DOMHost "wavelet:dom"
     fn domPathMove(Int, Float64, Float64) -> Bool
     fn domPathLine(Int, Float64, Float64) -> Bool
     fn domPathRect(Int, Float64, Float64, Float64, Float64) -> Bool
-    fn domPathCurve(Int, Float64, Float64, Float64, Float64, Float64, Float64) -> Bool
+    fn domPathCurve(Int, Float64, Float64, Float64, Float64, Float64, Float64)
+        -> Bool
     fn domPathQuad(Int, Float64, Float64, Float64, Float64) -> Bool
-    fn domPathArc(Int, Float64, Float64, Float64, Float64, Float64, Bool) -> Bool
+    fn domPathArc(Int, Float64, Float64, Float64, Float64, Float64, Bool) ->
+        Bool
     fn domPathClose(Int) -> Bool
     fn domPathStroke(Int, Int, Text, Float64) -> Bool
     fn domPathFill(Int, Int, Text, Bool) -> Bool
@@ -87,8 +95,18 @@ foreign DOMHost "wavelet:dom"
     fn domDash(Int, F64Buffer, Float64) -> Bool
     fn domJoin(Int, Text) -> Bool
     fn domImage(Int, Int, Float64, Float64, Float64, Float64) -> Bool
-    fn domRegion(Int, Int, Float64, Float64, Float64, Float64, Float64, Float64, Float64, Float64)
-        -> Bool
+    fn domRegion(
+        Int,
+        Int,
+        Float64,
+        Float64,
+        Float64,
+        Float64,
+        Float64,
+        Float64,
+        Float64,
+        Float64
+    ) -> Bool
     fn domRead(Int, Int, Int, Int, Int) -> U8Buffer
     fn domWrite(Int, Int, Int, Int, Int, U8Buffer) -> Bool
 }

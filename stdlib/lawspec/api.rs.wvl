@@ -207,7 +207,11 @@ fn expr(e: Formula) -> Text
         Both(a, b), binary(a, "&&", b),
         Either(a, b), binary(a, "||", b),
         Choose(c, y, n), paren(
-            join(join("if ", expr(c), " then "), expr(y), join(" else ", expr(n), " end if"))
+            join(
+                join("if ", expr(c), " then "),
+                expr(y),
+                join(" else ", expr(n), " end if")
+            )
         )
     )
 }
@@ -225,7 +229,11 @@ fn unit(s: Text) -> Draft
 
 fn define(d: Draft, f: Text, a: Sort, b: Sort, v: Formula) -> Draft
 {
-    let sig = join(join("function ", name(f), " (x :: "), sort(a), join(") -> ", sort(b), " is "));
+    let sig = join(
+        join("function ", name(f), " (x :: "),
+        sort(a),
+        join(") -> ", sort(b), " is ")
+    );
     let body = join(Draft_body(d), sig, cat(expr(v), " end function\n"));
     Draft(body, "", Draft_failed(d) || Draft_current(d) != "")
 }
@@ -253,8 +261,14 @@ fn application(p: Property, f: Text) -> Text
         Recover(g), cat("left inverse| ", space(name(g), f)),
         Equivalent(g), cat("equivalent| ", space(f, name(g))),
         Satisfies(), cat("satisfies| ", f),
-        RoundTrip(g), cat("round trip identity is preserved| ", space(f, name(g))),
-        RecoverWhen(test, g), cat("left inverse when| ", space(name(test), space(name(g), f)))
+        RoundTrip(g), cat(
+            "round trip identity is preserved| ",
+            space(f, name(g))
+        ),
+        RecoverWhen(test, g), cat(
+            "left inverse when| ",
+            space(name(test), space(name(g), f))
+        )
     )
 }
 
@@ -269,8 +283,16 @@ law(d: Draft, label: Text, p: Property, f: Text) -> Draft
 
 fn example(d: Draft, label: Text, input: Formula, expected: Formula) -> Draft
 {
-    let left = join(join("  example \"|", label, "|: x = "), expr(input), " expect ");
-    let right = join(Draft_current(d), " x = ", cat(expr(expected), " end example\n"));
+    let left = join(
+        join("  example \"|", label, "|: x = "),
+        expr(input),
+        " expect "
+    );
+    let right = join(
+        Draft_current(d),
+        " x = ",
+        cat(expr(expected), " end example\n")
+    );
     let bad = Draft_failed(d) || Draft_current(d) == "" || !validTitle(label);
     Draft(join(Draft_body(d), left, right), Draft_current(d), bad)
 }

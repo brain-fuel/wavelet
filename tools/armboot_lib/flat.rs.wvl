@@ -149,7 +149,12 @@ fn insert(s: State, decls: Children, path: Text, i: Int, n: Node) -> State
     {
         with_State_error(
             s,
-            here(path, Node_line(n), Node_column(n), "expected a function declaration")
+            here(
+                path,
+                Node_line(n),
+                Node_column(n),
+                "expected a function declaration"
+            )
         )
     }
 }
@@ -166,13 +171,19 @@ fn collect(g: Group, paths: Names, i: Int, s: State) -> State
     }
 }
 
-fn next_file(g: Group, paths: Names, i: Int, s: State, file: Output, path: Text) -> State
+fn next_file(g: Group, paths: Names, i: Int, s: State, file: Output, path: Text)
+    -> State
 {
     if Output_message(file) != ""
     {
         with_State_error(
             s,
-            here(path, Output_line(file), Output_column(file), Output_message(file))
+            here(
+                path,
+                Output_line(file),
+                Output_column(file),
+                Output_message(file)
+            )
         )
     }
     else
@@ -199,7 +210,11 @@ fn make(s: State, base: Table) -> Graph
         }
         else
         {
-            Graph(files, false, named_scope("Views", tree, 0, environment(files, src)))
+            Graph(
+                files,
+                false,
+                named_scope("Views", tree, 0, environment(files, src))
+            )
         }
     }
 }
@@ -220,7 +235,12 @@ fn named_scope(path: Text, tree: Children, i: Int, scope: Scope) -> Text
     let use = Fault_use_site(fault);
     if bad(scope)
     {
-        here(Site_path(use), Site_line(use), Site_column(use), Fault_code(fault))
+        here(
+            Site_path(use),
+            Site_line(use),
+            Site_column(use),
+            Fault_code(fault)
+        )
     }
     else
     {
@@ -259,7 +279,12 @@ fn validate_modules(files: Files, i: Int, error: Text) -> Graph
 
 fn validate_one(files: Files, i: Int, src: Source) -> Graph
 {
-    let message = named_scope(Source_path(src), Source_tree(src), 0, environment(files, src));
+    let message = named_scope(
+        Source_path(src),
+        Source_tree(src),
+        0,
+        environment(files, src)
+    );
     validate_modules(files, i + 1, message)
 }
 
@@ -277,12 +302,19 @@ fn extend(files: Files, bodies: Group, i: Int, error: Text) -> Graph
         }
         else
         {
-            extend_one(files, bodies, i, Files_get(files, i), Group_get(bodies, i))
+            extend_one(
+                files,
+                bodies,
+                i,
+                Files_get(files, i),
+                Group_get(bodies, i)
+            )
         }
     }
 }
 
-fn extend_one(files: Files, bodies: Group, i: Int, src: Source, body: Output) -> Graph
+fn extend_one(files: Files, bodies: Group, i: Int, src: Source, body: Output) ->
+    Graph
 {
     let path = Source_path(src);
     let start = State(Source_tree(src), empty(), "");
@@ -291,16 +323,28 @@ fn extend_one(files: Files, bodies: Group, i: Int, src: Source, body: Output) ->
         Graph(
             files,
             false,
-            here(path, Output_line(body), Output_column(body), Output_message(body))
+            here(
+                path,
+                Output_line(body),
+                Output_column(body),
+                Output_message(body)
+            )
         )
     }
     else
     {
-        attach_body(files, bodies, i, src, add(start, Output_root(body), path, 0))
+        attach_body(
+            files,
+            bodies,
+            i,
+            src,
+            add(start, Output_root(body), path, 0)
+        )
     }
 }
 
-fn attach_body(files: Files, bodies: Group, i: Int, src: Source, s: State) -> Graph
+fn attach_body(files: Files, bodies: Group, i: Int, src: Source, s: State) ->
+    Graph
 {
     let updated = with_Source_tree(src, State_tree(s));
     extend(Files_set(files, i, updated), bodies, i + 1, State_error(s))

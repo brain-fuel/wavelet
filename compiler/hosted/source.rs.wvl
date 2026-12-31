@@ -2,6 +2,7 @@ module HostedSource
 
 import TypeData (
     Names,
+    NamesByOp,
     FlagsByName
 )
 import IRData (
@@ -13,6 +14,7 @@ import WasmProfile (
     Procedure,
     Procedures,
     inspect,
+    inspectGo,
     targets
 )
 import HostedExpressions (
@@ -25,13 +27,15 @@ import HostedExpressions (
     join,
     surround,
     decimal,
+    managed,
     choose,
     comma
 )
 
 export
     Artifact,
-    compile_host
+    compile_host,
+    emitProgram
 
 struct Artifact
 {
@@ -43,6 +47,18 @@ struct Artifact
 fn variable(t: Text, name: Text, ty: Text) -> Text
 {
     let id = local(t, name);
+    if managed(t)
+    {
+        join(scalar(t, ty), " ", id)
+    }
+    else
+    {
+        hostedVariable(t, id, ty)
+    }
+}
+
+fn hostedVariable(t: Text, id: Text, ty: Text) -> Text
+{
     if t == "beam"
     {
         id
@@ -77,16 +93,38 @@ fn params(t: Text, names: Names, types: Names, i: Int, out: Text) -> Text
             names,
             types,
             i + 1,
-            join(out, comma(i), variable(t, Names_get(names, i), Names_get(types, i)))
+            join(
+                out,
+                comma(i),
+                variable(t, Names_get(names, i), Names_get(types, i))
+            )
         )
     }
 }
 
 fn head(c: Body, p: Procedure, t: Text) -> Text
 {
-    let sig = params(t, Block_params(Procedure_block(p)), Procedure_signature(p), 0, "");
+    let sig = params(
+        t,
+        Block_params(Procedure_block(p)),
+        Procedure_signature(p),
+        0,
+        ""
+    );
     let name = cat(function_id(c, Procedure_label(p)), sig);
     let ret = scalar(t, Procedure_output(p));
+    if managed(t)
+    {
+        join(join("static ", ret, " "), name, " {\n")
+    }
+    else
+    {
+        hostedHead(name, t, ret)
+    }
+}
+
+fn hostedHead(name: Text, t: Text, ret: Text) -> Text
+{
     if t == "beam"
     {
         cat(name, " ->\n")
@@ -122,6 +160,18 @@ fn head(c: Body, p: Procedure, t: Text) -> Text
 fn binding(t: Text, k: Text, x: Text) -> Text
 {
     let v = local(t, k);
+    if managed(t)
+    {
+        join("var ", join(v, " = ", x), ";")
+    }
+    else
+    {
+        hostedBinding(t, v, x)
+    }
+}
+
+fn hostedBinding(t: Text, v: Text, x: Text) -> Text
+{
     if t == "go"
     {
         join(join(v, " := ", x), "; _ = ", cat(v, ";"))
@@ -228,7 +278,14 @@ fn statement(c: Body, roots: Roots, i: Int, out: Text, item: Root) -> Text
     }
 }
 
-fn definitions(t: Text, fs: Procedures, table: FlagsByName, i: Int, out: Text) -> Text
+fn definitions(
+    t: Text,
+    fs: Procedures,
+    table: FlagsByName,
+    i: Int,
+    out: Text,
+    bindings: NamesByOp
+) -> Text
 {
     if i == Procedures_len(fs)
     {
@@ -236,15 +293,33 @@ fn definitions(t: Text, fs: Procedures, table: FlagsByName, i: Int, out: Text) -
     }
     else
     {
-        definition(t, fs, table, i, out, Procedures_get(fs, i))
+        definition(t, fs, table, i, out, Procedures_get(fs, i), bindings)
     }
 }
 
-fn definition(t: Text, fs: Procedures, table: FlagsByName, i: Int, out: Text, p: Procedure) -> Text
+fn definition(
+    t: Text,
+    fs: Procedures,
+    table: FlagsByName,
+    i: Int,
+    out: Text,
+    p: Procedure,
+    bindings: NamesByOp
+) -> Text
 {
     let c = Body(t, p, table);
-    let source = body(c, Block_roots(Procedure_block(p)), 0, head(c, p, t));
-    definitions(t, fs, table, i + 1, join(out, "\n", source))
+    let source = if NamesByOp_has(bindings, Procedure_label(p))
+    {
+        cat(
+            head(c, p, t),
+            finish(t, NamesByOp_get(bindings, Procedure_label(p)))
+        )
+    }
+    else
+    {
+        body(c, Block_roots(Procedure_block(p)), 0, head(c, p, t))
+    };
+    definitions(t, fs, table, i + 1, join(out, "\n", source), bindings)
 }
 
 fn argument(t: Text, k: Text, i: Int, raw: Bool) -> Text
@@ -305,7 +380,10 @@ fn dispatch_arm(t: Text, p: Procedure, c: Body) -> Text
     let key = join("\"", Procedure_label(p), "\"");
     let types = Procedure_signature(p);
     let count = decimal(Names_len(types));
-    let call = cat(function_id(c, Procedure_label(p)), surround(arguments(t, types, 0, "", false)));
+    let call = cat(
+        function_id(c, Procedure_label(p)),
+        surround(arguments(t, types, 0, "", false))
+    );
     let check = join(
         choose(t, "w_check(len(a) == ", "", "w_check(a.length === "),
         count,
@@ -325,7 +403,8 @@ fn dispatch_arm(t: Text, p: Procedure, c: Body) -> Text
     }
 }
 
-fn dispatch(t: Text, fs: Procedures, table: FlagsByName, i: Int, out: Text) -> Text
+fn dispatch(t: Text, fs: Procedures, table: FlagsByName, i: Int, out: Text) ->
+    Text
 {
     if i == Procedures_len(fs)
     {
@@ -337,7 +416,14 @@ fn dispatch(t: Text, fs: Procedures, table: FlagsByName, i: Int, out: Text) -> T
     }
 }
 
-fn append_arm(t: Text, fs: Procedures, table: FlagsByName, i: Int, out: Text, p: Procedure) -> Text
+fn append_arm(
+    t: Text,
+    fs: Procedures,
+    table: FlagsByName,
+    i: Int,
+    out: Text,
+    p: Procedure
+) -> Text
 {
     let arm = if Procedure_visible(p)
     {
@@ -366,7 +452,10 @@ fn compile_host(t: Text, fs: Procedures) -> Artifact
         }
         else
         {
-            result_code(definitions(t, fs, table, 0, ""), dispatch(t, fs, table, 0, ""))
+            result_code(
+                definitions(t, fs, table, 0, "", NamesByOp_empty()),
+                dispatch(t, fs, table, 0, "")
+            )
         }
     }
 }
@@ -380,5 +469,28 @@ fn result_code(defs: Text, arms: Text) -> Artifact
     else
     {
         Artifact(defs, arms, "")
+    }
+}
+
+// A compiled application has one known, nullary entry. The interactive
+// dispatch grammar is only needed by callers of compile_host.
+fn emitProgram(t: Text, fs: Procedures, bindings: NamesByOp) -> Artifact
+{
+    let table = targets(fs, 0, 0, FlagsByName_empty());
+    let error = if t == "go"
+    {
+        inspectGo(fs, table, bindings)
+    }
+    else
+    {
+        inspect(fs, table, 0)
+    };
+    if error == ""
+    {
+        Artifact(definitions(t, fs, table, 0, "", bindings), "", "")
+    }
+    else
+    {
+        Artifact("", "", error)
     }
 }

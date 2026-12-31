@@ -132,7 +132,8 @@ fn longs(out: Buffer, n: Int) -> Buffer needs { State }
     }
 }
 
-fn frame(out: Buffer, t: TableInfo, pc: Int, locals: Int, stack: Int) -> Buffer needs { State }
+fn frame(out: Buffer, t: TableInfo, pc: Int, locals: Int, stack: Int) -> Buffer
+    needs { State }
 {
     let start = short(buffer_push(out, 255), pc - TableInfo_previous(t) - 1);
     let local_types = longs(short(start, locals), locals);
@@ -142,11 +143,21 @@ fn frame(out: Buffer, t: TableInfo, pc: Int, locals: Int, stack: Int) -> Buffer 
 fn finish(t: TableInfo, s: StateInfo, out: Buffer) -> Summary needs { State }
 {
     let header = short(buffer_new(), TableInfo_count(t));
-    Summary(StateInfo_maximum(s), buffer_freeze(buffer_append(header, buffer_freeze(out))))
+    Summary(
+        StateInfo_maximum(s),
+        buffer_freeze(buffer_append(header, buffer_freeze(out)))
+    )
 }
 
-fn walk(code: Stream, offsets: Offsets, slots: Int, i: Int, s: StateInfo, t: TableInfo, out: Buffer)
-    -> Summary needs { State }
+fn walk(
+    code: Stream,
+    offsets: Offsets,
+    slots: Int,
+    i: Int,
+    s: StateInfo,
+    t: TableInfo,
+    out: Buffer
+) -> Summary needs { State }
 {
     if i == Stream_len(code)
     {

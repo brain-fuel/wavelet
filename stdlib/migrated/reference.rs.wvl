@@ -41,7 +41,8 @@ fn add(a: Int, b: Int) -> Int
 
 fn in_range(x: Int, limits: Int) -> Bool
 {
-    is_int(x) && less(x, index(limits, 0)) == false && less(index(limits, 1), x) == false
+    is_int(x) && less(x, index(limits, 0)) == false
+        && less(index(limits, 1), x) == false
 }
 
 fn fixed(name: Int, op: Int, a: Int, b: Int) -> Int
@@ -59,7 +60,12 @@ fn fixed(name: Int, op: Int, a: Int, b: Int) -> Int
         }
         else
         {
-            fail(join_text(join_text(op, " requires "), join_text(name, " inputs")))
+            fail(
+                join_text(
+                    join_text(op, " requires "),
+                    join_text(name, " inputs")
+                )
+            )
         }
     }
 }
@@ -216,7 +222,10 @@ fn display(x: Int) -> Int
 
 fn parse_argument(name: Int, t: Int, text: Int) -> Int
 {
-    let message = join_text(join_text("expected ", t), join_text(" argument ", name));
+    let message = join_text(
+        join_text("expected ", t),
+        join_text(" argument ", name)
+    );
     if equal(t, "Bool") && (equal(text, "true") || equal(text, "false"))
     {
         boolean(equal(text, "true"))

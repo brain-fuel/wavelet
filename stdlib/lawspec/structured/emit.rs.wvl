@@ -1,6 +1,8 @@
 module LawEmit
 
 import LawRules (
+    spec_exactKind,
+    spec_listTest,
     spec_builtin,
     spec_listOf,
     spec_maybeOf
@@ -16,6 +18,7 @@ import TypeData (
 )
 import LawUnit (
     Scope,
+    compoundName,
     binary,
     firstType,
     secondType,
@@ -26,6 +29,7 @@ import LawUnit (
     Field,
     ok,
     fail,
+    dataAt,
     kind,
     native,
     comma,
@@ -35,6 +39,10 @@ import LawUnit (
 )
 
 export
+    collectionKey,
+    collectionSupport,
+    entryType,
+    captures,
     appendName,
     appendSupport,
     concatSupport,
@@ -97,6 +105,18 @@ fn eqName(t: Text) -> Text
 
 fn compareCode(t: Text, x: Text, y: Text) -> Text
 {
+    if spec_exactKind(t)
+    {
+        group(join("compareExact(", comma(x, y), ") == 0"))
+    }
+    else
+    {
+        plainCompare(t, x, y)
+    }
+}
+
+fn plainCompare(t: Text, x: Text, y: Text) -> Text
+{
     if t == "Float64"
     {
         join("lawSameReal(", join(x, ",", y), ")")
@@ -116,7 +136,11 @@ fn compareCode(t: Text, x: Text, y: Text) -> Text
 
 fn generated(n: Text, args: Text, result: Text, body: Text) -> Text
 {
-    join(join("fn ", n, group(args)), join(" -> ", result, " { "), cat(body, " }\n"))
+    join(
+        join("fn ", n, group(args)),
+        join(" -> ", result, " { "),
+        cat(body, " }\n")
+    )
 }
 
 fn equality(c: Cursor, u: Scope, t: Text) -> Cursor
@@ -140,13 +164,20 @@ fn equality(c: Cursor, u: Scope, t: Text) -> Cursor
             }
             else
             {
-                if binary(t)
+                if prefix(t, "Set_") || prefix(t, "KeyVal_")
                 {
-                    binaryEqual(c, u, t, key)
+                    collectionEqual(c, u, t, key)
                 }
                 else
                 {
-                    complex(c, u, t, key, kind(u, t))
+                    if binary(t)
+                    {
+                        binaryEqual(c, u, t, key)
+                    }
+                    else
+                    {
+                        complex(c, u, t, key, dataAt(Scope_history(u), t, 0))
+                    }
                 }
             }
         }
@@ -160,16 +191,36 @@ fn complex(c: Cursor, u: Scope, t: Text, key: Text, d: TypeDef) -> Cursor
     let args = join("x:", native(t), cat(",y:", native(t)));
     if TypeDef_shape(d) == "record"
     {
-        support(fieldChecks(c, u, fs, 0), key, generated(key, args, "Bool", recordEqual(t, fs, 0)))
+        fieldChecks(
+            support(c, key, generated(key, args, "Bool", recordEqual(t, fs,\
+| 0))),
+            u,
+            fs,
+            0
+        )
     }
     else
     {
         if TypeDef_shape(d) == "enum"
         {
-            support(
-                fieldChecks(c, u, fs, 0),
-                key,
-                generated(key, args, "Bool", join("cases(x", casesEqual(fs, 0), ")"))
+            fieldChecks(
+                support(
+                    c,
+                    key,
+                    generated(
+                        key,
+                        args,
+                        "Bool",
+                        join(
+                            "cases(x",
+                            casesEqual(fs, 0, TypeDef_tagPrefix(d)),
+                            ")"
+                        )
+                    )
+                ),
+                u,
+                fs,
+                0
             )
         }
         else
@@ -235,7 +286,7 @@ fn recordEqual(t: Text, fs: Fields, i: Int) -> Text
     }
 }
 
-fn casesEqual(fs: Fields, i: Int) -> Text
+fn casesEqual(fs: Fields, i: Int, stem: Text) -> Text
 {
     if i == Fields_len(fs)
     {
@@ -243,13 +294,13 @@ fn casesEqual(fs: Fields, i: Int) -> Text
     }
     else
     {
-        tagEqual(Fields_get(fs, i), casesEqual(fs, i + 1))
+        tagEqual(Fields_get(fs, i), casesEqual(fs, i + 1, stem), stem)
     }
 }
 
-fn tagEqual(tag: Field, rest: Text) -> Text
+fn tagEqual(tag: Field, rest: Text, stem: Text) -> Text
 {
-    let name = cat("Tag_", Field_name(tag));
+    let name = cat(stem, Field_name(tag));
     if Field_ty(tag) == ""
     {
         caseEqual(cat(name, "()"), rest)
@@ -269,7 +320,11 @@ fn optionEqual(t: Text) -> Text
 {
     let missing = join("Absent_", t, "()");
     let some = cat("Present_", t);
-    let no = join(join("cases(x,", missing, ",cases(y,"), missing, ",true,_,false),");
+    let no = join(
+        join("cases(x,", missing, ",cases(y,"),
+        missing,
+        ",true,_,false),"
+    );
     let yes = join(some, "(a),cases(y,", cat(some, "(b),"));
     join(no, yes, cat(compareCode(t, "a", "b"), ",_,false))"))
 }
@@ -278,9 +333,20 @@ fn listEqual(t: Text, base: Text, args: Text, key: Text) -> Text
 {
     let helper = cat(key, "_at");
     let pair = compareCode(base, cat(t, "_get(x,i)"), cat(t, "_get(y,i)"));
-    let loop = join(join("i == ", t, "_len(x) || ("), pair, join(" && ", helper, "(x,y,i+1))"));
-    let main = join(join(t, "_len(x) == ", t), "_len(y) && ", call(helper, "x,y,0"));
-    cat(generated(key, args, "Bool", main), generated(helper, cat(args, ",i:Int"), "Bool", loop))
+    let loop = join(
+        join("i == ", t, "_len(x) || ("),
+        pair,
+        join(" && ", helper, "(x,y,i+1))")
+    );
+    let main = join(
+        join(t, "_len(x) == ", t),
+        "_len(y) && ",
+        call(helper, "x,y,0")
+    );
+    cat(
+        generated(key, args, "Bool", main),
+        generated(helper, cat(args, ",i:Int"), "Bool", loop)
+    )
 }
 
 fn captures(fs: Fields, i: Int, typed: Bool) -> Text
@@ -309,21 +375,131 @@ fn capture(fs: Fields, i: Int, typed: Bool) -> Text
     join(argName, ",", captures(fs, i + 1, typed))
 }
 
-fn mapSupport(c: Cursor, s: Signature, a: Text, key: Text) -> Cursor
+fn mapSupport(c: Cursor, s: Signature, a: Text, key: Text, op: Text) -> Cursor
 {
     let xs = spec_listOf(a);
-    let ys = spec_listOf(Signature_result(s));
+    let ys = if op == "filter"
+    {
+        xs
+    }
+    else
+    {
+        spec_listOf(Signature_result(s))
+    };
     let fs = Signature_args(s);
-    let args = join(captures(fs, 0, true), cat("xs:", xs), cat(",i:Int,ys:", ys));
+    let args = join(captures(fs, 0, true), cat("xs:", xs), ",i:Int");
     let params = captures(fs, 0, false);
-    let item = call(Signature_target(s), cat(params, cat(xs, "_get(xs,i)")));
-    let push = join(ys, "_push(ys,", cat(item, ")"));
+    let value = cat(xs, "_get(xs,i)");
+    let item = call(Signature_target(s), cat(params, value));
+    let before = join("if i == ", xs, "_len(xs) { ");
+    let ready = support(c, xs, "");
+    if spec_listTest(op)
+    {
+        predicateLoop(
+            ready,
+            key,
+            args,
+            before,
+            item,
+            call(key, cat(params, "xs,i+1")),
+            op == "any"
+        )
+    }
+    else
+    {
+        letList(
+            ready,
+            key,
+            args,
+            before,
+            item,
+            params,
+            ys,
+            value,
+            op == "filter"
+        )
+    }
+}
+
+fn predicateLoop(
+    c: Cursor,
+    key: Text,
+    args: Text,
+    before: Text,
+    item: Text,
+    more: Text,
+    any: Bool
+) -> Cursor
+{
+    let base = if any
+    {
+        "false"
+    }
+    else
+    {
+        "true"
+    };
+    let result = join(
+        item,
+        if any
+        {
+            " || "
+        }
+        else
+        {
+            " && "
+        },
+        more
+    );
+    let body = join(before, cat(base, " } else { "), cat(result, " }"));
+    support(c, key, generated(key, args, "Bool", body))
+}
+
+fn letList(
+    c: Cursor,
+    key: Text,
+    args: Text,
+    before: Text,
+    item: Text,
+    params: Text,
+    ys: Text,
+    value: Text,
+    filter: Bool
+) -> Cursor
+{
+    let push = join(
+        ys,
+        "_push(ys,",
+        cat(
+            if filter
+            {
+                value
+            }
+            else
+            {
+                item
+            },
+            ")"
+        )
+    );
+    let step = if filter
+    {
+        join(join("if ", item, " { "), push, " } else { ys }")
+    }
+    else
+    {
+        push
+    };
     let body = join(
-        join("if i == ", xs, "_len(xs) { ys } else { "),
-        call(key, join(params, "xs,i+1,", push)),
+        cat(before, "ys } else { "),
+        call(key, join(params, "xs,i+1,", step)),
         " }"
     );
-    support(support(support(c, xs, ""), ys, ""), key, generated(key, args, ys, body))
+    support(
+        support(c, ys, ""),
+        key,
+        generated(key, join(args, ",ys:", ys), ys, body)
+    )
 }
 
 fn binaryEqual(c: Cursor, u: Scope, t: Text, key: Text) -> Cursor
@@ -332,14 +508,21 @@ fn binaryEqual(c: Cursor, u: Scope, t: Text, key: Text) -> Cursor
     let b = secondType(t);
     let both = equality(equality(support(c, t, ""), u, a), u, b);
     let args = join("x:", t, cat(",y:", t));
-    let fields = Fields_push(Fields_push(Fields_empty(), Field("first", a)), Field("second", b));
+    let fields = Fields_push(
+        Fields_push(Fields_empty(), Field("first", a)),
+        Field("second", b)
+    );
     let body = if prefix(t, "Pair_")
     {
         recordEqual(t, fields, 0)
     }
     else
     {
-        join("cases(x,", arm(cat("Left_", t), a), cat(",", cat(arm(cat("Right_", t), b), ")")))
+        join(
+            "cases(x,",
+            arm(cat("Left_", t), a),
+            cat(",", cat(arm(cat("Right_", t), b), ")"))
+        )
     };
     support(both, key, generated(key, args, "Bool", body))
 }
@@ -368,11 +551,15 @@ fn dataShape(t: TypeDef) -> Text
     }
     else
     {
-        join(join(kind, n, " { "), members(TypeDef_fields(t), 0, record), " }\n")
+        join(
+            join(kind, n, " { "),
+            members(TypeDef_fields(t), 0, record, TypeDef_tagPrefix(t)),
+            " }\n"
+        )
     }
 }
 
-fn members(fs: Fields, i: Int, record: Bool) -> Text
+fn members(fs: Fields, i: Int, record: Bool, stem: Text) -> Text
 {
     let f = Fields_get(fs, i);
     let key = Field_name(f);
@@ -384,11 +571,11 @@ fn members(fs: Fields, i: Int, record: Bool) -> Text
     {
         if Field_ty(f) == ""
         {
-            cat("Tag_", key)
+            cat(stem, key)
         }
         else
         {
-            call(cat("Tag_", key), cat("value:", native(Field_ty(f))))
+            call(cat(stem, key), cat("value:", native(Field_ty(f))))
         }
     };
     if i + 1 == Fields_len(fs)
@@ -397,7 +584,7 @@ fn members(fs: Fields, i: Int, record: Bool) -> Text
     }
     else
     {
-        join(item, ",", members(fs, i + 1, record))
+        join(item, ",", members(fs, i + 1, record, stem))
     }
 }
 
@@ -416,9 +603,9 @@ fn shapes(xs: Names, i: Int) -> Text
 fn shape(t: Text) -> Text
 {
     let nested = inner(t);
-    if prefix(t, "List_")
+    if prefix(t, "Set_") || prefix(t, "KeyVal_") || prefix(t, "List_")
     {
-        join("type ", t, join(" = Vec<", native(nested), ">\n"))
+        join("type ", t, join(" = Vec<", native(entryType(t)), ">\n"))
     }
     else
     {
@@ -427,7 +614,11 @@ fn shape(t: Text) -> Text
             join(
                 join("enum ", t, " { Absent_"),
                 nested,
-                join(",Present_", nested, cat(group(cat("value:", native(nested))), " }\n"))
+                join(
+                    ",Present_",
+                    nested,
+                    cat(group(cat("value:", native(nested))), " }\n")
+                )
             )
         }
         else
@@ -474,7 +665,11 @@ fn argsText(fs: Fields, i: Int, out: Text) -> Text
 
 fn argText(fs: Fields, i: Int, out: Text, f: Field) -> Text
 {
-    argsText(fs, i + 1, comma(out, join(local(Field_name(f)), ":", native(Field_ty(f)))))
+    argsText(
+        fs,
+        i + 1,
+        comma(out, join(local(Field_name(f)), ":", native(Field_ty(f))))
+    )
 }
 
 fn values(fs: Fields, i: Int, out: Text) -> Text
@@ -500,7 +695,8 @@ fn appendSupport(c: Cursor, list: Text) -> Cursor
     let params = join("xs:", list, join(",ys:", list, ",i:Int"));
     let push = join(list, "_push(xs,", cat(list, "_get(ys,i))"));
     let loop = call(key, cat(push, ",ys,i+1"));
-    let body = join(join("if i==", list, "_len(ys) { xs } else { "), loop, " }");
+    let body = join(join("if i==", list, "_len(ys) { xs } else { "), loop, "\
+| }");
     support(c, key, generated(key, params, list, body))
 }
 
@@ -511,7 +707,11 @@ fn concatSupport(c: Cursor, list: Text) -> Cursor
     let params = join("xs:", arrays, cat(",i:Int,out:", list));
     let push = call(appendName(list), join("out,", arrays, "_get(xs,i),0"));
     let loop = call(key, cat("xs,i+1,", push));
-    let body = join(join("if i==", arrays, "_len(xs) { out } else { "), loop, " }");
+    let body = join(
+        join("if i==", arrays, "_len(xs) { out } else { "),
+        loop,
+        " }"
+    );
     support(appendSupport(c, list), key, generated(key, params, list, body))
 }
 
@@ -520,7 +720,8 @@ fn joinSupport(c: Cursor) -> Cursor
     let params = "sep:Text,xs:List_Text,i:Int,out:Text";
     let step = "let acc=if i==0 { out } else { text_concat(out,sep) };";
     let body =
-        "if i==List_Text_len(xs) { out } else { lawJoin(sep,xs,i+1,text_concat(acc,List_Text_get(xs,i))) }";
+        "if i==List_Text_len(xs) { out } else { lawJoin(sep,xs,i+1,text_concat(\
+|acc,List_Text_get(xs,i))) }";
     support(c, "lawJoin", generated("lawJoin", params, "Text", cat(step, body)))
 }
 
@@ -530,10 +731,192 @@ fn atSupport(c: Cursor, t: Text) -> Cursor
     let name = cat("lawAt_", t);
     let none = join("Absent_", t, "()");
     let some = join("Present_", t, cat("(", cat(xs, "_get(xs,i))")));
-    let body = join(join("if i<0 || i>=", xs, "_len(xs) { "), none, join(" } else { ", some, " }"));
+    let body = join(
+        join("if i<0 || i>=", xs, "_len(xs) { "),
+        none,
+        join(" } else { ", some, " }")
+    );
     support(
         support(c, spec_maybeOf(t), ""),
         name,
         generated(name, cat("i:Int,xs:", xs), spec_maybeOf(t), body)
     )
+}
+
+fn entryType(t: Text) -> Text
+{
+    if prefix(t, "KeyVal_")
+    {
+        compoundName("Pair", firstType(t), secondType(t))
+    }
+    else
+    {
+        inner(t)
+    }
+}
+
+fn collectionKey(t: Text) -> Text
+{
+    if prefix(t, "KeyVal_")
+    {
+        firstType(t)
+    }
+    else
+    {
+        inner(t)
+    }
+}
+
+fn keyCode(t: Text, x: Text) -> Text
+{
+    if prefix(t, "KeyVal_")
+    {
+        call(cat(entryType(t), "_first"), x)
+    }
+    else
+    {
+        x
+    }
+}
+
+fn searchCode(t: Text) -> Text
+{
+    let k = collectionKey(t);
+    let name = cat("lawFind_", t);
+    let args = join("k:", native(k), join(",xs:", t, ",i:Int"));
+    let same = compareCode(k, "k", keyCode(t, cat(t, "_get(xs,i)")));
+    let scan = join("if ", same, join(" { i } else { ", name, "(k,xs,i+1) }"));
+    generated(
+        name,
+        args,
+        "Int",
+        join(join("if i==", t, "_len(xs) { -1 } else { "), scan, " }")
+    )
+}
+
+fn collectionSupport(c: Cursor, u: Scope, t: Text) -> Cursor
+{
+    let search = cat("lawFind_", t);
+    let rest = equality(support(c, t, ""), u, collectionKey(t));
+    let types = if prefix(t, "KeyVal_")
+    {
+        support(rest, entryType(t), "")
+    }
+    else
+    {
+        rest
+    };
+    if contains(Cursor_helpers(types), search, 0)
+    {
+        types
+    }
+    else
+    {
+        support(types, search, cat(searchCode(t), mutationCode(t)))
+    }
+}
+
+fn mutationCode(t: Text) -> Text
+{
+    let map = prefix(t, "KeyVal_");
+    let name = cat("lawPut_", t);
+    let args = join("item:", native(entryType(t)), cat(",xs:", t));
+    let ix = join(
+        "let j=",
+        cat("lawFind_", t),
+        cat(group(comma(keyCode(t, "item"), "xs,0")), ";")
+    );
+    let push = cat(t, "_push(xs,item)");
+    let change = if map
+    {
+        cat(t, "_set(xs,j,item)")
+    }
+    else
+    {
+        "xs"
+    };
+    let set = generated(
+        name,
+        args,
+        t,
+        join(ix, "if j<0 { ", join(push, " } else { ", cat(change, " }")))
+    );
+    if map
+    {
+        cat(set, deleteCode(t))
+    }
+    else
+    {
+        set
+    }
+}
+
+fn deleteCode(t: Text) -> Text
+{
+    let name = cat("lawRemove_", t);
+    let args = join("xs:", t, cat(",j:Int,i:Int,out:", t));
+    let step = join(
+        "if i==j { out } else { ",
+        t,
+        join("_push(out,", t, "_get(xs,i)) }")
+    );
+    let loop = call(name, cat("xs,j,i+1,", step));
+    generated(
+        name,
+        args,
+        t,
+        join(join("if i==", t, "_len(xs) { out } else { "), loop, " }")
+    )
+}
+
+fn collectionEqual(c: Cursor, u: Scope, t: Text, key: Text) -> Cursor
+{
+    let rest = collectionSupport(c, u, t);
+    let map = prefix(t, "KeyVal_");
+    let need = if map
+    {
+        equality(rest, u, secondType(t))
+    }
+    else
+    {
+        rest
+    };
+    let args = join("x:", t, cat(",y:", t));
+    let loop = cat("lawSubset_", t);
+    let len = cat(t, "_len");
+    let step = generated(
+        loop,
+        cat(args, ",i:Int"),
+        "Bool",
+        join(
+            join("if i==", len, "(x) { true } else { "),
+            entryCheck(t, loop),
+            " }"
+        )
+    );
+    let body = join(join(len, "(x)==", len), "(y) && ", cat(loop, "(x,y,0)"));
+    support(need, key, cat(step, generated(key, args, "Bool", body)))
+}
+
+fn entryCheck(t: Text, loop: Text) -> Text
+{
+    let item = cat(t, "_get(x,i)");
+    let pos = call(cat("lawFind_", t), comma(keyCode(t, item), "y,0"));
+    let getter = cat(entryType(t), "_second");
+    let test = if prefix(t, "KeyVal_")
+    {
+        cat(
+            compareCode(
+                secondType(t),
+                call(getter, item),
+                call(getter, join(t, "_get(y,", cat(pos, ")")))
+            ),
+            " && "
+        )
+    }
+    else
+    {
+        ""
+    };
+    join(join("(", pos, ">=0 && "), test, cat(loop, "(x,y,i+1))"))
 }

@@ -29,5 +29,9 @@ foreign AssetHost "wavelet:assets"
     fn assetCancel(Text, Int) -> Bool
     fn assetRelease(Text, Int) -> Bool
     fn assetRetry(Text, Int) -> Int
+    fn assetRows(Text, Int) -> Int
+    fn assetCellText(Text, Int, Int, Int, Text) -> Text
+    fn assetCellInt(Text, Int, Int, Int, Int) -> Int
+    fn assetFindRow(Text, Int, Int, Int, Text) -> Int
     fn assetClear() -> Bool
 }

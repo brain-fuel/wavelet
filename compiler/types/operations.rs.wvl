@@ -42,7 +42,12 @@ fn overflow(s: Text, i: Int) -> Bool
     }
     else
     {
-        let_digit(s, i, char_code(text_at(s, i)), char_code(text_at("9223372036854775807", i)))
+        let_digit(
+            s,
+            i,
+            char_code(text_at(s, i)),
+            char_code(text_at("9223372036854775807", i))
+        )
     }
 }
 

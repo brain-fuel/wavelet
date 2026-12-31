@@ -1,0 +1,487 @@
+module GoBindings
+
+import TypeData (
+    Names,
+    NamesByOp,
+    NameSet
+)
+import Syntax (
+    Node,
+    Children
+)
+import ResolveScope (
+    child,
+    shape
+)
+import WebImports (
+    Package,
+    Packages,
+    Linked
+)
+import BuildGraph (
+    Trees
+)
+import BuildFiles (
+    cat,
+    join
+)
+import BuildLinks (
+    here
+)
+import HostedExpressions (
+    local,
+    comma
+)
+
+export
+    Plan,
+    emptyPlan,
+    goPlan
+
+// Each declaration must match one fixed, pure Go operation. The signature
+// uses Wavelet names. Go casts belong to the adapter, never to source text.
+struct Plan
+{
+    imports: Text,
+    seen: NameSet,
+    bodies: NamesByOp,
+    error: Text
+}
+
+struct API
+{
+    params: Text,
+    result: Text,
+    width: Text
+}
+
+struct Group
+{
+    path: Text,
+    moduleName: Text,
+    packageName: Text,
+    alias: Text
+}
+
+fn emptyPlan() -> Plan
+{
+    Plan("", NameSet_empty(), NamesByOp_empty(), "")
+}
+
+fn unknown() -> API
+{
+    API("", "", "")
+}
+
+fn textAPI(params: Text, result: Text) -> API
+{
+    API(params, result, "")
+}
+
+fn stringsAPI(k: Text) -> API
+{
+    if k == "ToLower" || k == "ToUpper" || k == "TrimSpace" || k == "ToTitle"
+        || k == "Clone"
+    {
+        textAPI("Text", "Text")
+    }
+    else
+    {
+        if k == "Contains" || k == "ContainsAny" || k == "EqualFold"
+            || k == "HasPrefix" || k == "HasSuffix"
+        {
+            textAPI("Text, Text", "Bool")
+        }
+        else
+        {
+            stringPair(k)
+        }
+    }
+}
+
+fn stringPair(k: Text) -> API
+{
+    if k == "Index" || k == "LastIndex" || k == "IndexAny"
+        || k == "LastIndexAny" || k == "Compare" || k == "Count"
+    {
+        textAPI("Text, Text", "Int")
+    }
+    else
+    {
+        if k == "Trim" || k == "TrimLeft" || k == "TrimRight"
+            || k == "TrimPrefix" || k == "TrimSuffix"
+        {
+            textAPI("Text, Text", "Text")
+        }
+        else
+        {
+            if k == "ReplaceAll"
+            {
+                textAPI("Text, Text, Text", "Text")
+            }
+            else
+            {
+                unknown()
+            }
+        }
+    }
+}
+
+fn wordAPI(k: Text, width: Text) -> API
+{
+    if k == cat("RotateLeft", width)
+    {
+        API("Int, Int", "Int", width)
+    }
+    else
+    {
+        if k == cat("LeadingZeros", width) || k == cat("TrailingZeros", width)
+            || k == cat("Len", width) || k == cat("OnesCount", width)
+            || k == cat("Reverse", width)
+            || (width != "8" && k == cat("ReverseBytes", width))
+        {
+            API("Int", "Int", width)
+        }
+        else
+        {
+            unknown()
+        }
+    }
+}
+
+fn either(a: API, b: API) -> API
+{
+    if API_result(a) == ""
+    {
+        b
+    }
+    else
+    {
+        a
+    }
+}
+
+fn api(alias: Text, k: Text) -> API
+{
+    if alias == "bits"
+    {
+        either(
+            either(wordAPI(k, "8"), wordAPI(k, "16")),
+            either(wordAPI(k, "32"), wordAPI(k, "64"))
+        )
+    }
+    else
+    {
+        if alias == "strings"
+        {
+            stringsAPI(k)
+        }
+        else
+        {
+            if alias == "utf8"
+            {
+                if k == "RuneCountInString"
+                {
+                    textAPI("Text", "Int")
+                }
+                else
+                {
+                    if k == "ValidString"
+                    {
+                        textAPI("Text", "Bool")
+                    }
+                    else
+                    {
+                        unknown()
+                    }
+                }
+            }
+            else
+            {
+                pathAPI(k)
+            }
+        }
+    }
+}
+
+fn pathAPI(k: Text) -> API
+{
+    if k == "Base" || k == "Dir" || k == "Ext" || k == "Clean"
+    {
+        textAPI("Text", "Text")
+    }
+    else
+    {
+        if k == "IsAbs"
+        {
+            textAPI("Text", "Bool")
+        }
+        else
+        {
+            unknown()
+        }
+    }
+}
+
+fn aliasFor(pkg: Text) -> Text
+{
+    if pkg == "go:math/bits"
+    {
+        "bits"
+    }
+    else
+    {
+        if pkg == "go:strings"
+        {
+            "strings"
+        }
+        else
+        {
+            if pkg == "go:unicode/utf8"
+            {
+                "utf8"
+            }
+            else
+            {
+                if pkg == "go:path"
+                {
+                    "path"
+                }
+                else
+                {
+                    ""
+                }
+            }
+        }
+    }
+}
+
+fn parameters(n: Node, i: Int, out: Text) -> Text
+{
+    if i + 2 == shape(n)
+    {
+        out
+    }
+    else
+    {
+        parameters(
+            n,
+            i + 1,
+            join(out, comma(i), Node_value(child(child(n, i), 0)))
+        )
+    }
+}
+
+fn operand(width: Text, i: Int, value: Text) -> Text
+{
+    if width == ""
+    {
+        value
+    }
+    else
+    {
+        if i == 0
+        {
+            join(cat("uint", width), "(", cat(value, ")"))
+        }
+        else
+        {
+            join("int(", value, " % 64)")
+        }
+    }
+}
+
+fn args(n: Node, width: Text, i: Int, out: Text) -> Text
+{
+    if i + 2 == shape(n)
+    {
+        out
+    }
+    else
+    {
+        args(
+            n,
+            width,
+            i + 1,
+            join(
+                out,
+                comma(i),
+                operand(width, i, local("go", Node_value(child(n, i))))
+            )
+        )
+    }
+}
+
+fn body(n: Node, alias: Text, spec: API) -> Text
+{
+    let name = join(alias, ".", Node_value(n));
+    let call = join(name, "(", cat(args(n, API_width(spec), 0, ""), ")"));
+    if API_result(spec) == "Int"
+    {
+        join("int64(", call, ")")
+    }
+    else
+    {
+        call
+    }
+}
+
+fn check(p: Plan, group: Group, n: Node) -> Plan
+{
+    let k = Node_value(n);
+    let spec = api(Group_alias(group), k);
+    let expected = join("(", API_params(spec), cat(") -> ", API_result(spec)));
+    let actual = Node_value(child(n, shape(n) - 2));
+    let name = join(Group_packageName(group), ".", k);
+    let label = join(Group_moduleName(group), ".", k);
+    let problem = if API_result(spec) == ""
+    {
+        cat("unsupported Go member ", name)
+    }
+    else
+    {
+        if actual != API_result(spec)
+            || parameters(n, 0, "") != API_params(spec)
+        {
+            join("expected ", name, expected)
+        }
+        else
+        {
+            ""
+        }
+    };
+    if problem != ""
+    {
+        with_Plan_error(
+            p,
+            here(Group_path(group), Node_line(n), Node_column(n), problem)
+        )
+    }
+    else
+    {
+        with_Plan_bodies(
+            p,
+            NamesByOp_put(
+                Plan_bodies(p),
+                label,
+                body(n, Group_alias(group), spec)
+            )
+        )
+    }
+}
+
+fn declarations(p: Plan, group: Group, tree: Children, i: Int) -> Plan
+{
+    if i == Children_len(tree) || Plan_error(p) != ""
+    {
+        p
+    }
+    else
+    {
+        declarations(
+            if Node_tag(Children_get(tree, i)) == "fn"
+            {
+                check(p, group, Children_get(tree, i))
+            }
+            else
+            {
+                p
+            },
+            group,
+            tree,
+            i + 1
+        )
+    }
+}
+
+fn addPackage(p: Plan, file: Text, pkg: Text, tree: Children) -> Plan
+{
+    let alias = aliasFor(pkg);
+    let group = Group(file, Node_value(Children_get(tree, 0)), pkg, alias);
+    let start = if alias == "" || NameSet_has(Plan_seen(p), pkg)
+    {
+        p
+    }
+    else
+    {
+        registerPackage(p, pkg)
+    };
+    if alias == ""
+    {
+        with_Plan_error(
+            p,
+            here(file, 1, 1, cat("unsupported Go package ", pkg))
+        )
+    }
+    else
+    {
+        declarations(start, group, tree, 1)
+    }
+}
+
+fn registerPackage(p: Plan, pkg: Text) -> Plan
+{
+    let name = text_slice(pkg, 3, text_len(pkg));
+    let line = join("import \"", name, "\"\n");
+    with_Plan_seen(
+        with_Plan_imports(p, cat(Plan_imports(p), line)),
+        NameSet_insert(Plan_seen(p), pkg)
+    )
+}
+
+fn gather(
+    p: Plan,
+    paths: Names,
+    trees: Trees,
+    packages: Packages,
+    i: Int,
+    j: Int
+) -> Plan
+{
+    if i == Trees_len(trees) || Plan_error(p) != ""
+    {
+        p
+    }
+    else
+    {
+        if Children_len(Trees_get(trees, i)) == 0
+        {
+            gather(p, paths, trees, packages, i + 1, j)
+        }
+        else
+        {
+            gather(
+                addPackage(
+                    p,
+                    Names_get(paths, i),
+                    Package_name(Packages_get(packages, j)),
+                    Trees_get(trees, i)
+                ),
+                paths,
+                trees,
+                packages,
+                i + 1,
+                j + 1
+            )
+        }
+    }
+}
+
+fn goPlan(paths: Names, linked: Linked) -> Plan
+{
+    if Linked_problem(linked) != ""
+    {
+        with_Plan_error(emptyPlan(), Linked_problem(linked))
+    }
+    else
+    {
+        gather(
+            emptyPlan(),
+            paths,
+            Linked_trees(linked),
+            Linked_packages(linked),
+            0,
+            0
+        )
+    }
+}

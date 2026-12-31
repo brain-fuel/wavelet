@@ -127,7 +127,12 @@ fn index(files: Names, bodies: Names, i: Int, db: Index) -> Index
     }
     else
     {
-        index(files, bodies, i + 1, header(db, Names_get(files, i), Names_get(bodies, i)))
+        index(
+            files,
+            bodies,
+            i + 1,
+            header(db, Names_get(files, i), Names_get(bodies, i))
+        )
     }
 }
 
@@ -138,17 +143,28 @@ fn header(db: Index, file: Text, body: Text) -> Index
     let other = find(Index_units(db), name, 0);
     if ok(c) && other >= 0
     {
-        duplicate(db, other, cat(location(file, c), join("duplicate unit ", name, " also in ")))
+        duplicate(
+            db,
+            other,
+            cat(location(file, c), join("duplicate unit ", name, " also in "))
+        )
     }
     else
     {
-        imports(db, Source(file, name, body, Edges_empty(), Names_empty()), path(c))
+        imports(
+            db,
+            Source(file, name, body, Edges_empty(), Names_empty()),
+            path(c)
+        )
     }
 }
 
 fn duplicate(db: Index, i: Int, message: Text) -> Index
 {
-    with_Index_problem(db, cat(message, Source_file(Sources_get(Index_units(db), i))))
+    with_Index_problem(
+        db,
+        cat(message, Source_file(Sources_get(Index_units(db), i)))
+    )
 }
 
 // Index top-level declarations independently of the body checker. A record
@@ -209,7 +225,8 @@ fn symbol(ts: Tokens, i: Int, token: Text, s: Symbols) -> Symbols
                 }
                 else
                 {
-                    if after == "of" && raw(ts, i + 2) == "type" || after == "::"
+                    if after == "of" && raw(ts, i + 2) == "type"
+                        || after == "::"
                     {
                         Symbols("", Names_push(names, token))
                     }
@@ -226,7 +243,12 @@ fn symbol(ts: Tokens, i: Int, token: Text, s: Symbols) -> Symbols
 fn indexed(src: Source, c: Cursor) -> Source
 {
     let ts = Cursor_stream(c);
-    let found = symbols(ts, Cursor_index(c), Tokens_size(ts), Symbols("", Names_empty()));
+    let found = symbols(
+        ts,
+        Cursor_index(c),
+        Tokens_size(ts),
+        Symbols("", Names_empty())
+    );
     with_Source_declarations(src, Symbols_names(found))
 }
 
@@ -267,7 +289,11 @@ fn imports(db: Index, src: Source, c: Cursor) -> Index
 
 fn dependency(db: Index, src: Source, c: Cursor) -> Index
 {
-    let edge = Edge(Selections_empty(), unitName(c), location(Source_file(src), c));
+    let edge = Edge(
+        Selections_empty(),
+        unitName(c),
+        location(Source_file(src), c)
+    );
     selection(db, src, edge, want(path(c), "("))
 }
 
@@ -309,11 +335,25 @@ fn visit(db: Sources, edge: Edge, active: Names, b: Bundle) -> Bundle
     }
     else
     {
-        follow(db, edge, active, b, checkSelections(Sources_get(db, i), Edge_picks(edge), 0), i)
+        follow(
+            db,
+            edge,
+            active,
+            b,
+            checkSelections(Sources_get(db, i), Edge_picks(edge), 0),
+            i
+        )
     }
 }
 
-fn follow(db: Sources, edge: Edge, active: Names, b: Bundle, problem: Text, i: Int) -> Bundle
+fn follow(
+    db: Sources,
+    edge: Edge,
+    active: Names,
+    b: Bundle,
+    problem: Text,
+    i: Int
+) -> Bundle
 {
     let name = Edge_name(edge);
     if problem != "" || contains(Bundle_order(b), name, 0)
@@ -324,7 +364,10 @@ fn follow(db: Sources, edge: Edge, active: Names, b: Bundle, problem: Text, i: I
     {
         if contains(active, name, 0)
         {
-            with_Bundle_problem(b, join(Edge_location(edge), "import cycle through ", name))
+            with_Bundle_problem(
+                b,
+                join(Edge_location(edge), "import cycle through ", name)
+            )
         }
         else
         {
@@ -353,7 +396,8 @@ fn visitSource(db: Sources, src: Source, active: Names, b: Bundle) -> Bundle
     }
 }
 
-fn dependencies(db: Sources, edges: Edges, i: Int, active: Names, b: Bundle) -> Bundle
+fn dependencies(db: Sources, edges: Edges, i: Int, active: Names, b: Bundle) ->
+    Bundle
 {
     if i == Edges_len(edges) || Bundle_problem(b) != ""
     {
@@ -361,7 +405,13 @@ fn dependencies(db: Sources, edges: Edges, i: Int, active: Names, b: Bundle) -> 
     }
     else
     {
-        dependencies(db, edges, i + 1, active, visit(db, Edges_get(edges, i), active, b))
+        dependencies(
+            db,
+            edges,
+            i + 1,
+            active,
+            visit(db, Edges_get(edges, i), active, b)
+        )
     }
 }
 
@@ -379,7 +429,11 @@ fn roots(db: Sources, i: Int, b: Bundle) -> Bundle
 
 fn root(db: Sources, i: Int, src: Source, b: Bundle) -> Bundle
 {
-    let e = Edge(Selections_empty(), Source_name(src), cat(Source_file(src), ": "));
+    let e = Edge(
+        Selections_empty(),
+        Source_name(src),
+        cat(Source_file(src), ": ")
+    );
     roots(db, i + 1, visit(db, e, Names_empty(), b))
 }
 
@@ -418,16 +472,28 @@ fn assemble(db: Sources, b: Bundle, i: Int, line: Int) -> Bundle
     }
     else
     {
-        append(db, b, i, line, Sources_get(db, find(db, Names_get(Bundle_order(b), i), 0)))
+        append(
+            db,
+            b,
+            i,
+            line,
+            Sources_get(db, find(db, Names_get(Bundle_order(b), i), 0))
+        )
     }
 }
 
 fn append(db: Sources, b: Bundle, i: Int, line: Int, src: Source) -> Bundle
 {
-    let origins = Origins_push(Bundle_origins(b), Origin(Source_file(src), line));
+    let origins = Origins_push(
+        Bundle_origins(b),
+        Origin(Source_file(src), line)
+    );
     let body = Source_body(src);
     let bytes = utf8(body);
-    let more = with_Bundle_code(with_Bundle_origins(b, origins), join(Bundle_code(b), body, "\n"));
+    let more = with_Bundle_code(
+        with_Bundle_origins(b, origins),
+        join(Bundle_code(b), body, "\n")
+    );
     assemble(db, more, i + 1, line + lines(bytes, 0, byte_len(bytes)) + 1)
 }
 
@@ -440,7 +506,11 @@ fn resolve(files: Names, bodies: Names, entry: Text) -> Bundle
     }
     else
     {
-        ordered(index(files, bodies, 0, Index(Sources_empty(), "")), entry, blank)
+        ordered(
+            index(files, bodies, 0, Index(Sources_empty(), "")),
+            entry,
+            blank
+        )
     }
 }
 
@@ -461,7 +531,12 @@ fn ordered(db: Index, entry: Text, b: Bundle) -> Bundle
         {
             assemble(
                 units,
-                visit(units, Edge(Selections_empty(), entry, ""), Names_empty(), b),
+                visit(
+                    units,
+                    Edge(Selections_empty(), entry, ""),
+                    Names_empty(),
+                    b
+                ),
                 0,
                 1
             )
@@ -545,7 +620,11 @@ fn diagnostic(b: Bundle, message: Text) -> Text
         }
         else
         {
-            join(Origin_file(Origins_get(origins, Origins_len(origins) - 1)), ": ", message)
+            join(
+                Origin_file(Origins_get(origins, Origins_len(origins) - 1)),
+                ": ",
+                message
+            )
         }
     }
 }
@@ -559,6 +638,10 @@ fn original(xs: Origins, i: Int, line: Int, suffix: Text) -> Text
     }
     else
     {
-        join(Origin_file(origin), ":", cat(decimal(line - Origin_first(origin) + 1), suffix))
+        join(
+            Origin_file(origin),
+            ":",
+            cat(decimal(line - Origin_first(origin) + 1), suffix)
+        )
     }
 }

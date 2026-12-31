@@ -61,7 +61,8 @@ fn suffix(args: Args, i: Int, result: Args) -> Args
 
 // A full invocation checks latent effects. A partial records a new function
 // value, preserving those effects and closing over the consumed arguments.
-fn finish(c: Context, n: Node, f: Ty, i: Int, once: Bool, escapes: Bool) -> Value
+fn finish(c: Context, n: Node, f: Ty, i: Int, once: Bool, escapes: Bool) ->
+    Value
 {
     if i == Args_len(Ty_args(f))
     {
@@ -83,7 +84,12 @@ fn finish(c: Context, n: Node, f: Ty, i: Int, once: Bool, escapes: Bool) -> Valu
             {
                 Value(
                     capture(c, once),
-                    fn_ty(suffix(Ty_args(f), i, Args_empty()), result_type(f), Ty_needs(f), once)
+                    fn_ty(
+                        suffix(Ty_args(f), i, Args_empty()),
+                        result_type(f),
+                        Ty_needs(f),
+                        once
+                    )
                 )
             }
         }
@@ -113,7 +119,17 @@ fn arguments(
         }
         else
         {
-            argument(c, n, f, i, offset, once, escapes, check, Args_get(Ty_args(f), i))
+            argument(
+                c,
+                n,
+                f,
+                i,
+                offset,
+                once,
+                escapes,
+                check,
+                Args_get(Ty_args(f), i)
+            )
         }
     }
 }
@@ -132,7 +148,16 @@ fn argument(
 {
     let item = operand(n, i + offset);
     let after = need(check(c, item), item, t);
-    arguments(after, n, f, i + 1, offset, once || linear_ty(t), escapes || transient(t), check)
+    arguments(
+        after,
+        n,
+        f,
+        i + 1,
+        offset,
+        once || linear_ty(t),
+        escapes || transient(t),
+        check
+    )
 }
 
 fn apply_target(target: Value, n: Node, check: Infer) -> Value
@@ -202,7 +227,8 @@ fn handler(v: Value, n: Node, fields: Args) -> Value
     }
 }
 
-fn handlers(c: Context, n: Node, check: Infer, tags: Names, i: Int, t: Ty) -> Value
+fn handlers(c: Context, n: Node, check: Infer, tags: Names, i: Int, t: Ty) ->
+    Value
 {
     if i == arity(n) || bad(c)
     {
@@ -214,9 +240,20 @@ fn handlers(c: Context, n: Node, check: Infer, tags: Names, i: Int, t: Ty) -> Va
     }
 }
 
-fn next_handler(c: Context, n: Node, check: Infer, tags: Names, i: Int, t: Ty, h: Node) -> Value
+fn next_handler(
+    c: Context,
+    n: Node,
+    check: Infer,
+    tags: Names,
+    i: Int,
+    t: Ty,
+    h: Node
+) -> Value
 {
-    let constructor = Globals_get(World_globals(Context_world(c)), Names_get(tags, i - 1));
+    let constructor = Globals_get(
+        World_globals(Context_world(c)),
+        Names_get(tags, i - 1)
+    );
     let out = handler(check(c, h), h, Ty_args(constructor));
     let after = if i == 1
     {
@@ -238,6 +275,13 @@ fn handler_dispatch(c: Context, n: Node, check: Infer, type_name: Text) -> Value
     }
     else
     {
-        handlers(need(check(c, operand(n, 0)), n, named(type_name)), n, check, tags, 1, named(""))
+        handlers(
+            need(check(c, operand(n, 0)), n, named(type_name)),
+            n,
+            check,
+            tags,
+            1,
+            named("")
+        )
     }
 }

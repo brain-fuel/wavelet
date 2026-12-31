@@ -1,4 +1,5 @@
-# A failed alternative leaves no nodes behind. Share a single literal across both operands.
+# A failed alternative leaves no nodes behind. Share a single literal across\
+| both operands.
 def main() -> Int needs State:
     tree = arena_new(2)
     atom = literal(tree, 21)

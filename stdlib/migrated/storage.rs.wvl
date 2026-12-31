@@ -1,4 +1,5 @@
-// Scalar handles are local to a single invocation. Layouts live in the storage ABI.
+// Scalar handles are local to a single invocation. Layouts live in the storage\
+| ABI.
 // Scalar checks precede every narrowing to the platform character type.
 fn scalar(n: Int) -> Bool
 {
@@ -84,7 +85,12 @@ fn validate(s: Int, i: Int) -> Int
         }
         else
         {
-            fail(join_text("storage: invalid scalar at index ", render(integer(i))))
+            fail(
+                join_text(
+                    "storage: invalid scalar at index ",
+                    render(integer(i))
+                )
+            )
         }
     }
 }
@@ -156,7 +162,9 @@ fn text_slice(t: Int, start: Int, count: Int) -> Int
 {
     if range_ok(start, count, number(field(t, "length")))
     {
-        text_from_str(cut(text_to_str(t), number(start), number(start) + number(count)))
+        text_from_str(
+            cut(text_to_str(t), number(start), number(start) + number(count))
+        )
     }
     else
     {
@@ -169,7 +177,8 @@ fn text_byte_slice(t: Int, start: Int, count: Int) -> Int
     let raw = text_to_utf8(t);
     if range_ok(start, count, size(raw))
     {
-        if boundary(raw, number(start)) && boundary(raw, number(start) + number(count))
+        if boundary(raw, number(start))
+            && boundary(raw, number(start) + number(count))
         {
             new_text(cut(raw, number(start), number(start) + number(count)))
         }
@@ -269,7 +278,10 @@ fn encode_unit(acc: Int, n: Int) -> Int
     }
     else
     {
-        push(push(acc, integer(55296 + (n - 65536) / 1024)), integer(56320 + n % 1024))
+        push(
+            push(acc, integer(55296 + (n - 65536) / 1024)),
+            integer(56320 + n % 1024)
+        )
     }
 }
 
@@ -474,7 +486,11 @@ fn extend_text(b: Int, t: Int) -> Int
 fn own(data: Int) -> Int
 {
     write(
-        write(write(allocate("ByteArray"), "_data", data), "_entered", boolean(false)),
+        write(
+            write(allocate("ByteArray"), "_data", data),
+            "_entered",
+            boolean(false)
+        ),
         "_views",
         table()
     )
@@ -623,7 +639,13 @@ fn borrow_start(owner: Int, start: Int, n: Int, write: Int) -> Int
     {
         if range_ok(start, n, size(access(owner, truth(write))))
         {
-            register(field(owner, "_views"), unregistered(owner), start, n, write)
+            register(
+                field(owner, "_views"),
+                unregistered(owner),
+                start,
+                n,
+                write
+            )
         }
         else
         {
@@ -695,7 +717,9 @@ fn slice_snapshot(key: Int) -> Int
 {
     let entry = bounds(key, false);
     let start = number(index(entry, 0));
-    snapshot(cut(live(field(key, "_owner")), start, start + number(index(entry, 1))))
+    snapshot(
+        cut(live(field(key, "_owner")), start, start + number(index(entry, 1)))
+    )
 }
 
 fn checked_view(key: Int) -> Int

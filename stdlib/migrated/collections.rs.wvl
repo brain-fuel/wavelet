@@ -1,4 +1,5 @@
-// Collection representation. All Int arguments to exports are frame-local slots.
+// Collection representation. All Int arguments to exports are frame-local\
+| slots.
 fn data(x: Int) -> Int
 {
     field(x, "_data")
@@ -182,7 +183,11 @@ fn cons(x: Int, item: Int) -> Int
 fn chain(items: Int) -> Int
 {
     let xs = freeze(items);
-    let nil = write(write(allocate("List"), "_link", none()), "_length", integer(0));
+    let nil = write(
+        write(allocate("List"), "_link", none()),
+        "_length",
+        integer(0)
+    );
     reverse_into(xs, size(xs), nil)
 }
 
@@ -484,7 +489,8 @@ fn merge(xs: Int, i: Int, mid: Int, j: Int, hi: Int, out: Int) -> Int
     }
     else
     {
-        if i == mid || (j < hi && less(index(index(xs, j), 0), index(index(xs, i), 0)))
+        if i == mid
+            || (j < hi && less(index(index(xs, j), 0), index(index(xs, i), 0)))
         {
             merge(xs, i, mid, j + 1, hi, push(out, index(xs, j)))
         }

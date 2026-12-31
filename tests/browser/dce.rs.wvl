@@ -23,7 +23,10 @@ export
 fn add(p: Inputs, path: Text, src: Text) -> Inputs
 {
     let names = Names_push(Inputs_paths(p), path);
-    with_Inputs_sources(with_Inputs_paths(p, names), Blobs_push(Inputs_sources(p), utf8(src)))
+    with_Inputs_sources(
+        with_Inputs_paths(p, names),
+        Blobs_push(Inputs_sources(p), utf8(src))
+    )
 }
 
 fn fixture(mode: Text) -> Inputs
@@ -40,18 +43,27 @@ fn fixture(mode: Text) -> Inputs
     let app = add(
         p,
         "start.rs.wvl",
-        "module Start\nimport Middle (answer)\nexport main\nfn main() -> Bool { answer() == 42 }\nfn unused() -> Int { 13 }\n"
+        "module Start\nimport Middle (answer)\nexport main\nfn main() -> Bool {\
+| answer() == 42 }\nfn unused() -> Int { 13 }\n"
     );
-    let dead = add(app, "unused.rs.wvl", "module Lost\nexport Dead\nstruct Dead { value: Int }\n");
+    let dead = add(
+        app,
+        "unused.rs.wvl",
+        "module Lost\nexport Dead\nstruct Dead { value: Int }\n"
+    );
     let mid = add(
         dead,
         "mid.rs.wvl",
-        "module Middle\nimport Helpers (plus)\nimport LostPackage (ignore)\nexport answer\ntype Callback = fn(Int) -> Int\nfn apply(f: Callback) -> Int { f(41) }\nfn answer() -> Int { apply(plus) }\nfn never() -> Int { ignore(7) }\n"
+        "module Middle\nimport Helpers (plus)\nimport LostPackage\
+| (ignore)\nexport answer\ntype Callback = fn(Int) -> Int\nfn apply(f:\
+| Callback) -> Int { f(41) }\nfn answer() -> Int { apply(plus) }\nfn never() ->\
+| Int { ignore(7) }\n"
     );
     let helpers = add(
         mid,
         "helper.rs.wvl",
-        "module Helpers\nimport LivePackage (abs)\nexport plus\nfn plus(x: Int) -> Int { if x < 0 { plus(0-x) } else { abs(x)+1 } }\n"
+        "module Helpers\nimport LivePackage (abs)\nexport plus\nfn plus(x: Int)\
+| -> Int { if x < 0 { plus(0-x) } else { abs(x)+1 } }\n"
     );
     let first = add(
         helpers,
@@ -61,14 +73,18 @@ fn fixture(mode: Text) -> Inputs
     add(
         first,
         "livepkg.rs.wvl",
-        "foreign LivePackage \"live-package\" { fn abs(Int) -> Int fn unusedHost(Int) -> Int }\n"
+        "foreign LivePackage \"live-package\" { fn abs(Int) -> Int fn\
+| unusedHost(Int) -> Int }\n"
     )
 }
 
 fn matches(s: Bytes, needle: Bytes, start: Int, i: Int) -> Bool
 {
     i == byte_len(needle)
-        || (byte_at(s, start + i) == byte_at(needle, i) && matches(s, needle, start, i + 1))
+        || (
+        byte_at(s, start + i) == byte_at(needle, i)
+            && matches(s, needle, start, i + 1)
+    )
 }
 
 fn find(s: Bytes, needle: Bytes, lo: Int, hi: Int) -> Bool
@@ -99,14 +115,16 @@ fn has(s: Bytes, name: Text) -> Bool
 fn removed(s: Bytes) -> Bool
 {
     !has(s, "Start.unused") && !has(s, "Middle.never") && !has(s, "Lost.Dead")
-        && !has(s, "unused-package") && !has(s, "unusedHost") && !has(s, "LostPackage.ignore")
+        && !has(s, "unused-package") && !has(s, "unusedHost")
+        && !has(s, "LostPackage.ignore")
 }
 
 fn preserved(s: Bytes) -> Bool
 {
     has(s, "Start.main") && has(s, "Middle.answer") && has(s, "Middle.apply")
-        && has(s, "Helpers.plus") && has(s, "LivePackage.abs") && has(s, "live-package")
-        && has(s, "$pkg5.abs")
+        && has(s, "Helpers.plus") && has(s, "LivePackage.abs")
+        && has(s, "live-package")
+        && has(s, "$link($pkg5,\"5\",[[\"abs\",\"Int\"]")
 }
 
 fn valid(r: Result) -> Bool
@@ -115,13 +133,56 @@ fn valid(r: Result) -> Bool
     Result_status(r) == 0 && removed(s) && preserved(s)
 }
 
+fn providers() -> Bool
+{
+    let p = Inputs("app", "app Check", Names_empty(), Blobs_empty(), "", "");
+    let a = add(
+        p,
+        "a.rs.wvl",
+        "foreign Device \"wavelet:webgl2\" { fn isLost(Int) -> Bool fn\
+| newBuffer(Int) -> Int }"
+    );
+    let b = add(
+        a,
+        "b.rs.wvl",
+        "foreign Lifetime \"wavelet:webgl2\" { fn closeGL(Int) -> Bool }"
+    );
+    let c = add(
+        b,
+        "check.rs.wvl",
+        "module Check\nimport Device (isLost)\nimport Lifetime\
+| (closeGL)\nexport main\nfn main() -> Bool { isLost(0) || closeGL(0) }\n"
+    );
+    let result = build(c);
+    let artifact = utf8(Result_artifact(result));
+    let unknown = build(
+        add(
+            c,
+            "bad.rs.wvl",
+            "foreign Missing \"wavelet:absent\" { fn bad(Int) -> Int }"
+        )
+    );
+    Result_status(result) == 0 && has(artifact, "isLost(id)")
+        && has(artifact, "closeGL(id)") && !has(artifact, "newBuffer")
+        && !has(artifact, "readRedGL") && !has(artifact, "const $pkg1=")
+        && has(artifact, "$link($pkg0,\"1\"") && Result_status(unknown) != 0
+        && has(
+        utf8(Result_diagnostic(unknown)),
+        "bad.rs.wvl:1:1: unknown browser package"
+    )
+}
+
 fn main() -> Int
 {
     let app = build(fixture("app"));
     let page = build(fixture("page"));
     let lib = build(fixture("web"));
     let dead = build(
-        add(fixture("app"), "broken.rs.wvl", "module Broken\nfn unused() -> Int { false }\n")
+        add(
+            fixture("app"),
+            "broken.rs.wvl",
+            "module Broken\nfn unused() -> Int { false }\n"
+        )
     );
     let all = utf8(Result_artifact(lib));
     if Result_status(app) != 0
@@ -136,8 +197,8 @@ fn main() -> Int
         }
         else
         {
-            if Result_status(lib) != 0 || !has(all, "unused-package") || !has(all, "Lost.Dead")
-                || !has(all, "unusedHost")
+            if Result_status(lib) != 0 || !has(all, "unused-package")
+                || !has(all, "Lost.Dead") || !has(all, "unusedHost")
             {
                 3
             }
@@ -149,7 +210,14 @@ fn main() -> Int
                 }
                 else
                 {
-                    42
+                    if providers()
+                    {
+                        42
+                    }
+                    else
+                    {
+                        5
+                    }
                 }
             }
         }

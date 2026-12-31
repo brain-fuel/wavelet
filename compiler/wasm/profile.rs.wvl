@@ -21,6 +21,7 @@ export
     Procedures,
     Frame,
     inspect,
+    inspectGo,
     has_console,
     targets,
     operator,
@@ -46,14 +47,15 @@ struct Frame
     locals: FlagsByName
 }
 
-fn scalar(ty: Text) -> Bool
+fn scalar(ty: Text, go: Bool) -> Bool
 {
-    ty == "Int" || ty == "Bool" || ty == "Unit"
+    ty == "Int" || ty == "Bool" || ty == "Unit" || (go && ty == "Text")
 }
 
-fn supported(args: Names, i: Int) -> Bool
+fn supported(args: Names, i: Int, go: Bool) -> Bool
 {
-    i == Names_len(args) || (scalar(Names_get(args, i)) && supported(args, i + 1))
+    i == Names_len(args)
+        || (scalar(Names_get(args, i), go) && supported(args, i + 1, go))
 }
 
 fn call_op(k: Text) -> Bool
@@ -124,9 +126,10 @@ fn operator(k: Text) -> Int
 
 fn known(k: Text) -> Bool
 {
-    k == "var" || k == "const.Int" || k == "const.Bool" || k == "inc" || k == "dec" || k == "zero"
-        || k == "nonzero" || k == "not" || k == "neg" || k == "if" || k == "and" || k == "or"
-        || k == "+" || k == "-" || k == "*" || operator(k) > 0
+    k == "var" || k == "const.Int" || k == "const.Bool" || k == "inc"
+        || k == "dec" || k == "zero" || k == "nonzero" || k == "not"
+        || k == "neg" || k == "if" || k == "and" || k == "or" || k == "+"
+        || k == "-" || k == "*" || operator(k) > 0
 }
 
 fn linked(p: Procedure, name: Text) -> Text
@@ -142,12 +145,12 @@ fn linked(p: Procedure, name: Text) -> Text
     }
 }
 
-fn instruction(p: Procedure, table: FlagsByName, op: Op) -> Text
+fn instruction(p: Procedure, table: FlagsByName, op: Op, go: Bool) -> Text
 {
     let k = Op_code(op);
     let value = Op_value(op);
     let ty = Op_ty(op);
-    if Ty_kind(ty) != "name" || !scalar(Ty_name(ty))
+    if Ty_kind(ty) != "name" || !scalar(Ty_name(ty), go)
     {
         "unsupported result type"
     }
@@ -157,6 +160,13 @@ fn instruction(p: Procedure, table: FlagsByName, op: Op) -> Text
         {
             if FlagsByName_has(table, linked(p, value))
                 || (value == "print" && Regs_len(Op_inputs(op)) == 1)
+                || (
+                go
+                    && (
+                    value == "text_len" || value == "text_concat"
+                        || value == "text_slice"
+                )
+            )
             {
                 ""
             }
@@ -168,6 +178,7 @@ fn instruction(p: Procedure, table: FlagsByName, op: Op) -> Text
         else
         {
             if known(k)
+                || (go && (k == "const.Text" || k == "==Text" || k == "!=Text"))
             {
                 ""
             }
@@ -179,7 +190,14 @@ fn instruction(p: Procedure, table: FlagsByName, op: Op) -> Text
     }
 }
 
-fn instructions(p: Procedure, table: FlagsByName, ops: Ops, i: Int, error: Text) -> Text
+fn instructions(
+    p: Procedure,
+    table: FlagsByName,
+    ops: Ops,
+    i: Int,
+    error: Text,
+    go: Bool
+) -> Text
 {
     if i == Ops_len(ops) || error != ""
     {
@@ -187,11 +205,18 @@ fn instructions(p: Procedure, table: FlagsByName, ops: Ops, i: Int, error: Text)
     }
     else
     {
-        instructions(p, table, ops, i + 1, instruction(p, table, Ops_get(ops, i)))
+        instructions(
+            p,
+            table,
+            ops,
+            i + 1,
+            instruction(p, table, Ops_get(ops, i), go),
+            go
+        )
     }
 }
 
-fn check_proc(p: Procedure, table: FlagsByName) -> Text
+fn check_proc(p: Procedure, table: FlagsByName, go: Bool) -> Text
 {
     let b = Procedure_block(p);
     let args = Procedure_signature(p);
@@ -201,19 +226,38 @@ fn check_proc(p: Procedure, table: FlagsByName) -> Text
     }
     else
     {
-        if !scalar(Procedure_output(p)) || Names_len(args) != Names_len(Block_params(b))
-            || !supported(args, 0)
+        if !scalar(Procedure_output(p), go)
+            || Names_len(args) != Names_len(Block_params(b))
+            || !supported(args, 0, go)
         {
             "unsupported signature"
         }
         else
         {
-            instructions(p, table, Block_code(b), 0, "")
+            instructions(p, table, Block_code(b), 0, "", go)
         }
     }
 }
 
 fn inspect(fs: Procedures, table: FlagsByName, i: Int) -> Text
+{
+    inspectProfile(fs, table, i, false, NamesByOp_empty())
+}
+
+// A Go binding has an independently checked signature and its body is
+// supplied by GoBindings. Only the exact qualified declaration is exempt.
+fn inspectGo(fs: Procedures, table: FlagsByName, bindings: NamesByOp) -> Text
+{
+    inspectProfile(fs, table, 0, true, bindings)
+}
+
+fn inspectProfile(
+    fs: Procedures,
+    table: FlagsByName,
+    i: Int,
+    go: Bool,
+    bindings: NamesByOp
+) -> Text
 {
     if i == Procedures_len(fs)
     {
@@ -221,16 +265,30 @@ fn inspect(fs: Procedures, table: FlagsByName, i: Int) -> Text
     }
     else
     {
-        next_proc(fs, table, i, Procedures_get(fs, i))
+        next_proc(fs, table, i, Procedures_get(fs, i), go, bindings)
     }
 }
 
-fn next_proc(fs: Procedures, table: FlagsByName, i: Int, p: Procedure) -> Text
+fn next_proc(
+    fs: Procedures,
+    table: FlagsByName,
+    i: Int,
+    p: Procedure,
+    go: Bool,
+    bindings: NamesByOp
+) -> Text
 {
-    let error = check_proc(p, table);
+    let error = if NamesByOp_has(bindings, Procedure_label(p))
+    {
+        ""
+    }
+    else
+    {
+        check_proc(p, table, go)
+    };
     if error == ""
     {
-        inspect(fs, table, i + 1)
+        inspectProfile(fs, table, i + 1, go, bindings)
     }
     else
     {
@@ -242,8 +300,10 @@ fn uses_print(ops: Ops, i: Int) -> Bool
 {
     i < Ops_len(ops)
         && (
-        (call_op(Op_code(Ops_get(ops, i))) && Op_value(Ops_get(ops, i)) == "print")
-            || uses_print(ops, i + 1)
+        (
+            call_op(Op_code(Ops_get(ops, i)))
+                && Op_value(Ops_get(ops, i)) == "print"
+        ) || uses_print(ops, i + 1)
     )
 }
 
@@ -251,7 +311,8 @@ fn has_console(fs: Procedures, i: Int) -> Bool
 {
     i < Procedures_len(fs)
         && (
-        uses_print(Block_code(Procedure_block(Procedures_get(fs, i))), 0) || has_console(fs, i + 1)
+        uses_print(Block_code(Procedure_block(Procedures_get(fs, i))), 0)
+            || has_console(fs, i + 1)
     )
 }
 
@@ -267,7 +328,11 @@ fn targets(fs: Procedures, base: Int, i: Int, table: FlagsByName) -> FlagsByName
             fs,
             base,
             i + 1,
-            FlagsByName_put(table, Procedure_label(Procedures_get(fs, i)), base + 3 + i)
+            FlagsByName_put(
+                table,
+                Procedure_label(Procedures_get(fs, i)),
+                base + 3 + i
+            )
         )
     }
 }

@@ -1,0 +1,629 @@
+module ViewConversion
+
+import Syntax (
+    Node,
+    Children,
+    empty
+)
+import ViewUnit (
+    Output,
+    begin
+)
+import Stream (
+    Arities
+)
+import FlatRun (
+    style,
+    readView,
+    normalize
+)
+import ViewRender (
+    emit
+)
+import FormatTokens (
+    Tokens,
+    tokens,
+    raw,
+    row,
+    col,
+    comment,
+    cat,
+    join,
+    decimal
+)
+import Formatter (
+    logical,
+    Formatted,
+    format,
+    body,
+    ignore
+)
+import Octets (
+    gap
+)
+
+export
+    convert,
+    declare,
+    initial,
+    supported,
+    excluded,
+    outputName,
+    usage
+
+struct File
+{
+    header: Text,
+    notes: Text,
+    nodes: Children,
+    issue: Text
+}
+
+fn usage() -> Text
+{
+    "wvl convert --to FORM [--from FORM] [--check] [-o NEW_DIRECTORY] [PATH]\n \
+| Forms: rs, py, ml, logo, ex, lisp. PATH defaults to the current directory.\n \
+| Recursively convert .wvl sources, preserving relative paths.\n  Default\
+| output: a fresh wavelet-FORM directory under the current directory.\n \
+| --check validates and lists the plan without writing.\n"
+}
+
+fn supported(d: Text) -> Bool
+{
+    d == "rs" || d == "py" || d == "ml" || d == "logo" || d == "ex"
+        || d == "lisp"
+}
+
+fn excluded(name: Text) -> Bool
+{
+    ignore(name) || name == "target" || name == "build" || name == "dist"
+        || name == "vendor" || name == "__pycache__" || name == "coverage"
+        || name == ".artifacts" || name == ".cache" || name == ".next"
+        || name == ".tox" || name == "venv"
+        || (
+        text_len(name) > 8 && text_slice(name, 0, 8) == "wavelet-"
+            && supported(text_slice(name, 8, text_len(name)))
+    )
+}
+
+fn suffix(d: Text) -> Text
+{
+    join(".", d, ".wvl")
+}
+
+fn outputName(name: Text, from: Text, to: Text) -> Text
+{
+    let n = text_len(name);
+    let k = n - text_len(suffix(from));
+    let at = if k >= 0 && text_slice(name, k, n) == suffix(from)
+    {
+        k
+    }
+    else
+    {
+        n - 4
+    };
+    cat(text_slice(name, 0, at), suffix(to))
+}
+
+fn initial() -> Arities
+{
+    Arities_put(begin(false), "source_path", 2)
+}
+
+fn tokenCount(t: Tokens, i: Int, d: Text, n: Int) -> Int
+{
+    let s = raw(t, i);
+    let stop = s == ")" || (s == "]" && raw(t, i - 2) != "[")
+        || (d == "logo" && s == "->")
+        || (d == "ml" && row(t, i) != row(t, i - 1));
+    if i >= Tokens_size(t) || stop
+    {
+        n
+    }
+    else
+    {
+        tokenCount(
+            t,
+            i + 1,
+            d,
+            n + if (d == "ml" && s == "->") || (d != "ml" && s == ":")
+            {
+                1
+            }
+            else
+            {
+                0
+            }
+        )
+    }
+}
+
+// Register derived accessors alongside function arities for bare Logo calls.
+fn accessors(t: Tokens, i: Int, ty: Text, names: Arities) -> Arities
+{
+    let id = join(ty, "_", raw(t, i));
+    if i >= Tokens_size(t) || raw(t, i) == "}"
+    {
+        names
+    }
+    else
+    {
+        if raw(t, i + 1) == ":"
+        {
+            accessors(
+                t,
+                i + 2,
+                ty,
+                Arities_put(Arities_put(names, id, 1), cat("with_", id), 2)
+            )
+        }
+        else
+        {
+            accessors(t, i + 1, ty, names)
+        }
+    }
+}
+
+fn signature(t: Tokens, i: Int, d: Text, names: Arities) -> Arities
+{
+    let s = raw(t, i);
+    let ml = d == "ml" && col(t, i) == 1
+        && (
+        raw(t, i + 1) == ":" || (raw(t, i + 1) == "[" && raw(t, i + 4) == ":")
+    );
+    let direct = (
+        (d == "rs" && s == "fn") || ((d == "py" || d == "ex") && s == "def")
+    ) && (raw(t, i + 2) == "(" || raw(t, i + 5) == "(");
+    let special = d == "lisp" && s == "defn" || d == "logo" && s == "to"
+        && col(t, i) == 1;
+    let id = if ml
+    {
+        i
+    }
+    else
+    {
+        i + 1
+    };
+    if !comment(t, i) && (ml || direct || special)
+    {
+        Arities_put(
+            names,
+            raw(t, id),
+            tokenCount(
+                t,
+                if raw(t, id + 3) == "]" || raw(t, id + 3) == ">"
+                {
+                    id + 4
+                }
+                else
+                {
+                    id + 1
+                },
+                d,
+                0
+            )
+        )
+    }
+    else
+    {
+        if s == "struct" && raw(t, i + 2) == "{"
+        {
+            accessors(t, i + 3, raw(t, i + 1), names)
+        }
+        else
+        {
+            names
+        }
+    }
+}
+
+fn signatures(t: Tokens, i: Int, end: Int, d: Text, names: Arities) -> Arities
+{
+    let m = (i + end) / 2;
+    if i >= end
+    {
+        names
+    }
+    else
+    {
+        if end - i == 1
+        {
+            signature(t, i, d, names)
+        }
+        else
+        {
+            signatures(t, m, end, d, signatures(t, i, m, d, names))
+        }
+    }
+}
+
+fn declare(input: Text, d: Text, names: Arities) -> Arities
+{
+    let t = tokens(logical(input), d);
+    signatures(t, 0, Tokens_size(t), d, names)
+}
+
+fn marker(d: Text) -> Text
+{
+    if d == "rs"
+    {
+        "//"
+    }
+    else
+    {
+        if d == "ml"
+        {
+            "--"
+        }
+        else
+        {
+            if d == "lisp" || d == "logo"
+            {
+                ";"
+            }
+            else
+            {
+                "#"
+            }
+        }
+    }
+}
+
+fn notes(t: Tokens, i: Int, end: Int, k: Int, mark: Text) -> Text
+{
+    let m = (i + end) / 2;
+    if i >= end
+    {
+        ""
+    }
+    else
+    {
+        if end - i == 1
+        {
+            if comment(t, i)
+            {
+                join(mark, text_slice(raw(t, i), k, text_len(raw(t, i))), "\n")
+            }
+            else
+            {
+                ""
+            }
+        }
+        else
+        {
+            cat(notes(t, i, m, k, mark), notes(t, m, end, k, mark))
+        }
+    }
+}
+
+fn header(t: Tokens, i: Int, end: Int) -> Text
+{
+    let n = row(t, i);
+    let gap = if i == 0
+    {
+        ""
+    }
+    else
+    {
+        if row(t, i - 1) == n
+        {
+            " "
+        }
+        else
+        {
+            "\n"
+        }
+    };
+    if i >= end
+    {
+        ""
+    }
+    else
+    {
+        join(
+            gap,
+            if comment(t, i)
+            {
+                ""
+            }
+            else
+            {
+                raw(t, i)
+            },
+            header(t, i + 1, end)
+        )
+    }
+}
+
+fn offset(b: Bytes, i: Int, n: Int) -> Int
+{
+    let g = gap(b, i);
+    if n <= 1 || i >= byte_len(b)
+    {
+        i
+    }
+    else
+    {
+        if g > 0
+        {
+            offset(b, i + g, n - 1)
+        }
+        else
+        {
+            offset(b, i + 1, n)
+        }
+    }
+}
+
+fn order(xs: Children, i: Int, fields: Bool, out: Children) -> Children
+{
+    if i == Children_len(xs)
+    {
+        out
+    }
+    else
+    {
+        order(
+            xs,
+            i + 1,
+            fields,
+            if (Node_tag(Children_get(xs, i)) == "field") == fields
+            {
+                Children_push(out, Children_get(xs, i))
+            }
+            else
+            {
+                out
+            }
+        )
+    }
+}
+
+fn canonical(n: Node) -> Node
+{
+    let xs = Node_children(n);
+    if Node_tag(n) == "fn"
+    {
+        with_Node_children(n, order(xs, 0, false, order(xs, 0, true, empty())))
+    }
+    else
+    {
+        n
+    }
+}
+
+fn clean(xs: Children, i: Int, out: Children) -> Children
+{
+    if i == Children_len(xs)
+    {
+        out
+    }
+    else
+    {
+        clean(
+            xs,
+            i + 1,
+            Children_push(out, canonical(normalize(Children_get(xs, i))))
+        )
+    }
+}
+
+fn decoded(h: Formatted, note: Text, decls: Output, start: Int) -> File
+{
+    let pos = join(
+        decimal(start + Output_line(decls) - 1),
+        ":",
+        decimal(Output_column(decls))
+    );
+    if Formatted_error(h) != ""
+    {
+        File("", "", empty(), Formatted_error(h))
+    }
+    else
+    {
+        if Output_message(decls) == ""
+        {
+            File(
+                Formatted_text(h),
+                note,
+                clean(Output_root(decls), 0, empty()),
+                ""
+            )
+        }
+        else
+        {
+            File(
+                "",
+                "",
+                empty(),
+                join(
+                    pos,
+                    ": expected ",
+                    join(Output_message(decls), ", found ", Output_found(decls))
+                )
+            )
+        }
+    }
+}
+
+// Named modules can import procedures whose local names overlap a sibling's.
+// Resolve explicit calls within this file first. Only a bare Logo invocation
+// may need its sibling's arity to establish the end of its arguments.
+fn parseView(src: Bytes, d: Text, names: Arities, named: Bool) -> Output needs {
+    State }
+{
+    let local = named && d == "logo";
+    let defs = if local
+    {
+        initial()
+    }
+    else
+    {
+        names
+    };
+    let v = style(suffix(d));
+    let parsed = parseWith(src, v, defs);
+    if local && Output_message(parsed) != ""
+    {
+        parseWith(src, v, names)
+    }
+    else
+    {
+        parsed
+    }
+}
+
+fn parseWith(src: Bytes, v: Int, names: Arities) -> Output needs { State }
+{
+    let basic = readView(src, v, names, false);
+    if Output_message(basic) == ""
+    {
+        basic
+    }
+    else
+    {
+        extended(
+            src,
+            v,
+            Arities_put(Arities_put(names, "Some", 1), "None", 0),
+            basic
+        )
+    }
+}
+
+fn extended(src: Bytes, v: Int, names: Arities, basic: Output) -> Output needs {
+    State }
+{
+    let newer = readView(src, v, names, true);
+    if Output_message(newer) == "" || Output_line(newer) > Output_line(basic)
+    {
+        newer
+    }
+    else
+    {
+        basic
+    }
+}
+
+fn readUnit(input: Text, d: Text, names: Arities) -> File needs { State }
+{
+    let t = tokens(input, d);
+    let end = Tokens_size(t);
+    let i = body(t, 0, 0);
+    let h = format(header(t, 0, i), "rs");
+    let note = notes(t, 0, end, text_len(marker(d)), "//");
+    let b = utf8(input);
+    let line = row(t, i);
+    if i == end
+    {
+        File(Formatted_text(h), note, empty(), Formatted_error(h))
+    }
+    else
+    {
+        decoded(
+            h,
+            note,
+            parseView(
+                byte_slice(b, offset(b, 0, line), byte_len(b)),
+                d,
+                names,
+                Formatted_text(h) != "\n"
+            ),
+            line
+        )
+    }
+}
+
+fn equal(xs: Children, ys: Children, i: Int) -> Bool
+{
+    Children_len(xs) == Children_len(ys)
+        && (
+        i >= Children_len(xs)
+            || (
+            same(Children_get(xs, i), Children_get(ys, i))
+                && equal(xs, ys, i + 1)
+        )
+    )
+}
+
+fn same(a: Node, b: Node) -> Bool
+{
+    Node_tag(a) == Node_tag(b) && Node_value(a) == Node_value(b)
+        && equal(Node_children(a), Node_children(b), 0)
+}
+
+fn verify(source: File, result: Formatted, d: Text, names: Arities) -> Formatted
+    needs { State }
+{
+    let parsed = readUnit(logical(Formatted_text(result)), d, names);
+    if Formatted_error(result) != ""
+    {
+        result
+    }
+    else
+    {
+        if File_issue(parsed) != ""
+        {
+            Formatted("", cat("generated source: ", File_issue(parsed)))
+        }
+        else
+        {
+            if File_header(source) != File_header(parsed)
+                || File_notes(source) != File_notes(parsed)
+                || !equal(File_nodes(source), File_nodes(parsed), 0)
+            {
+                Formatted(
+                    "",
+                    "conversion would change the syntax tree or comments"
+                )
+            }
+            else
+            {
+                result
+            }
+        }
+    }
+}
+
+fn convert(input: Text, d: Text, to: Text, names: Arities) -> Formatted needs {
+    State }
+{
+    let source = readUnit(logical(input), d, names);
+    let note = File_notes(source);
+    let comments = if note == ""
+    {
+        ""
+    }
+    else
+    {
+        notes(
+            tokens(note, "rs"),
+            0,
+            Tokens_size(tokens(note, "rs")),
+            2,
+            marker(to)
+        )
+    };
+    let h = File_header(source);
+    if File_issue(source) != ""
+    {
+        Formatted("", File_issue(source))
+    }
+    else
+    {
+        verify(
+            source,
+            format(
+                join(
+                    comments,
+                    h,
+                    emit(File_nodes(source), 0, style(suffix(to)))
+                ),
+                to
+            ),
+            to,
+            names
+        )
+    }
+}

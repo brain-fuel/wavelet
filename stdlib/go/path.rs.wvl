@@ -1,0 +1,8 @@
+foreign GoPath "go:path"
+{
+    fn Base(Text) -> Text
+    fn Clean(Text) -> Text
+    fn Dir(Text) -> Text
+    fn Ext(Text) -> Text
+    fn IsAbs(Text) -> Bool
+}

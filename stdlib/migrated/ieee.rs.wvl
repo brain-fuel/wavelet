@@ -209,7 +209,8 @@ fn nearest(n: Int, d: Int) -> Int
 {
     let q = divide(n, d);
     let twice = shifted(remainder(n, d), 1);
-    if less(d, twice) || (equal(twice, d) && equal(remainder(q, integer(2)), integer(1)))
+    if less(d, twice)
+        || (equal(twice, d) && equal(remainder(q, integer(2)), integer(1)))
     {
         plus(q, integer(1))
     }
@@ -304,7 +305,9 @@ fn signed(n: Int, d: Int, p: Int, bias: Int, width: Int) -> Int
     }
     else
     {
-        fail("float conversion requires two integers with a nonzero denominator")
+        fail(
+            "float conversion requires two integers with a nonzero denominator"
+        )
     }
 }
 

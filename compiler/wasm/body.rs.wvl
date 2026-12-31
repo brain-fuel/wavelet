@@ -186,7 +186,8 @@ fn register(out: Buffer, frame: Frame, r: Int) -> Buffer needs { State }
     expression(out, frame, Ops_get(code, r))
 }
 
-fn arguments(out: Buffer, frame: Frame, regs: Regs, i: Int) -> Buffer needs { State }
+fn arguments(out: Buffer, frame: Frame, regs: Regs, i: Int) -> Buffer needs {
+    State }
 {
     if i == Regs_len(regs)
     {
@@ -198,7 +199,8 @@ fn arguments(out: Buffer, frame: Frame, regs: Regs, i: Int) -> Buffer needs { St
     }
 }
 
-fn branch(out: Buffer, frame: Frame, k: Text, regs: Regs) -> Buffer needs { State }
+fn branch(out: Buffer, frame: Frame, k: Text, regs: Regs) -> Buffer needs {
+    State }
 {
     let predicate = register(out, frame, Regs_get(regs, 0));
     let start = trio(predicate, 167, 4, 126);
@@ -296,7 +298,8 @@ fn guard(out: Buffer, ty: Text, i: Int) -> Buffer needs { State }
     }
 }
 
-fn roots(out: Buffer, frame: Frame, seq: Roots, i: Int, slot: Int) -> Buffer needs { State }
+fn roots(out: Buffer, frame: Frame, seq: Roots, i: Int, slot: Int) -> Buffer
+    needs { State }
 {
     if i == Roots_len(seq)
     {
@@ -308,8 +311,14 @@ fn roots(out: Buffer, frame: Frame, seq: Roots, i: Int, slot: Int) -> Buffer nee
     }
 }
 
-fn execute_root(out: Buffer, frame: Frame, seq: Roots, i: Int, slot: Int, root: Root) -> Buffer
-    needs { State }
+fn execute_root(
+    out: Buffer,
+    frame: Frame,
+    seq: Roots,
+    i: Int,
+    slot: Int,
+    root: Root
+) -> Buffer needs { State }
 {
     let value = register(out, frame, Root_register(root));
     let kind = Root_action(root);
@@ -321,7 +330,10 @@ fn execute_root(out: Buffer, frame: Frame, seq: Roots, i: Int, slot: Int, root: 
     {
         Root_name(root)
     };
-    let assigned = with_Frame_locals(frame, FlagsByName_put(Frame_locals(frame), key, slot));
+    let assigned = with_Frame_locals(
+        frame,
+        FlagsByName_put(Frame_locals(frame), key, slot)
+    );
     if kind == "requires" || kind == "ensures"
     {
         roots(trap_if(put(value, 80)), frame, seq, i + 1, slot)
@@ -332,7 +344,8 @@ fn execute_root(out: Buffer, frame: Frame, seq: Roots, i: Int, slot: Int, root: 
     }
 }
 
-fn body(out: Buffer, p: Procedure, table: FlagsByName, base: Int) -> Buffer needs { State }
+fn body(out: Buffer, p: Procedure, table: FlagsByName, base: Int) -> Buffer
+    needs { State }
 {
     let block = Procedure_block(p);
     let seq = Block_roots(block);

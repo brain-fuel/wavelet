@@ -1,0 +1,13 @@
+module LayerLabels
+
+import Geography (
+    describe
+)
+
+export
+    label
+
+fn label(name: Text) -> Text
+{
+    describe(name)
+}

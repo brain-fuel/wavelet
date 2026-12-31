@@ -52,7 +52,8 @@ struct Copy
 
 // To prove a declared dependency, compare every pair of successful exits
 // under two independent initial states with equal declared inputs.
-fn compare_paths(p: Proof, old: Table, exits: Exits, items: Dependencies) -> Proof
+fn compare_paths(p: Proof, old: Table, exits: Exits, items: Dependencies) ->
+    Proof
 {
     let seed = Copy(old, Table_empty(), Proof_symbols(p), "", exits);
     let copy = duplicate(seed, Proof_symbols(p), 0);
@@ -84,9 +85,18 @@ fn extend(c: Copy, params: Params, i: Int, param: Param) -> Copy
     {
         space(Copy_bindings(c), pair)
     };
-    let next = Params_push(Copy_symbols(c), Param(cat("second.", key), Param_sort(param)));
+    let next = Params_push(
+        Copy_symbols(c),
+        Param(cat("second.", key), Param_sort(param))
+    );
     duplicate(
-        Copy(Copy_old(c), Table_put(Copy_other(c), key, x), next, bindings, Copy_exits(c)),
+        Copy(
+            Copy_old(c),
+            Table_put(Copy_other(c), key, x),
+            next,
+            bindings,
+            Copy_exits(c)
+        ),
         params,
         i + 1
     )
@@ -105,7 +115,12 @@ fn inputs(c: Copy, keys: Words, i: Int, out: Words) -> Words
     }
     else
     {
-        inputs(c, keys, i + 1, Words_push(out, equal_values(c, Words_get(keys, i))))
+        inputs(
+            c,
+            keys,
+            i + 1,
+            Words_push(out, equal_values(c, Words_get(keys, i)))
+        )
     }
 }
 
@@ -122,7 +137,12 @@ fn rename(c: Copy, facts: Words, i: Int, out: Words) -> Words
     }
     else
     {
-        rename(c, facts, i + 1, Words_push(out, substitute(c, Words_get(facts, i))))
+        rename(
+            c,
+            facts,
+            i + 1,
+            Words_push(out, substitute(c, Words_get(facts, i)))
+        )
     }
 }
 
@@ -160,7 +180,14 @@ fn pairs(p: Proof, c: Copy, key: Text, same: Words, i: Int, j: Int) -> Proof
         else
         {
             pairs(
-                compare(p, c, key, same, Exits_get(Copy_exits(c), i), Exits_get(Copy_exits(c), j)),
+                compare(
+                    p,
+                    c,
+                    key,
+                    same,
+                    Exits_get(Copy_exits(c), i),
+                    Exits_get(Copy_exits(c), j)
+                ),
                 c,
                 key,
                 same,
@@ -171,7 +198,8 @@ fn pairs(p: Proof, c: Copy, key: Text, same: Words, i: Int, j: Int) -> Proof
     }
 }
 
-fn compare(p: Proof, c: Copy, key: Text, same: Words, left: Exit, right: Exit) -> Proof
+fn compare(p: Proof, c: Copy, key: Text, same: Words, left: Exit, right: Exit)
+    -> Proof
 {
     let path = rename(c, Exit_path(right), 0, Exit_path(left));
     let pred = binary(
@@ -179,5 +207,11 @@ fn compare(p: Proof, c: Copy, key: Text, same: Words, left: Exit, right: Exit) -
         Table_get(Exit_env(left), key),
         substitute(c, Table_get(Exit_env(right), key))
     );
-    prove(p, Exit_loc(right), cat("depends ", key), combine(path, same, 0), pred)
+    prove(
+        p,
+        Exit_loc(right),
+        cat("depends ", key),
+        combine(path, same, 0),
+        pred
+    )
 }

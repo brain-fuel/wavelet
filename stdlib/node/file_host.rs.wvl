@@ -1,0 +1,4 @@
+foreign FileHost "wavelet-node/host.mjs"
+{
+    fn resource(Text) -> Text
+}

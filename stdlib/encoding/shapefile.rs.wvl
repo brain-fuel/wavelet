@@ -73,7 +73,8 @@ struct Summary
 
 fn big(v: View, i: Int) -> Int
 {
-    ((octet(v, i) * 256 + octet(v, i + 1)) * 256 + octet(v, i + 2)) * 256 + octet(v, i + 3)
+    ((octet(v, i) * 256 + octet(v, i + 1)) * 256 + octet(v, i + 2)) * 256 +
+        octet(v, i + 3)
 }
 
 fn little(v: View, i: Int) -> Int
@@ -119,13 +120,15 @@ fn box(v: View, i: Int) -> Bounds
 fn inside(b: Bounds, x: Int, y: Int) -> Bool
 {
     finite(x) && finite(y) && order(x) >= order(Bounds_left(b))
-        && order(x) <= order(Bounds_right(b)) && order(y) >= order(Bounds_bottom(b))
+        && order(x) <= order(Bounds_right(b))
+        && order(y) >= order(Bounds_bottom(b))
         && order(y) <= order(Bounds_top(b))
 }
 
 fn ordered(b: Bounds) -> Bool
 {
-    inside(b, Bounds_left(b), Bounds_bottom(b)) && inside(b, Bounds_right(b), Bounds_top(b))
+    inside(b, Bounds_left(b), Bounds_bottom(b))
+        && inside(b, Bounds_right(b), Bounds_top(b))
 }
 
 fn headerError(v: View, k: Int, b: Bounds) -> Text
@@ -194,7 +197,8 @@ fn coordinates(x: Int, y: Int) -> Point
 
 fn same(a: Point, b: Point) -> Bool
 {
-    order(Point_x(a)) == order(Point_x(b)) && order(Point_y(a)) == order(Point_y(b))
+    order(Point_x(a)) == order(Point_x(b))
+        && order(Point_y(a)) == order(Point_y(b))
 }
 
 fn within(v: View, b: Bounds, i: Int, end: Int) -> Bool
@@ -207,11 +211,13 @@ fn within(v: View, b: Bounds, i: Int, end: Int) -> Bool
     {
         if end - i > 64
         {
-            within(v, b, i, i + (end - i) / 2) && within(v, b, i + (end - i) / 2, end)
+            within(v, b, i, i + (end - i) / 2)
+                && within(v, b, i + (end - i) / 2, end)
         }
         else
         {
-            inside(b, real(v, 16 * i), real(v, 16 * i + 8)) && within(v, b, i + 1, end)
+            inside(b, real(v, 16 * i), real(v, 16 * i + 8))
+                && within(v, b, i + 1, end)
         }
     }
 }
@@ -231,7 +237,8 @@ fn split(r: Record, i: Int) -> Int
 fn part(r: Record, i: Int) -> View
 {
     let v = Record_body(r);
-    if Record_error(r) != "" || i < 0 || i >= Record_parts(r) || i > View_length(v) / 4
+    if Record_error(r) != "" || i < 0 || i >= Record_parts(r)
+        || i > View_length(v) / 4
     {
         window(v, 0, -1)
     }
@@ -365,8 +372,8 @@ fn decode(h: Header, v: View, id: Int, end: Int, budget: Int) -> Record
 fn record(h: Header, offset: Int, id: Int, budget: Int) -> Record
 {
     let v = Header_file(h);
-    if Header_error(h) != "" || offset < 100 || !available(v, offset, 8) || id <= 0
-        || id != big(v, offset) || budget < 0
+    if Header_error(h) != "" || offset < 100 || !available(v, offset, 8)
+        || id <= 0 || id != big(v, offset) || budget < 0
     {
         Record(window(v, 0, -1), offset, id, 0, 0, 0, "invalid record header")
     }
@@ -385,7 +392,8 @@ fn body(h: Header, pos: Int, id: Int, budget: Int, size: Int) -> Record
 fn count(h: Header, budget: Int, s: Summary, remaining: Int) -> Summary
 {
     let pos = Summary_offset(s);
-    if remaining <= 0 || Summary_error(s) != "" || pos == View_length(Header_file(h))
+    if remaining <= 0 || Summary_error(s) != ""
+        || pos == View_length(Header_file(h))
     {
         s
     }
@@ -393,7 +401,12 @@ fn count(h: Header, budget: Int, s: Summary, remaining: Int) -> Summary
     {
         if remaining > 64
         {
-            count(h, budget, count(h, budget, s, remaining / 2), remaining - remaining / 2)
+            count(
+                h,
+                budget,
+                count(h, budget, s, remaining / 2),
+                remaining - remaining / 2
+            )
         }
         else
         {
@@ -402,7 +415,12 @@ fn count(h: Header, budget: Int, s: Summary, remaining: Int) -> Summary
                 budget,
                 s,
                 remaining,
-                record(h, pos, Summary_records(s) + 1, budget - Summary_points(s))
+                record(
+                    h,
+                    pos,
+                    Summary_records(s) + 1,
+                    budget - Summary_points(s)
+                )
             )
         }
     }

@@ -1,6 +1,7 @@
 module LawUnit
 
 import LawRules (
+    spec_exactKind,
     spec_integral,
     spec_builtin
 )
@@ -48,8 +49,12 @@ export
     prefix,
     path,
     unitName,
+    upcoming,
     readType,
     kind,
+    visible,
+    conflicts,
+    hasField,
     functionAt,
     fieldAt,
     addFunction,
@@ -80,7 +85,8 @@ struct Cursor
     index: Int,
     problem: Text,
     helpers: Names,
-    code: Text
+    code: Text,
+    instance: Text
 }
 
 struct Field
@@ -94,6 +100,8 @@ type Fields = Vec<Field>
 struct TypeDef
 {
     name: Text,
+    source: Text,
+    tagPrefix: Text,
     shape: Text,
     fields: Fields
 }
@@ -113,9 +121,12 @@ type Functions = Vec<Signature>
 struct Scope
 {
     types: Types,
+    history: Types,
     functions: Functions,
     imports: Names,
-    floats: Bool
+    pending: Functions,
+    indexed: Bool,
+    total: Bool
 }
 
 struct ReadType
@@ -132,12 +143,20 @@ struct Declaration
 
 fn emptyUnit() -> Scope
 {
-    Scope(Types_empty(), Functions_empty(), Names_empty(), false)
+    Scope(
+        Types_empty(),
+        Types_empty(),
+        Functions_empty(),
+        Names_empty(),
+        Functions_empty(),
+        false,
+        false
+    )
 }
 
 fn start(source: Text) -> Cursor
 {
-    Cursor(tokens(source, "lawspec"), 0, "", Names_empty(), "")
+    Cursor(tokens(source, "lawspec"), 0, "", Names_empty(), "", "")
 }
 
 fn ok(c: Cursor) -> Bool
@@ -223,7 +242,8 @@ fn adjacent(c: Cursor) -> Bool
 {
     let ts = Cursor_stream(c);
     let i = Cursor_index(c);
-    row(ts, i) == row(ts, i + 1) && col(ts, i) + text_len(next(c)) == col(ts, i + 1)
+    row(ts, i) == row(ts, i + 1)
+        && col(ts, i) + text_len(next(c)) == col(ts, i + 1)
 }
 
 fn triple(c: Cursor) -> Bool
@@ -244,7 +264,7 @@ fn digits(s: Text, i: Int) -> Bool
 
 fn number(s: Text) -> Bool
 {
-    text_len(s) > 0 && text_len(s) <= 18 && digits(s, 0)
+    text_len(s) > 0 && digits(s, 0)
 }
 
 fn integer(s: Text, i: Int, n: Int) -> Int
@@ -255,7 +275,7 @@ fn integer(s: Text, i: Int, n: Int) -> Int
     }
     else
     {
-        integer(s, i + 1, n * 10 + char_code(text_at(s, i)) - 48)
+        integer(s, i + 1, n * 10 + (char_code(text_at(s, i)) - 48))
     }
 }
 
@@ -298,7 +318,26 @@ fn comma(a: Text, b: Text) -> Text
 
 fn native(s: Text) -> Text
 {
-    if spec_integral(s) || s == "integer" || s == "Unit"
+    if prefix(s, "Lleft_") || prefix(s, "Lright_")
+    {
+        native(inner(s))
+    }
+    else
+    {
+        if spec_exactKind(s) || s == "@clamp" || s == "@word"
+        {
+            "Exact"
+        }
+        else
+        {
+            nativeSimple(s)
+        }
+    }
+}
+
+fn nativeSimple(s: Text) -> Text
+{
+    if spec_integral(s) || s == "@count" || s == "integer" || s == "Unit"
     {
         "Int"
     }
@@ -316,6 +355,32 @@ fn native(s: Text) -> Text
 }
 
 fn inner(s: Text) -> Text
+{
+    if prefix(s, "Set_")
+    {
+        text_slice(s, 4, text_len(s))
+    }
+    else
+    {
+        if prefix(s, "Lleft_")
+        {
+            text_slice(s, 6, text_len(s))
+        }
+        else
+        {
+            if prefix(s, "Lright_")
+            {
+                text_slice(s, 7, text_len(s))
+            }
+            else
+            {
+                baseType(s)
+            }
+        }
+    }
+}
+
+fn baseType(s: Text) -> Text
 {
     if prefix(s, "Maybe_")
     {
@@ -336,7 +401,8 @@ fn inner(s: Text) -> Text
 
 fn typeKnown(u: Scope, s: Text) -> Bool
 {
-    spec_builtin(s) || TypeDef_name(kind(u, s)) != "" || (inner(s) != "" && typeKnown(u, inner(s)))
+    spec_builtin(s) || TypeDef_name(visible(u, s)) != ""
+        || (inner(s) != "" && typeKnown(u, inner(s)))
 }
 
 fn lookup(xs: Fields, n: Text, i: Int) -> Text
@@ -367,7 +433,7 @@ fn dataAt(ts: Types, n: Text, i: Int) -> TypeDef
 {
     if i == Types_len(ts)
     {
-        TypeDef("", "", Fields_empty())
+        TypeDef("", "", "", "", Fields_empty())
     }
     else
     {
@@ -382,6 +448,30 @@ fn dataAt(ts: Types, n: Text, i: Int) -> TypeDef
     }
 }
 
+fn visible(u: Scope, n: Text) -> TypeDef
+{
+    sourceAt(Scope_types(u), n, 0)
+}
+
+fn sourceAt(ts: Types, n: Text, i: Int) -> TypeDef
+{
+    if i == Types_len(ts)
+    {
+        TypeDef("", "", "", "", Fields_empty())
+    }
+    else
+    {
+        if TypeDef_source(Types_get(ts, i)) == n
+        {
+            Types_get(ts, i)
+        }
+        else
+        {
+            sourceAt(ts, n, i + 1)
+        }
+    }
+}
+
 fn kind(u: Scope, n: Text) -> TypeDef
 {
     dataAt(Scope_types(u), n, 0)
@@ -389,14 +479,28 @@ fn kind(u: Scope, n: Text) -> TypeDef
 
 fn fieldAt(u: Scope, t: Text, n: Text) -> Text
 {
-    let d = kind(u, t);
-    if TypeDef_shape(d) == "record"
+    let d = dataAt(Scope_history(u), t, 0);
+    if prefix(t, "Pair_") && (n == "first" || n == "second")
     {
-        member(TypeDef_fields(d), n)
+        if n == "first"
+        {
+            firstType(t)
+        }
+        else
+        {
+            secondType(t)
+        }
     }
     else
     {
-        ""
+        if TypeDef_shape(d) == "record"
+        {
+            member(TypeDef_fields(d), n)
+        }
+        else
+        {
+            ""
+        }
     }
 }
 
@@ -421,12 +525,22 @@ fn functionAt(fs: Functions, n: Text, i: Int) -> Signature
 
 fn signature(u: Scope, n: Text) -> Signature
 {
-    functionAt(Scope_functions(u), n, 0)
+    let f = functionAt(Scope_functions(u), n, 0);
+    if Signature_name(f) == ""
+        || (Scope_total(u) && prefix(Signature_target(f), "bind_"))
+    {
+        functionAt(Scope_pending(u), n, 0)
+    }
+    else
+    {
+        f
+    }
 }
 
 fn hasName(u: Scope, n: Text) -> Bool
 {
-    typeKnown(u, n) || Signature_name(signature(u, n)) != ""
+    typeKnown(u, n)
+        || Signature_name(functionAt(Scope_functions(u), n, 0)) != ""
 }
 
 fn addFunction(u: Scope, s: Signature) -> Scope
@@ -436,7 +550,7 @@ fn addFunction(u: Scope, s: Signature) -> Scope
 
 fn binary(t: Text) -> Bool
 {
-    prefix(t, "Pair_") || prefix(t, "Either_")
+    prefix(t, "Pair_") || prefix(t, "Either_") || prefix(t, "KeyVal_")
 }
 
 fn leftStart(t: Text) -> Int
@@ -510,7 +624,8 @@ fn readType(u: Scope, c: Cursor) -> ReadType
     }
     else
     {
-        if ok(c) && (next(c) == "Either" || next(c) == "Pair")
+        if ok(c)
+            && (next(c) == "Either" || next(c) == "Pair" || next(c) == "KeyVal")
         {
             compound(u, next(c), readType(u, take(c, 1)))
         }
@@ -530,21 +645,90 @@ fn simpleType(u: Scope, c: Cursor) -> ReadType
     }
     else
     {
-        if n == "Maybe" || n == "List"
+        if n == "Maybe" || n == "List" || n == "Set"
         {
             container(n, readType(u, take(c, 1)))
         }
         else
         {
-            if typeKnown(u, n)
+            if spec_builtin(n) || TypeDef_name(visible(u, n)) != ""
             {
-                ReadType(take(c, 1), n)
+                ReadType(
+                    take(c, 1),
+                    if spec_builtin(n)
+                    {
+                        n
+                    }
+                    else
+                    {
+                        TypeDef_name(visible(u, n))
+                    }
+                )
             }
             else
             {
-                ReadType(fail(c, cat("unknown type ", n)), "")
+                if !contains(Scope_imports(u), native(n), 0)
+                    && laterData(take(c, 1), n)
+                {
+                    ReadType(take(c, 1), n)
+                }
+                else
+                {
+                    ReadType(fail(c, cat("unknown type ", n)), "")
+                }
             }
         }
+    }
+}
+
+fn laterData(c: Cursor, n: Text) -> Bool
+{
+    let pos = upcoming(c, n);
+    ok(pos) && (next(pos) == "type" || next(pos) == "handle")
+}
+
+fn upcoming(c: Cursor, n: Text) -> Cursor
+{
+    seekDeclaration(c, n, Tokens_size(Cursor_stream(c)))
+}
+
+fn seekDeclaration(c: Cursor, n: Text, limit: Int) -> Cursor
+{
+    let i = Cursor_index(c);
+    let word = next(c);
+    if !ok(c) || i >= limit || word == ""
+        || (word == "end" && at(c, 1) == "unit")
+        || wantedDeclaration(c, word, n)
+    {
+        c
+    }
+    else
+    {
+        if limit - i > 64
+        {
+            seekDeclaration(
+                seekDeclaration(c, n, i + (limit - i) / 2),
+                n,
+                limit
+            )
+        }
+        else
+        {
+            seekDeclaration(take(c, 1), n, limit)
+        }
+    }
+}
+
+fn wantedDeclaration(c: Cursor, word: Text, n: Text) -> Bool
+{
+    if n == ""
+    {
+        word == "function" && at(c, 2) == "("
+    }
+    else
+    {
+        (word == "handle" || (word == "type" && at(c, 2) == "is"))
+            && at(c, 1) == n
     }
 }
 
@@ -557,7 +741,8 @@ fn readData(u: Scope, c: Cursor) -> Declaration
 {
     let n = at(c, 1);
     let rest = checkedName(take(c, 1));
-    if hasName(u, n) || prefix(n, "List_") || prefix(n, "Maybe_") || binary(n)
+    if hasName(u, n) || prefix(n, "List_") || prefix(n, "Maybe_")
+        || prefix(n, "Set_") || binary(n)
     {
         Declaration(fail(c, cat("duplicate or reserved type ", n)), u)
     }
@@ -565,7 +750,7 @@ fn readData(u: Scope, c: Cursor) -> Declaration
     {
         if next(c) == "handle"
         {
-            declare(u, rest, TypeDef(n, "handle", Fields_empty()))
+            declare(u, rest, definition(u, n, "handle", Fields_empty()))
         }
         else
         {
@@ -578,7 +763,12 @@ fn body(u: Scope, c: Cursor, n: Text) -> Declaration
 {
     if next(c) == "a"
     {
-        recordFields(u, want(want(take(c, 1), "record"), "{"), n, Fields_empty())
+        recordFields(
+            u,
+            want(want(take(c, 1), "record"), "{"),
+            n,
+            Fields_empty()
+        )
     }
     else
     {
@@ -597,7 +787,11 @@ fn recordFields(u: Scope, c: Cursor, n: Text, fs: Fields) -> Declaration
     {
         if key == "}" && Fields_len(fs) > 0
         {
-            declare(u, want(want(take(c, 1), "end"), "type"), TypeDef(n, "record", fs))
+            declare(
+                u,
+                want(want(take(c, 1), "end"), "type"),
+                definition(u, n, "record", fs)
+            )
         }
         else
         {
@@ -607,13 +801,20 @@ fn recordFields(u: Scope, c: Cursor, n: Text, fs: Fields) -> Declaration
             }
             else
             {
-                recordField(u, n, fs, key, readType(u, want(want(checkedName(c), "of"), "type")))
+                recordField(
+                    u,
+                    n,
+                    fs,
+                    key,
+                    readType(u, want(want(checkedName(c), "of"), "type"))
+                )
             }
         }
     }
 }
 
-fn recordField(u: Scope, n: Text, fs: Fields, key: Text, t: ReadType) -> Declaration
+fn recordField(u: Scope, n: Text, fs: Fields, key: Text, t: ReadType) ->
+    Declaration
 {
     let c = ReadType_rest(t);
     recordFields(
@@ -642,11 +843,12 @@ fn constructors(u: Scope, c: Cursor, n: Text, fs: Fields) -> Declaration
     {
         if key == "end" && Fields_len(fs) > 0
         {
-            declare(u, want(take(c, 1), "type"), TypeDef(n, "enum", fs))
+            declare(u, want(take(c, 1), "type"), definition(u, n, "enum", fs))
         }
         else
         {
-            if hasName(u, key) || key == n || key == "end"
+            if hasName(u, key) || hasField(fs, key, 0) || key == n
+                || key == "end"
             {
                 Declaration(fail(c, cat("invalid constructor ", key)), u)
             }
@@ -658,7 +860,8 @@ fn constructors(u: Scope, c: Cursor, n: Text, fs: Fields) -> Declaration
     }
 }
 
-fn constructor(u: Scope, c: Cursor, n: Text, fs: Fields, key: Text) -> Declaration
+fn constructor(u: Scope, c: Cursor, n: Text, fs: Fields, key: Text) ->
+    Declaration
 {
     let value = if next(c) == "of"
     {
@@ -669,10 +872,74 @@ fn constructor(u: Scope, c: Cursor, n: Text, fs: Fields, key: Text) -> Declarati
         ReadType(c, "")
     };
     let field = Field(key, ReadType_ty(value));
-    constructors(addTag(u, n, field), ReadType_rest(value), n, Fields_push(fs, field))
+    constructors(u, ReadType_rest(value), n, Fields_push(fs, field))
 }
 
-fn addTag(u: Scope, ty: Text, tag: Field) -> Scope
+fn hasField(fs: Fields, n: Text, i: Int) -> Bool
+{
+    i < Fields_len(fs)
+        && (Field_name(Fields_get(fs, i)) == n || hasField(fs, n, i + 1))
+}
+
+fn conflicts(u: Scope, fs: Fields, i: Int) -> Bool
+{
+    i < Fields_len(fs)
+        && (
+        hasName(u, Field_name(Fields_get(fs, i))) || conflicts(u, fs, i + 1)
+    )
+}
+
+fn overlapping(a: Fields, b: Fields, i: Int) -> Bool
+{
+    i < Fields_len(a)
+        && (
+        hasField(b, Field_name(Fields_get(a, i)), 0) || overlapping(a, b, i + 1)
+    )
+}
+
+fn usedTag(ts: Types, fs: Fields, i: Int) -> Bool
+{
+    if i == Types_len(ts)
+    {
+        false
+    }
+    else
+    {
+        (
+            TypeDef_shape(Types_get(ts, i)) == "enum"
+                && overlapping(fs, TypeDef_fields(Types_get(ts, i)), 0)
+        ) || usedTag(ts, fs, i + 1)
+    }
+}
+
+fn freshName(ts: Types, n: Text, i: Int) -> Text
+{
+    if TypeDef_name(dataAt(ts, n, 0)) == ""
+    {
+        n
+    }
+    else
+    {
+        freshName(ts, join("U", decimal(i), cat("_", n)), i + 1)
+    }
+}
+
+fn definition(u: Scope, n: Text, shape: Text, fs: Fields) -> TypeDef
+{
+    let ts = Scope_history(u);
+    let i = Types_len(ts);
+    let tags = if shape == "enum" && usedTag(ts, fs, 0)
+    {
+        join("Tag", decimal(i), "_")
+    }
+    else
+    {
+        "Tag_"
+    };
+    TypeDef(freshName(ts, n, i), n, tags, shape, fs)
+}
+
+fn addTag(u: Scope, ty: TypeDef, tag: Field) -> Scope
 {
     let key = Field_name(tag);
     let args = if Field_ty(tag) == ""
@@ -683,7 +950,10 @@ fn addTag(u: Scope, ty: Text, tag: Field) -> Scope
     {
         Fields_push(Fields_empty(), Field("", Field_ty(tag)))
     };
-    addFunction(u, Signature(key, args, ty, cat("Tag_", key)))
+    addFunction(
+        u,
+        Signature(key, args, TypeDef_name(ty), cat(TypeDef_tagPrefix(ty), key))
+    )
 }
 
 fn includeType(u: Scope, d: TypeDef) -> Scope
@@ -691,7 +961,7 @@ fn includeType(u: Scope, d: TypeDef) -> Scope
     let more = with_Scope_types(u, Types_push(Scope_types(u), d));
     if TypeDef_shape(d) == "enum"
     {
-        includeTags(more, TypeDef_name(d), TypeDef_fields(d), 0)
+        includeTags(more, d, TypeDef_fields(d), 0)
     }
     else
     {
@@ -699,7 +969,7 @@ fn includeType(u: Scope, d: TypeDef) -> Scope
     }
 }
 
-fn includeTags(u: Scope, ty: Text, tags: Fields, i: Int) -> Scope
+fn includeTags(u: Scope, ty: TypeDef, tags: Fields, i: Int) -> Scope
 {
     if i == Fields_len(tags)
     {
@@ -714,13 +984,20 @@ fn includeTags(u: Scope, ty: Text, tags: Fields, i: Int) -> Scope
 fn declare(u: Scope, c: Cursor, t: TypeDef) -> Declaration
 {
     let n = TypeDef_name(t);
-    let added = with_Scope_types(u, Types_push(Scope_types(u), t));
-    let imported = with_Scope_imports(added, Names_push(Scope_imports(added), native(n)));
+    let saved = with_Scope_history(u, Types_push(Scope_history(u), t));
+    let added = includeType(saved, t);
+    let imported = with_Scope_imports(
+        added,
+        Names_push(Scope_imports(added), native(n))
+    );
     Declaration(
         c,
         if TypeDef_shape(t) == "record"
         {
-            addFunction(imported, Signature(n, TypeDef_fields(t), n, native(n)))
+            addFunction(
+                imported,
+                Signature(TypeDef_source(t), TypeDef_fields(t), n, native(n))
+            )
         }
         else
         {

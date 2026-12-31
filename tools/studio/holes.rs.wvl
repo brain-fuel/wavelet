@@ -51,7 +51,8 @@ fn search(s: Text, lo: Int, hi: Int) -> Int
     {
         if hi - lo == 1
         {
-            if char_code(text_at(s, lo)) == 63 && letter(char_code(text_at(s, lo + 1)))
+            if char_code(text_at(s, lo)) == 63
+                && letter(char_code(text_at(s, lo + 1)))
             {
                 lo
             }
@@ -145,7 +146,10 @@ fn hint(name: Text, ty: Text) -> Text
     }
     else
     {
-        text_concat(text_concat("Choose a value of type ", ty), " or write your own expression.")
+        text_concat(
+            text_concat("Choose a value of type ", ty),
+            " or write your own expression."
+        )
     }
 }
 
@@ -158,8 +162,10 @@ fn main() -> Int
     let done = holeEnd(text, other);
     let ok = first == 2 && end == 7 && other == 10 && done == text_len(text)
         && nextHole(text, done) == first && nextHole("?1 ??", 0) == -1;
-    if ok && action(true, text, 0) == "goals" && action(false, text, 0) == "select"
-        && action(false, "inc(41)", 0) == "lesson" && action(false, "", 0) == "lesson"
+    if ok && action(true, text, 0) == "goals"
+        && action(false, text, 0) == "select"
+        && action(false, "inc(41)", 0) == "lesson"
+        && action(false, "", 0) == "lesson"
     {
         42
     }

@@ -1,0 +1,53 @@
+module BrowserStorage
+
+import StorageHost (
+    storageReadInt,
+    storageWriteInt,
+    storageReadText,
+    storageWriteText,
+    storageRemove
+)
+
+export
+    readInt,
+    writeInt,
+    readText,
+    writeText,
+    removeItem
+
+// The origin owns the data. A stable application scope separates keys
+// across projects and schema versions. The fallback belongs to the caller.
+fn readInt(scope: Text, key: Text, minimum: Int, maximum: Int, fallback: Int) ->
+    Int
+{
+    let value = storageReadInt(scope, key, fallback);
+    if value >= minimum && value <= maximum
+    {
+        value
+    }
+    else
+    {
+        fallback
+    }
+}
+
+fn writeInt(scope: Text, key: Text, value: Int) -> Bool
+{
+    storageWriteInt(scope, key, value)
+}
+
+fn readText(scope: Text, key: Text, fallback: Text) -> Text
+{
+    storageReadText(scope, key, fallback)
+}
+
+fn writeText(scope: Text, key: Text, value: Text) -> Bool
+{
+    storageWriteText(scope, key, value)
+}
+
+// Removing a missing key succeeds. A denied operation returns false.
+fn removeItem(scope: Text, key: Text) -> Bool
+{
+    storageRemove(scope, key)
+}

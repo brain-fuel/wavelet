@@ -1,21 +1,44 @@
 module LawRules
 
 export
+    Data_DrawKind,
     LawVerdict,
     lawCase1,
     lawCase2,
     lawCase3,
     lawCase4,
     lawCase5,
+    lawCase6,
+    lawCase7,
+    lawCase8,
+    lawCase9,
     spec_integral,
+    spec_exactKind,
     spec_builtin,
     spec_literalType,
+    spec_narrowTarget,
+    spec_fitsTarget,
     spec_numeric,
     spec_matches,
     spec_maybeOf,
     spec_listOf,
     spec_precedence,
-    spec_realOp
+    spec_realOp,
+    spec_drawKind,
+    spec_listTest,
+    spec_listTransform
+
+enum Data_DrawKind
+{
+    Tag_DrawNumber,
+    Tag_DrawTruth,
+    Tag_DrawText,
+    Tag_DrawReal,
+    Tag_DrawWide,
+    Tag_DrawBig,
+    Tag_DrawWord,
+    Tag_DrawData
+}
 
 enum LawVerdict
 {
@@ -24,52 +47,120 @@ enum LawVerdict
     LawDiscarded
 }
 
+fn lawEqual_DrawKind(x: Data_DrawKind, y: Data_DrawKind) -> Bool
+{
+    cases(
+        x,
+        Tag_DrawNumber(), cases(y, Tag_DrawNumber(), true, _, false),
+        Tag_DrawTruth(), cases(y, Tag_DrawTruth(), true, _, false),
+        Tag_DrawText(), cases(y, Tag_DrawText(), true, _, false),
+        Tag_DrawReal(), cases(y, Tag_DrawReal(), true, _, false),
+        Tag_DrawWide(), cases(y, Tag_DrawWide(), true, _, false),
+        Tag_DrawBig(), cases(y, Tag_DrawBig(), true, _, false),
+        Tag_DrawWord(), cases(y, Tag_DrawWord(), true, _, false),
+        Tag_DrawData(), cases(y, Tag_DrawData(), true, _, false)
+    )
+}
+
 fn model_0_integral(v_kind: Text) -> Bool
 {
     (
         (
             (
                 (
-                    (((v_kind == "Int32") || (v_kind == "Int16")) || (v_kind == "UInt16"))
-                        || (v_kind == "UInt8")
+                    (
+                        ((v_kind == "Int32") || (v_kind == "Int16"))
+                            || (v_kind == "UInt16")
+                    ) || (v_kind == "UInt8")
                 ) || (v_kind == "Int8")
             ) || (v_kind == "UInt32")
         ) || (v_kind == "Int64")
     )
 }
 
+fn model_0_exactKind(v_kind: Text) -> Bool
+{
+    ((v_kind == "Integer") || (v_kind == "UInt64"))
+}
+
 fn model_0_builtin(v_kind: Text) -> Bool
 {
     (
         (
-            ((model_0_integral(v_kind) || (v_kind == "Bool")) || (v_kind == "Float64"))
-                || (v_kind == "Text")
+            (
+                (
+                    (model_0_integral(v_kind) || model_0_exactKind(v_kind))
+                        || (v_kind == "Bool")
+                ) || (v_kind == "Float64")
+            ) || (v_kind == "Text")
         ) || (v_kind == "Unit")
     )
 }
 
 fn model_0_literalType(v_kind: Text) -> Text
 {
-    if (v_kind == "integer")
+    if ((v_kind == "integer") || (v_kind == "@count"))
     {
         "Int32"
     }
     else
     {
-        v_kind
+        if (v_kind == "@word")
+        {
+            "UInt64"
+        }
+        else
+        {
+            v_kind
+        }
     }
+}
+
+fn model_0_narrowTarget(v_kind: Text) -> Bool
+{
+    (
+        (((v_kind == "UInt32") || (v_kind == "UInt16")) || (v_kind == "UInt8"))
+            || (v_kind == "Int32")
+    )
+}
+
+fn model_0_fitsTarget(v_source: Text, v_target: Text) -> Bool
+{
+    (
+        model_0_narrowTarget(v_target)
+            && (
+            (
+                ((v_source == v_target) || (v_source == "UInt8"))
+                    || (
+                    (v_source == "UInt16")
+                        && ((v_target == "UInt32") || (v_target == "Int32"))
+                )
+            )
+                || (
+                ((v_source == "Int8") || (v_source == "Int16"))
+                    && (v_target == "Int32")
+            )
+        )
+    )
 }
 
 fn model_0_numeric(v_kind: Text) -> Bool
 {
-    ((model_0_integral(v_kind) || (v_kind == "integer")) || (v_kind == "Float64"))
+    (
+        (
+            (model_0_integral(v_kind) || model_0_exactKind(v_kind))
+                || (v_kind == "integer")
+        ) || (v_kind == "Float64")
+    )
 }
 
 fn model_0_matches(v_actual: Text, v_expected: Text) -> Bool
 {
     (
-        ((v_actual == v_expected) || ((v_actual == "integer") && model_0_integral(v_expected)))
-            || ((v_expected == "integer") && model_0_integral(v_actual))
+        (
+            (v_actual == v_expected)
+                || ((v_actual == "integer") && model_0_integral(v_expected))
+        ) || ((v_expected == "integer") && model_0_integral(v_actual))
     )
 }
 
@@ -107,8 +198,10 @@ fn model_0_precedence(v_op: Text) -> Int
                     (
                         (
                             (
-                                (((v_op == "=") || (v_op == "must")) || (v_op == "!="))
-                                    || (v_op == "<")
+                                (
+                                    ((v_op == "=") || (v_op == "must"))
+                                        || (v_op == "!=")
+                                ) || (v_op == "<")
                             ) || (v_op == ">")
                         ) || (v_op == "<=")
                     ) || (v_op == ">=")
@@ -179,6 +272,70 @@ fn model_0_realOp(v_op: Text) -> Text
     }
 }
 
+fn model_0_drawKind(v_kind: Text) -> Data_DrawKind
+{
+    if (v_kind == "Bool")
+    {
+        Tag_DrawTruth()
+    }
+    else
+    {
+        if (v_kind == "Text")
+        {
+            Tag_DrawText()
+        }
+        else
+        {
+            if (v_kind == "Float64")
+            {
+                Tag_DrawReal()
+            }
+            else
+            {
+                if (v_kind == "Int64")
+                {
+                    Tag_DrawWide()
+                }
+                else
+                {
+                    if (v_kind == "Integer")
+                    {
+                        Tag_DrawBig()
+                    }
+                    else
+                    {
+                        if (v_kind == "UInt64")
+                        {
+                            Tag_DrawWord()
+                        }
+                        else
+                        {
+                            if model_0_integral(v_kind)
+                            {
+                                Tag_DrawNumber()
+                            }
+                            else
+                            {
+                                Tag_DrawData()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn model_0_listTest(v_op: Text) -> Bool
+{
+    ((v_op == "any") || (v_op == "all"))
+}
+
+fn model_0_listTransform(v_op: Text) -> Bool
+{
+    (((v_op == "map") || (v_op == "filter")) || model_0_listTest(v_op))
+}
+
 fn lawCase1() -> LawVerdict
 {
     if (
@@ -188,8 +345,15 @@ fn lawCase1() -> LawVerdict
                     (
                         (
                             (model_0_precedence("*") > model_0_precedence("+"))
-                                && (model_0_precedence("+") > model_0_precedence("="))
-                        ) && (model_0_precedence("=") > model_0_precedence("and"))
+                                && (
+                                model_0_precedence("+") > model_0_precedence(
+                                    "="
+                                )
+                            )
+                        )
+                            && (
+                            model_0_precedence("=") > model_0_precedence("and")
+                        )
                     ) && (model_0_precedence("and") > model_0_precedence("or"))
                 ) && (model_0_precedence("or") > model_0_precedence("implies"))
             ) && (model_0_precedence("implies") > 0)
@@ -211,7 +375,9 @@ fn lawCase2() -> LawVerdict
             (
                 (
                     (model_0_precedence("&&") == model_0_precedence("and"))
-                        && (model_0_precedence("||") == model_0_precedence("or"))
+                        && (
+                        model_0_precedence("||") == model_0_precedence("or")
+                    )
                 ) && (model_0_precedence("must") == model_0_precedence("="))
             ) && (model_0_precedence("++") == model_0_precedence("+"))
         ) && (model_0_precedence("%") == model_0_precedence("/"))
@@ -227,7 +393,11 @@ fn lawCase2() -> LawVerdict
 
 fn lawCase3(v_kind: Text) -> LawVerdict
 {
-    if (model_0_matches("integer", v_kind) == ((v_kind == "integer") || model_0_integral(v_kind)))
+    if (
+        model_0_matches("integer", v_kind) == (
+            (v_kind == "integer") || model_0_integral(v_kind)
+        )
+    )
     {
         LawHolds()
     }
@@ -260,16 +430,156 @@ fn lawCase5() -> LawVerdict
                             (
                                 (
                                     (
-                                        (model_0_integral("UInt8") && model_0_integral("Int64"))
-                                            && model_0_builtin("Unit")
+                                        (
+                                            model_0_integral("UInt8")
+                                                && model_0_integral("Int64")
+                                        ) && model_0_builtin("Unit")
                                     ) && model_0_numeric("Float64")
                                 ) && !(model_0_integral("Float64"))
                             ) && !(model_0_matches("Int16", "Int32"))
                         ) && (model_0_literalType("integer") == "Int32")
                     ) && (model_0_literalType("Text") == "Text")
-                ) && (model_0_listOf(model_0_maybeOf("Bool")) == "List_Maybe_Bool")
+                )
+                    && (
+                    model_0_listOf(model_0_maybeOf("Bool")) == "List_Maybe_Bool"
+                )
             ) && (model_0_realOp(">") == "lt")
         ) && (model_0_realOp("<=") == "le")
+    )
+    {
+        LawHolds()
+    }
+    else
+    {
+        LawFails()
+    }
+}
+
+fn lawCase6() -> LawVerdict
+{
+    if (
+        (
+            (
+                (
+                    (
+                        (
+                            (
+                                (
+                                    (
+                                        lawEqual_DrawKind(
+                                            model_0_drawKind("Int64"),
+                                            Tag_DrawWide()
+                                        )
+                                            && lawEqual_DrawKind(
+                                            model_0_drawKind("Int32"),
+                                            Tag_DrawNumber()
+                                        )
+                                    )
+                                        && lawEqual_DrawKind(
+                                        model_0_drawKind("Text"),
+                                        Tag_DrawText()
+                                    )
+                                )
+                                    && lawEqual_DrawKind(
+                                    model_0_drawKind("Bool"),
+                                    Tag_DrawTruth()
+                                )
+                            )
+                                && lawEqual_DrawKind(
+                                model_0_drawKind("Float64"),
+                                Tag_DrawReal()
+                            )
+                        )
+                            && lawEqual_DrawKind(
+                            model_0_drawKind("Pane"),
+                            Tag_DrawData()
+                        )
+                    )
+                        && lawEqual_DrawKind(
+                        model_0_drawKind("Integer"),
+                        Tag_DrawBig()
+                    )
+                )
+                    && lawEqual_DrawKind(
+                    model_0_drawKind("UInt64"),
+                    Tag_DrawWord()
+                )
+            ) && !(model_0_integral("UInt64"))
+        ) && !(model_0_matches("UInt64", "Int64"))
+    )
+    {
+        LawHolds()
+    }
+    else
+    {
+        LawFails()
+    }
+}
+
+fn lawCase7(v_op: Text) -> LawVerdict
+{
+    if (
+        (
+            (
+                (
+                    (
+                        (
+                            model_0_listTransform(v_op) == (
+                                (model_0_listTest(v_op) || (v_op == "map"))
+                                    || (v_op == "filter")
+                            )
+                        ) && model_0_listTest("all")
+                    ) && model_0_listTest("any")
+                ) && !(model_0_listTest("filter"))
+            ) && model_0_listTransform("map")
+        ) && model_0_listTransform("filter")
+    )
+    {
+        LawHolds()
+    }
+    else
+    {
+        LawFails()
+    }
+}
+
+fn lawCase8(v_x: Text) -> LawVerdict
+{
+    if (
+        model_0_literalType(v_x) == model_0_literalType(
+            model_0_literalType(v_x)
+        )
+    )
+    {
+        LawHolds()
+    }
+    else
+    {
+        LawFails()
+    }
+}
+
+fn lawCase9(v_kind: Text) -> LawVerdict
+{
+    if (
+        (
+            (
+                (
+                    (
+                        (
+                            (
+                                (
+                                    (
+                                        model_0_fitsTarget(v_kind, v_kind) ==
+                                            model_0_narrowTarget(v_kind)
+                                    ) && model_0_fitsTarget("UInt8", "UInt16")
+                                ) && model_0_fitsTarget("UInt16", "Int32")
+                            ) && !(model_0_fitsTarget("Int16", "UInt32"))
+                        ) && !(model_0_fitsTarget("UInt32", "Int32"))
+                    ) && !(model_0_fitsTarget("UInt16", "UInt8"))
+                ) && !(model_0_fitsTarget("UInt64", "UInt32"))
+            ) && (model_0_literalType("@count") == "Int32")
+        ) && (model_0_literalType("@word") == "UInt64")
     )
     {
         LawHolds()
@@ -285,6 +595,11 @@ fn spec_integral(v_0: Text) -> Bool
     model_0_integral(v_0)
 }
 
+fn spec_exactKind(v_0: Text) -> Bool
+{
+    model_0_exactKind(v_0)
+}
+
 fn spec_builtin(v_0: Text) -> Bool
 {
     model_0_builtin(v_0)
@@ -293,6 +608,16 @@ fn spec_builtin(v_0: Text) -> Bool
 fn spec_literalType(v_0: Text) -> Text
 {
     model_0_literalType(v_0)
+}
+
+fn spec_narrowTarget(v_0: Text) -> Bool
+{
+    model_0_narrowTarget(v_0)
+}
+
+fn spec_fitsTarget(v_0: Text, v_1: Text) -> Bool
+{
+    model_0_fitsTarget(v_0, v_1)
 }
 
 fn spec_numeric(v_0: Text) -> Bool
@@ -323,4 +648,19 @@ fn spec_precedence(v_0: Text) -> Int
 fn spec_realOp(v_0: Text) -> Text
 {
     model_0_realOp(v_0)
+}
+
+fn spec_drawKind(v_0: Text) -> Data_DrawKind
+{
+    model_0_drawKind(v_0)
+}
+
+fn spec_listTest(v_0: Text) -> Bool
+{
+    model_0_listTest(v_0)
+}
+
+fn spec_listTransform(v_0: Text) -> Bool
+{
+    model_0_listTransform(v_0)
 }

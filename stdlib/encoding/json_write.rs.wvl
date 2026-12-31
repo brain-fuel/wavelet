@@ -44,7 +44,10 @@ fn escaped(n: Int) -> Text
         }
         else
         {
-            text_concat(unit(55296 + (n - 65536) / 1024), unit(56320 + (n - 65536) % 1024))
+            text_concat(
+                unit(55296 + (n - 65536) / 1024),
+                unit(56320 + (n - 65536) % 1024)
+            )
         }
     }
 }

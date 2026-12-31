@@ -24,14 +24,23 @@ export
 
 fn sample() -> Text
 {
-    "unit demo.flip\nfunction flip (x :: Bool) -> Bool is not x end function\nfunction clamp (n :: Int32) -> Int32 is if n < 0 then 0 else n end if end function\nfunction encode (b :: Bool) -> Int32 is if b then 1 else 0 end if end function\nfunction decode (n :: Int32) -> Bool is n = 1 end function\nlaw \"|flip twice| is definition: apply law \"|involution| flip end definition\n example \"|turn| : x = true expect flip x = false end example\nend law\nlaw \"|limits| is definition: apply law \"|idempotent| clamp end definition end law\nlaw \"|recover| is definition: apply law \"|left inverse| decode encode end definition end law\nend unit\n"
+    "unit demo.flip\nfunction flip (x :: Bool) -> Bool is not x end\
+| function\nfunction clamp (n :: Int32) -> Int32 is if n < 0 then 0 else n end\
+| if end function\nfunction encode (b :: Bool) -> Int32 is if b then 1 else 0\
+| end if end function\nfunction decode (n :: Int32) -> Bool is n = 1 end\
+| function\nlaw \"|flip twice| is definition: apply law \"|involution| flip end\
+| definition\n example \"|turn| : x = true expect flip x = false end\
+| example\nend law\nlaw \"|limits| is definition: apply law \"|idempotent|\
+| clamp end definition end law\nlaw \"|recover| is definition: apply law\
+| \"|left inverse| decode encode end definition end law\nend unit\n"
 }
 
 fn accepted(s: Spec) -> Bool
 {
     let fs = Spec_functions(s);
     let ls = Spec_laws(s);
-    validSpec(s) && Spec_unit(s) == "demo.flip" && Functions_len(fs) == 4 && Laws_len(ls) == 3
+    validSpec(s) && Spec_unit(s) == "demo.flip" && Functions_len(fs) == 4
+        && Laws_len(ls) == 3
         && cases(
         Function_body(Functions_get(fs, 0)),
         Unary(op, Var(x)), op == "not" && x == "x",
@@ -39,12 +48,15 @@ fn accepted(s: Spec) -> Bool
     )
         && cases(
         Function_body(Functions_get(fs, 1)),
-        Branch(Binary(op, Var(x), Number(n)), Number(k), Var(y)), op == "<" && n == 0 && k == 0
-            && x == y,
+        Branch(Binary(op, Var(x), Number(n)), Number(k), Var(y)), op == "<"
+            && n == 0 && k == 0 && x == y,
         _, false
-    ) && Law_name(Laws_get(ls, 0)) == "flip twice" && Law_kind(Laws_get(ls, 0)) == "involution"
-        && validExample(Law_examples(Laws_get(ls, 0))) && Law_kind(Laws_get(ls, 1)) == "idempotent"
-        && Law_kind(Laws_get(ls, 2)) == "left inverse" && Law_first(Laws_get(ls, 2)) == "decode"
+    ) && Law_name(Laws_get(ls, 0)) == "flip twice"
+        && Law_kind(Laws_get(ls, 0)) == "involution"
+        && validExample(Law_examples(Laws_get(ls, 0)))
+        && Law_kind(Laws_get(ls, 1)) == "idempotent"
+        && Law_kind(Laws_get(ls, 2)) == "left inverse"
+        && Law_first(Laws_get(ls, 2)) == "decode"
         && Law_second(Laws_get(ls, 2)) == "encode"
 }
 
@@ -52,14 +64,19 @@ fn validExample(es: Examples) -> Bool
 {
     Examples_len(es) == 1 && Example_name(Examples_get(es, 0)) == "turn"
         && cases(Example_input(Examples_get(es, 0)), Boolean(b), b, _, false)
-        && cases(Example_expected(Examples_get(es, 0)), Boolean(b), !b, _, false)
+        && cases(
+        Example_expected(Examples_get(es, 0)),
+        Boolean(b), !b,
+        _, false
+    )
 }
 
 fn snippet(g: Rules, body: Text) -> Spec
 {
     let intro = "unit demo.test\nfunction flip (x :: Bool) -> Bool is ";
     let outro =
-        " end function\nlaw \"|once| is definition: apply law \"|involution| flip end definition end law end unit";
+        " end function\nlaw \"|once| is definition: apply law \"|involution|\
+| flip end definition end law end unit";
     readWith(g, text_concat(intro, text_concat(body, outro)))
 }
 
@@ -69,45 +86,63 @@ fn scope(g: Rules) -> Bool
     let recursive = snippet(g, "flip x");
     let missing = readWith(
         g,
-        "unit demo law \"|where| is definition: apply law \"|idempotent| f end definition end law end unit"
+        "unit demo law \"|where| is definition: apply law \"|idempotent| f end\
+| definition end law end unit"
     );
     let duplicate = readWith(
         g,
-        "unit demo function f (x :: Bool) -> Bool is x end function function f (y :: Bool) -> Bool is y end function law \"|same| is definition: apply law \"|involution| f end definition end law end unit"
+        "unit demo function f (x :: Bool) -> Bool is x end function function f\
+| (y :: Bool) -> Bool is y end function law \"|same| is definition: apply law\
+| \"|involution| f end definition end law end unit"
     );
-    !validSpec(unknown) && Spec_problem(unknown) == "unknown variable y" && Spec_line(unknown) == 2
-        && Spec_column(unknown) == 42 && Spec_problem(recursive) == "unknown function flip"
+    !validSpec(unknown) && Spec_problem(unknown) == "unknown variable y"
+        && Spec_line(unknown) == 2 && Spec_column(unknown) == 42
+        && Spec_problem(recursive) == "unknown function flip"
         && Spec_problem(missing) == "unknown law function"
         && Spec_problem(duplicate) == "duplicate function f"
-        && Functions_len(Spec_functions(duplicate)) == 0 && Laws_len(Spec_laws(duplicate)) == 0
+        && Functions_len(Spec_functions(duplicate)) == 0
+        && Laws_len(Spec_laws(duplicate)) == 0
 }
 
 fn typeSafety(g: Rules) -> Bool
 {
     !validSpec(snippet(g, "x + 1")) && !validSpec(snippet(g, "2147483648 = 0"))
         && !validSpec(snippet(g, "if x then 1 else false end if"))
-        && !validSpec(snippet(g, "if 0 then true else false end if")) && !validSpec(snippet(g, "1"))
-        && !validSpec(snippet(g, "x / 2")) && validSpec(snippet(g, "x && true || false"))
+        && !validSpec(snippet(g, "if 0 then true else false end if"))
+        && !validSpec(snippet(g, "1")) && !validSpec(snippet(g, "x / 2"))
+        && validSpec(snippet(g, "x && true || false"))
 }
 
 fn checkedLaw(g: Rules, body: Text) -> Spec
 {
     let intro =
-        "unit demo function f (x :: Bool) -> Int32 is if x then 1 else 0 end if end function law \"|name| is definition: apply law \"|";
-    readWith(g, text_concat(intro, text_concat(body, " end definition end law end unit")))
+        "unit demo function f (x :: Bool) -> Int32 is if x then 1 else 0 end if\
+| end function law \"|name| is definition: apply law \"|";
+    readWith(
+        g,
+        text_concat(
+            intro,
+            text_concat(body, " end definition end law end unit")
+        )
+    )
 }
 
 fn signatures(g: Rules) -> Bool
 {
     let invalid = readWith(
         g,
-        "unit demo function f (x :: Bool) -> Bool is x end function law \"|name| is definition: apply law \"|idempotent| f end definition example \"|wrong|: x = 1 expect f x = true end example end law end unit"
+        "unit demo function f (x :: Bool) -> Bool is x end function law\
+| \"|name| is definition: apply law \"|idempotent| f end definition example\
+| \"|wrong|: x = 1 expect f x = true end example end law end unit"
     );
-    Spec_problem(checkedLaw(g, "idempotent| f")) == "law requires an endofunction"
-        && Spec_problem(checkedLaw(g, "left inverse| f")) == "wrong number of law arguments"
-        && Spec_problem(checkedLaw(g, "left inverse| f f")) == "inverse types do not compose"
-        && Spec_problem(checkedLaw(g, "unsupported| f")) == "unsupported prelude law"
-        && !validSpec(invalid)
+    Spec_problem(checkedLaw(g, "idempotent| f")) ==
+        "law requires an endofunction"
+        && Spec_problem(checkedLaw(g, "left inverse| f")) ==
+        "wrong number of law arguments"
+        && Spec_problem(checkedLaw(g, "left inverse| f f")) ==
+        "inverse types do not compose"
+        && Spec_problem(checkedLaw(g, "unsupported| f")) ==
+        "unsupported prelude law" && !validSpec(invalid)
 }
 
 fn main() -> Int

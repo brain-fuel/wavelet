@@ -66,7 +66,8 @@ fn valid(v: View) -> Bool
 
 fn available(v: View, pos: Int, size: Int) -> Bool
 {
-    valid(v) && pos >= 0 && size >= 0 && size <= View_length(v) && pos <= View_length(v) - size
+    valid(v) && pos >= 0 && size >= 0 && size <= View_length(v)
+        && pos <= View_length(v) - size
 }
 
 fn window(v: View, pos: Int, size: Int) -> View
@@ -208,7 +209,8 @@ fn multi(v: View, i: Int, a: Int, b: Int) -> Int
         }
         else
         {
-            if (a == 224 && b < 160) || (a == 237 && b >= 160) || !continuation(octet(v, i + 2))
+            if (a == 224 && b < 160) || (a == 237 && b >= 160)
+                || !continuation(octet(v, i + 2))
             {
                 0
             }

@@ -18,13 +18,24 @@ export
 fn main() -> Text
 {
     let app = page("counter", "CounterApp", source("mount.rs.wvl"));
-    let files = Sources_push(source("triangle.rs.wvl"), "../../tests/browser/gl.rs.wvl");
-    let gpu = browserTest("pixels", "TriangleCheck", files, "Pixel and texture checks passed.");
+    let files = Sources_push(
+        source("triangle.rs.wvl"),
+        "../../tests/browser/gl.rs.wvl"
+    );
+    let gpu = browserTest(
+        "pixels",
+        "TriangleCheck",
+        files,
+        "Pixel and texture checks passed."
+    );
     let checks = test(
         "reader",
         "ShapefileChecks.main",
         Sources_push(
-            Sources_push(source("@std/encoding/byte_view.rs.wvl"), "@std/encoding/shapefile.rs.wvl"),
+            Sources_push(
+                source("@std/encoding/byte_view.rs.wvl"),
+                "@std/encoding/shapefile.rs.wvl"
+            ),
             "../../tests/encoding/shapefile.rs.wvl"
         ),
         "42"

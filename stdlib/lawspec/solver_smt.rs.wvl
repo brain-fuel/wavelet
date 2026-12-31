@@ -300,7 +300,11 @@ fn term(env: Env, fun: Function, e: Expr) -> Term
         ),
         Unary(op, a), unary(op, term(env, fun, a)),
         Binary(k, l, r), binary(k, term(env, fun, l), term(env, fun, r)),
-        Branch(test, y, n), choose(term(env, fun, test), term(env, fun, y), term(env, fun, n)),
+        Branch(test, y, n), choose(
+            term(env, fun, test),
+            term(env, fun, y),
+            term(env, fun, n)
+        ),
         Call(name, arg), use(env, find(env, name, 0), term(env, fun, arg))
     )
 }
@@ -354,7 +358,8 @@ fn check(goal: Text) -> Text
 }
 // A conditional law needs an actual witness. Its guard must be total on
 // the whole domain. The two sides need only be defined where it holds.
-fn script(name: Text, defs: Text, input: Text, g: Term, lhs: Term, rhs: Term) -> Query
+fn script(name: Text, defs: Text, input: Text, g: Term, lhs: Term, rhs: Term) ->
+    Query
 {
     let sortName = sort(input);
     let decl = join("(declare-const x ", sortName, ")\n");
@@ -366,7 +371,11 @@ fn script(name: Text, defs: Text, input: Text, g: Term, lhs: Term, rhs: Term) ->
     {
         "true"
     };
-    let start = join("(set-option :timeout 2000)\n(set-logic QF_NIA)\n", defs, decl);
+    let start = join(
+        "(set-option :timeout 2000)\n(set-logic QF_NIA)\n",
+        defs,
+        decl
+    );
     let selected = both(Term_defined(g), Term_value(g));
     let context = join("(assert ", bound, cat(")\n", check(selected)));
     let defined = both(Term_defined(lhs), Term_defined(rhs));
@@ -389,7 +398,13 @@ fn task(env: Env, law: Law, lib: Library) -> Query
 {
     let e = equation(Env_functions(env), law);
     let name = Law_name(law);
-    let binding = Function("", "x", Equation_input(e), "Bool", Equation_guard(e));
+    let binding = Function(
+        "",
+        "x",
+        Equation_input(e),
+        "Bool",
+        Equation_guard(e)
+    );
     if !Library_ok(lib)
     {
         reject(name, "unsupported or ill-typed function")
@@ -430,7 +445,11 @@ fn query(spec: Spec, i: Int) -> Query
         }
         else
         {
-            task(env, Laws_get(Spec_laws(spec), i), library(Env(functions, 0), ""))
+            task(
+                env,
+                Laws_get(Spec_laws(spec), i),
+                library(Env(functions, 0), "")
+            )
         }
     }
 }

@@ -1,0 +1,140 @@
+module DependencyTransport
+
+export
+    options,
+    link,
+    project,
+    laws
+
+// Node transport for the optional external esbuild tool.
+fn options() -> Text
+{
+    let line0 = "  const bundleArgs=[];\n";
+    let line1 = text_concat(
+        line0,
+        "  if(['app','page','web'].includes(args[0])){\n"
+    );
+    let line2 = text_concat(line1, "    const aliases=new Set();\n");
+    let line3 = text_concat(line2, "    for(let i=2;i<args.length;){\n");
+    let line4 = text_concat(
+        line3,
+        "      if(args[i]==='--bundle'){bundleArgs.push('--bundle');args.splice\
+|(i,1);continue}\n"
+    );
+    let line5 = text_concat(
+        line4,
+        "      if(args[i]!=='--dependency'){i++;continue}\n"
+    );
+    let line6 = text_concat(
+        line5,
+        "      const spec=args[i+1]||'',split=spec.indexOf('='),key=spec.slice(\
+|0,split);\n"
+    );
+    let line7 = text_concat(
+        line6,
+        "      if(split<1||!/^(@[a-zA-Z0-9_.-]+\\/)?[a-zA-Z0-9_-][a-zA-Z0-9_.-]\
+|*$/.test(key)||aliases.has(key)||!spec.slice(split+1))throw Error('expected\
+| unique --dependency NAME=FILE');\n"
+    );
+    let line8 = text_concat(
+        line7,
+        "      const file=fs.realpathSync(spec.slice(split+1));\n"
+    );
+    let line9 = text_concat(
+        line8,
+        "      if(!fs.statSync(file).isFile())throw Error('dependency needs a\
+| file');\n"
+    );
+    let line10 = text_concat(
+        line9,
+        "      aliases.add(key);bundleArgs.push('--alias:'+key+'='+file);args.s\
+|plice(i,2);\n"
+    );
+    let line11 = text_concat(line10, "    }\n");
+    let line12 = text_concat(line11, "  }\n");
+    line12
+}
+
+fn link() -> Text
+{
+    let line0 = "  if(bundleArgs.length){\n";
+    let line1 = text_concat(
+        line0,
+        "    const tool=process.env.WVL_ESBUILD||path.resolve('node_modules/.bi\
+|n/esbuild');\n"
+    );
+    let line2 = text_concat(
+        line1,
+        "    if(!fs.existsSync(tool))throw Error('Install esbuild locally or\
+| set WVL_ESBUILD');\n"
+    );
+    let line3 = text_concat(
+        line2,
+        "    const flags=['--bundle','--format=esm','--platform=browser','--tar\
+|get=es2022','--log-level=error','--sourcefile=wavelet.mjs',...bundleArgs.filte\
+|r(x=>x!=='--bundle')];\n"
+    );
+    let line4 = text_concat(
+        line3,
+        "    if(maps)flags.push('--sourcemap=inline');\n"
+    );
+    let line5 = text_concat(
+        line4,
+        "    const result=child.spawnSync(tool,flags,{input:bytes,encoding:'utf\
+|8',maxBuffer:67108864});\n"
+    );
+    let line6 = text_concat(line5, "    if(result.error)throw result.error;\n");
+    let line7 = text_concat(
+        line6,
+        "    if(result.status!==0)throw Error(result.stderr||'esbuild\
+| failed');\n"
+    );
+    let line8 = text_concat(line7, "    bytes=result.stdout;\n");
+    let line9 = text_concat(line8, "  }\n");
+    line9
+}
+
+fn project() -> Text
+{
+    let line0 = "  const dependencies=[];\n";
+    let line1 = text_concat(
+        line0,
+        "  for(let i=0;i<args.length&&args[i]!=='--';){\n"
+    );
+    let line2 = text_concat(
+        line1,
+        "    if(args[i]==='--bundle'){dependencies.push(...args.splice(i,1));co\
+|ntinue}\n"
+    );
+    let line3 = text_concat(
+        line2,
+        "    if(args[i]==='--dependency'&&i+1<args.length){dependencies.push(..\
+|.args.splice(i,2));continue}\n"
+    );
+    let line4 = text_concat(line3, "    i++;\n");
+    let line5 = text_concat(line4, "  }\n");
+    line5
+}
+
+fn laws() -> Text
+{
+    let line0 = "  if(kind==='spec'){\n";
+    let line1 = text_concat(
+        line0,
+        "    if(dependencies.length||maps||preview||root||options.length)throw\
+| Error('unexpected options for a LawSpec target');\n"
+    );
+    let line2 = text_concat(
+        line1,
+        "    if(!entry.endsWith('.lawspec')||!expected||expected.startsWith('-'\
+|))throw Error('expected a LawSpec unit and profile');\n"
+    );
+    let line3 = text_concat(
+        line2,
+        "    return specTransport(['test',path.resolve(base,entry),'--target',e\
+|xpected,'--seed','42','--count','512',...sources.flatMap(file=>['--bindings',f\
+|ile])])\n"
+    );
+    let line4 = text_concat(line3, "  }\n");
+    line4
+}

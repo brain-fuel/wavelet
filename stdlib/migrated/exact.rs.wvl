@@ -110,7 +110,10 @@ fn normalize(n: Int, e: Int) -> Int
     else
     {
         if less(e, integer(-425000000))
-            || less(integer(425000000), plus(e, integer(size(digits(magnitude(n))) - 1)))
+            || less(
+            integer(425000000),
+            plus(e, integer(size(digits(magnitude(n))) - 1))
+        )
         {
             reject("Overflow", "decimal exponent out of range")
         }
@@ -125,8 +128,8 @@ fn rounding(x: Int) -> Bool
 {
     equal(type_name(x), "str")
         && (
-        equal(x, "half_even") || equal(x, "half_up") || equal(x, "toward_zero") || equal(x, "floor")
-            || equal(x, "ceiling")
+        equal(x, "half_even") || equal(x, "half_up") || equal(x, "toward_zero")
+            || equal(x, "floor") || equal(x, "ceiling")
     )
 }
 
@@ -165,8 +168,8 @@ fn valid_name(n: Int) -> Bool
 {
     equal(type_name(n), "str")
         && (
-        equal(n, "Integer") || equal(n, "Whole") || equal(n, "Natural") || equal(n, "Rational")
-            || equal(n, "Decimal")
+        equal(n, "Integer") || equal(n, "Whole") || equal(n, "Natural")
+            || equal(n, "Rational") || equal(n, "Decimal")
     )
 }
 
@@ -174,8 +177,8 @@ fn valid_op(op: Int) -> Bool
 {
     equal(type_name(op), "str")
         && (
-        equal(op, "add") || equal(op, "sub") || equal(op, "mul") || equal(op, "div")
-            || equal(op, "compare")
+        equal(op, "add") || equal(op, "sub") || equal(op, "mul")
+            || equal(op, "div") || equal(op, "compare")
     )
 }
 
@@ -233,13 +236,19 @@ fn payload(x: Int) -> Int
 {
     if equal(domain(x), "Rational")
     {
-        join_text(join_text(digits(field(x, "numerator")), "/"), digits(field(x, "denominator")))
+        join_text(
+            join_text(digits(field(x, "numerator")), "/"),
+            digits(field(x, "denominator"))
+        )
     }
     else
     {
         if equal(domain(x), "Decimal")
         {
-            join_text(join_text(digits(field(x, "coefficient")), "e"), digits(field(x, "exponent")))
+            join_text(
+                join_text(digits(field(x, "coefficient")), "e"),
+                digits(field(x, "exponent"))
+            )
         }
         else
         {

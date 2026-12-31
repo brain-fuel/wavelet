@@ -156,7 +156,11 @@ fn escaped() -> Expr
 fn quoted(delimiter: Int) -> Expr
 {
     let q = lit(char_text(char_of(delimiter)));
-    between(q, many(alt(satisfy("literal character", ordinary(delimiter)), escaped())), q)
+    between(
+        q,
+        many(alt(satisfy("literal character", ordinary(delimiter)), escaped())),
+        q
+    )
 }
 
 fn gap() -> Expr
@@ -179,10 +183,17 @@ fn idToken() -> Expr
 fn declarations() -> Rules
 {
     let g0 = grammar("file");
-    let block = between(seq(lex("grammar"), idToken()), seq(lex("{"), ref("body")), lex("}"));
+    let block = between(
+        seq(lex("grammar"), idToken()),
+        seq(lex("{"), ref("body")),
+        lex("}")
+    );
     let g1 = rule(g0, "file", "file", seq(gap(), alt(block, ref("body"))));
     let g2 = rule(g1, "body", "body", some(ref("declaration")));
-    let keyword = seq(alt(lit("rule"), lit("token")), seq(satisfy("space", space), gap()));
+    let keyword = seq(
+        alt(lit("rule"), lit("token")),
+        seq(satisfy("space", space), gap())
+    );
     let branches = separated1(ref("branch"), lex("|"));
     let body = between(lex("{"), branches, lex("}"));
     let g3 = rule(
@@ -191,22 +202,40 @@ fn declarations() -> Rules
         "declaration",
         seq(keyword, seq(idToken(), seq(body, optional(lex(";")))))
     );
-    let g4 = rule(g3, "branch", "branch", seq(ref("sequence"), optional(seq(lex("=>"), idToken()))));
+    let g4 = rule(
+        g3,
+        "branch",
+        "branch",
+        seq(ref("sequence"), optional(seq(lex("=>"), idToken())))
+    );
     let g5 = rule(g4, "sequence", "sequence", some(ref("term")));
-    let g6 = rule(g5, "term", "term", seq(ref("atom"), seq(optional(ref("quantifier")), gap())));
+    let g6 = rule(
+        g5,
+        "term",
+        "term",
+        seq(ref("atom"), seq(optional(ref("quantifier")), gap()))
+    );
     let g7 = rule(g6, "quantifier", "quantifier", oneOf("+*?"));
     rule(
         g7,
         "id",
         "id",
-        seq(satisfy("identifier", initial), many(satisfy("name character", wordChar)))
+        seq(
+            satisfy("identifier", initial),
+            many(satisfy("name character", wordChar))
+        )
     )
 }
 
 fn syntax() -> Rules
 {
     let g0 = declarations();
-    let g1 = rule(g0, "atom", "reference", between(lit("<"), ref("id"), lit(">")));
+    let g1 = rule(
+        g0,
+        "atom",
+        "reference",
+        between(lit("<"), ref("id"), lit(">"))
+    );
     let g2 = rule(g1, "atom", "literal", alt(quoted(39), quoted(34)));
     let g3 = rule(
         g2,
@@ -215,10 +244,30 @@ fn syntax() -> Rules
         between(lex("("), separated1(ref("sequence"), lex("|")), lit(")"))
     );
     let g4 = rule(g3, "atom", "wildcard", lit("."));
-    let g5 = rule(g4, "atom", "class", seq(lit(char_text(char_of(92))), oneOf("dswDSW")));
-    let g6 = rule(g5, "atom", "positive", between(lit("["), some(ref("element")), lit("]")));
-    let g7 = rule(g6, "atom", "negative", between(lit("[^"), some(ref("element")), lit("]")));
-    let g8 = rule(g7, "element", "range", between(ref("bound"), lit("-"), ref("bound")));
+    let g5 = rule(
+        g4,
+        "atom",
+        "class",
+        seq(lit(char_text(char_of(92))), oneOf("dswDSW"))
+    );
+    let g6 = rule(
+        g5,
+        "atom",
+        "positive",
+        between(lit("["), some(ref("element")), lit("]"))
+    );
+    let g7 = rule(
+        g6,
+        "atom",
+        "negative",
+        between(lit("[^"), some(ref("element")), lit("]"))
+    );
+    let g8 = rule(
+        g7,
+        "element",
+        "range",
+        between(ref("bound"), lit("-"), ref("bound"))
+    );
     let g9 = rule(g8, "element", "single", ref("bound"));
     rule(g9, "bound", "bound", alt(satisfy("character", classChar), escaped()))
 }
@@ -260,7 +309,14 @@ fn unquote(s: Text, i: Int, resultText: Text) -> Text
     {
         if char_code(text_at(s, i)) == 92
         {
-            unquote(s, i + 2, text_concat(resultText, char_text(escapedValue(text_at(s, i + 1)))))
+            unquote(
+                s,
+                i + 2,
+                text_concat(
+                    resultText,
+                    char_text(escapedValue(text_at(s, i + 1)))
+                )
+            )
         }
         else
         {
@@ -496,7 +552,10 @@ fn atom(p: Parse, n: Int) -> Expr
                     {
                         satisfy(
                             text,
-                            classTest(intervals(p, n, 0, Intervals_empty()), kind == "negative")
+                            classTest(
+                                intervals(p, n, 0, Intervals_empty()),
+                                kind == "negative"
+                            )
                         )
                     }
                 }
@@ -538,7 +597,12 @@ fn alternatives(p: Parse, n: Int, i: Int, out: Expr) -> Expr
     }
     else
     {
-        alternatives(p, n, i + 1, alt(out, sequence(p, child(p, n, i), 0, empty())))
+        alternatives(
+            p,
+            n,
+            i + 1,
+            alt(out, sequence(p, child(p, n, i), 0, empty()))
+        )
     }
 }
 

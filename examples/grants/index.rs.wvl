@@ -20,7 +20,9 @@ import build.report (
 export
     main
 
-fn collect(tree: Directory, i: Int, out: Buffer) -> Bytes needs { Files, Streams, State }
+fn collect(tree: Directory, i: Int, out: Buffer) -> Bytes needs { Files,\
+| Streams,
+    State }
 {
     if i == source_count(tree)
     {
@@ -32,7 +34,8 @@ fn collect(tree: Directory, i: Int, out: Buffer) -> Bytes needs { Files, Streams
     }
 }
 
-fn append_file(tree: Directory, i: Int, out: Buffer) -> Bytes needs { Files, Streams, State }
+fn append_file(tree: Directory, i: Int, out: Buffer) -> Bytes needs { Files,
+    Streams, State }
 {
     let path = filename(tree, i);
     let content = source_bytes(tree, path);

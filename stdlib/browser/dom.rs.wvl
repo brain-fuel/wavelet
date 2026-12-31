@@ -389,7 +389,14 @@ fn fill(c: Canvas, color: Text) -> Bool
     domFill(Canvas_handle(c), color)
 }
 
-fn fillText(c: Canvas, content: Text, x: Float64, y: Float64, font: Text, color: Text) -> Bool
+fn fillText(
+    c: Canvas,
+    content: Text,
+    x: Float64,
+    y: Float64,
+    font: Text,
+    color: Text
+) -> Bool
 {
     domFillText(Canvas_handle(c), content, x, y, font, color)
 }

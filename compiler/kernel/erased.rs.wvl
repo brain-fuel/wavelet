@@ -25,7 +25,8 @@ export
 // Finite K3 cross-check. Interpret the erased closure code for indexed append,
 // including its explicit environment projections. No typed length or motive
 // is present in the runtime fold. The ABI accepts only [0,1,0,1] steps.
-fn lookup(env: Terms, size: Int, key: Term, meter: Stack) -> Term needs { State }
+fn lookup(env: Terms, size: Int, key: Term, meter: Stack) -> Term needs { State\
+| }
 {
     if size == 0 || !tick(meter)
     {
@@ -37,7 +38,8 @@ fn lookup(env: Terms, size: Int, key: Term, meter: Stack) -> Term needs { State 
     }
 }
 
-fn find(env: Terms, i: Int, key: Term, binding: Term, meter: Stack) -> Term needs { State }
+fn find(env: Terms, i: Int, key: Term, binding: Term, meter: Stack) -> Term
+    needs { State }
 {
     if Term_index(get_arg(binding, 0)) == Term_index(key)
     {
@@ -49,7 +51,8 @@ fn find(env: Terms, i: Int, key: Term, binding: Term, meter: Stack) -> Term need
     }
 }
 
-fn capture(keys: Terms, i: Int, env: Terms, out: Terms, meter: Stack) -> Term needs { State }
+fn capture(keys: Terms, i: Int, env: Terms, out: Terms, meter: Stack) -> Term
+    needs { State }
 {
     if i == Terms_len(keys)
     {
@@ -61,7 +64,14 @@ fn capture(keys: Terms, i: Int, env: Terms, out: Terms, meter: Stack) -> Term ne
     }
 }
 
-fn bind_capture(keys: Terms, i: Int, env: Terms, out: Terms, key: Term, meter: Stack) -> Term needs { State }
+fn bind_capture(
+    keys: Terms,
+    i: Int,
+    env: Terms,
+    out: Terms,
+    key: Term,
+    meter: Stack
+) -> Term needs { State }
 {
     let value = lookup(env, Terms_len(env), key, meter);
     let binding = two("binding", key, value);
@@ -94,7 +104,10 @@ fn apply_closure(f: Term, x: Term, meter: Stack) -> Term needs { State }
     {
         evaluate(
             get_arg(f, 2),
-            Terms_push(Term_args(get_arg(f, 1)), two("binding", get_arg(f, 0), x)),
+            Terms_push(
+                Term_args(get_arg(f, 1)),
+                two("binding", get_arg(f, 0), x)
+            ),
             meter
         )
     }
@@ -249,7 +262,10 @@ fn observe(t: Term, meter: Stack) -> Term needs { State }
         {
             if k == "cons"
             {
-                cons(observe(get_arg(t, 2), meter), observe(get_arg(t, 3), meter))
+                cons(
+                    observe(get_arg(t, 2), meter),
+                    observe(get_arg(t, 3), meter)
+                )
             }
             else
             {
@@ -278,7 +294,8 @@ fn compare(t: Term, code: Term, fuel: Int) -> Answer needs { State }
     let typed = normalize(t, fuel);
     let meter = stack_push(stack_new(), fuel);
     let runtime = evaluate(code, Terms_empty(), meter);
-    let matched = good(runtime) && same(runtime, observe(Answer_value(typed), meter), meter);
+    let matched = good(runtime)
+        && same(runtime, observe(Answer_value(typed), meter), meter);
     let balance = stack_pop(meter);
     if Answer_error(typed) != ""
     {

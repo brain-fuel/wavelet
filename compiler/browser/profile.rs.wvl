@@ -69,14 +69,21 @@ fn register(p: Profile, name: Text, args: Args, result: Text) -> Profile
     primitive(p, name, args, result, Names_empty())
 }
 
-fn primitive(p: Profile, name: Text, args: Args, result: Text, effects: Names) -> Profile
+fn primitive(p: Profile, name: Text, args: Args, result: Text, effects: Names)
+    -> Profile
 {
     let i = Profile_core(p);
     let w = Interface_world(i);
     let scheme = fn_ty(args, named(result), effects, false);
-    let updated = with_World_globals(w, Globals_put(World_globals(w), name, scheme));
+    let updated = with_World_globals(
+        w,
+        Globals_put(World_globals(w), name, scheme)
+    );
     let links = Links_put(Interface_globals(i), name, cat("B.", name));
-    with_Profile_core(site(p, "v:", "primitive", name), Interface(updated, links, Links_empty()))
+    with_Profile_core(
+        site(p, "v:", "primitive", name),
+        Interface(updated, links, Links_empty())
+    )
 }
 
 fn a(x: Text) -> Args
@@ -159,21 +166,84 @@ fn standard() -> Profile
     let p22 = register(p21, "host_pi", Args_empty(), "Browser.Float64");
     let p23 = register(p22, "host_roundInt", a("Browser.Float64"), "Int");
     let p24 = register(p23, "host_floorInt", a("Browser.Float64"), "Int");
-    let p25 = register(p24, "host_lt", b("Browser.Float64", "Browser.Float64"), "Bool");
-    let p26 = register(p25, "host_le", b("Browser.Float64", "Browser.Float64"), "Bool");
-    let p27 = register(p26, "host_sin", a("Browser.Float64"), "Browser.Float64");
-    let p28 = register(p27, "host_cos", a("Browser.Float64"), "Browser.Float64");
-    let p29 = register(p28, "host_tan", a("Browser.Float64"), "Browser.Float64");
-    let p30 = register(p29, "host_asinh", a("Browser.Float64"), "Browser.Float64");
-    let p31 = register(p30, "host_asin", a("Browser.Float64"), "Browser.Float64");
-    let p32 = register(p31, "host_acos", a("Browser.Float64"), "Browser.Float64");
-    let p33 = register(p32, "host_sqrt", a("Browser.Float64"), "Browser.Float64");
-    let p34 = register(p33, "host_floor", a("Browser.Float64"), "Browser.Float64");
-    let p35 = register(p34, "host_add", b("Browser.Float64", "Browser.Float64"), "Browser.Float64");
-    let p36 = register(p35, "host_sub", b("Browser.Float64", "Browser.Float64"), "Browser.Float64");
-    let p37 = register(p36, "host_mul", b("Browser.Float64", "Browser.Float64"), "Browser.Float64");
-    let p38 = register(p37, "host_div", b("Browser.Float64", "Browser.Float64"), "Browser.Float64");
-    let p39 = register(p38, "host_pow", b("Browser.Float64", "Browser.Float64"), "Browser.Float64");
+    let p25 = register(
+        p24,
+        "host_lt",
+        b("Browser.Float64", "Browser.Float64"),
+        "Bool"
+    );
+    let p26 = register(
+        p25,
+        "host_le",
+        b("Browser.Float64", "Browser.Float64"),
+        "Bool"
+    );
+    let p27 = register(p26, "host_sin", a("Browser.Float64"),\
+| "Browser.Float64");
+    let p28 = register(p27, "host_cos", a("Browser.Float64"),\
+| "Browser.Float64");
+    let p29 = register(p28, "host_tan", a("Browser.Float64"),\
+| "Browser.Float64");
+    let p30 = register(
+        p29,
+        "host_asinh",
+        a("Browser.Float64"),
+        "Browser.Float64"
+    );
+    let p31 = register(
+        p30,
+        "host_asin",
+        a("Browser.Float64"),
+        "Browser.Float64"
+    );
+    let p32 = register(
+        p31,
+        "host_acos",
+        a("Browser.Float64"),
+        "Browser.Float64"
+    );
+    let p33 = register(
+        p32,
+        "host_sqrt",
+        a("Browser.Float64"),
+        "Browser.Float64"
+    );
+    let p34 = register(
+        p33,
+        "host_floor",
+        a("Browser.Float64"),
+        "Browser.Float64"
+    );
+    let p35 = register(
+        p34,
+        "host_add",
+        b("Browser.Float64", "Browser.Float64"),
+        "Browser.Float64"
+    );
+    let p36 = register(
+        p35,
+        "host_sub",
+        b("Browser.Float64", "Browser.Float64"),
+        "Browser.Float64"
+    );
+    let p37 = register(
+        p36,
+        "host_mul",
+        b("Browser.Float64", "Browser.Float64"),
+        "Browser.Float64"
+    );
+    let p38 = register(
+        p37,
+        "host_div",
+        b("Browser.Float64", "Browser.Float64"),
+        "Browser.Float64"
+    );
+    let p39 = register(
+        p38,
+        "host_pow",
+        b("Browser.Float64", "Browser.Float64"),
+        "Browser.Float64"
+    );
     let p40 = register(
         p39,
         "host_atan2",
@@ -183,16 +253,38 @@ fn standard() -> Profile
     let p41 = register(p40, "host_u8New", a("Int"), "Browser.U8Buffer");
     let p42 = register(p41, "host_u8Len", a("Browser.U8Buffer"), "Int");
     let p43 = register(p42, "host_u8Get", b("Browser.U8Buffer", "Int"), "Int");
-    let p44 = register(p43, "host_u8Set", c("Browser.U8Buffer", "Int", "Int"), "Unit");
+    let p44 = register(
+        p43,
+        "host_u8Set",
+        c("Browser.U8Buffer", "Int", "Int"),
+        "Unit"
+    );
     let p45 = register(p44, "host_f64New", a("Int"), "Browser.F64Buffer");
     let p46 = register(p45, "host_f64Len", a("Browser.F64Buffer"), "Int");
-    let p47 = register(p46, "host_f64Get", b("Browser.F64Buffer", "Int"), "Browser.Float64");
-    let p48 = register(p47, "host_f64Set", c("Browser.F64Buffer", "Int", "Browser.Float64"), "Unit");
+    let p47 = register(
+        p46,
+        "host_f64Get",
+        b("Browser.F64Buffer", "Int"),
+        "Browser.Float64"
+    );
+    let p48 = register(
+        p47,
+        "host_f64Set",
+        c("Browser.F64Buffer", "Int", "Browser.Float64"),
+        "Unit"
+    );
     let state = Names_push(Names_empty(), "State");
     let p49 = site(add_type(p48, "Buffer"), "e:", "effect", "State");
     let p50 = primitive(p49, "buffer_new", Args_empty(), "Buffer", state);
-    let p51 = primitive(p50, "buffer_push", b("Buffer", "Int"), "Buffer", state);
-    let p52 = primitive(p51, "buffer_append", b("Buffer", "Bytes"), "Buffer", state);
+    let p51 = primitive(p50, "buffer_push", b("Buffer", "Int"), "Buffer",\
+| state);
+    let p52 = primitive(
+        p51,
+        "buffer_append",
+        b("Buffer", "Bytes"),
+        "Buffer",
+        state
+    );
     let p53 = primitive(p52, "buffer_freeze", a("Buffer"), "Bytes", state);
     forms(p53, 0)
 }

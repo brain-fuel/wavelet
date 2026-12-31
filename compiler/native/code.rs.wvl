@@ -38,7 +38,8 @@ fn empty_image(arm: Bool) -> Image needs { State }
     Image(arm, Pieces_empty(), 0, Relocs_empty())
 }
 
-fn flatten(xs: Pieces, start: Int, stop: Int, buf: Buffer) -> Buffer needs { State }
+fn flatten(xs: Pieces, start: Int, stop: Int, buf: Buffer) -> Buffer needs {
+    State }
 {
     let mid = start + (stop - start) / 2;
     if start == stop
@@ -140,7 +141,12 @@ fn rebase(refs: Relocs, i: Int, offset: Int, out: Relocs) -> Relocs
     }
     else
     {
-        rebase(refs, i + 1, offset, Relocs_push(out, moved(Relocs_get(refs, i), offset)))
+        rebase(
+            refs,
+            i + 1,
+            offset,
+            Relocs_push(out, moved(Relocs_get(refs, i), offset))
+        )
     }
 }
 

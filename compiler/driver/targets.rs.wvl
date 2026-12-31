@@ -1,0 +1,420 @@
+module TargetCompiler
+
+import GoBindings (
+    Plan,
+    emptyPlan,
+    goPlan
+)
+import BrowserProfile (
+    Profile
+)
+import WebImports (
+    Linked,
+    prepare
+)
+import BuildFiles (
+    Inputs,
+    Blobs,
+    cat
+)
+import BuildDriver (
+    Runtime,
+    Output,
+    collect,
+    compile_project,
+    Result
+)
+import BuildGraph (
+    Graph,
+    graph,
+    graphWith,
+    flatGraph
+)
+import Interfaces (
+    interfaces
+)
+import TypeData (
+    Names,
+    FlagsByName
+)
+import RunSources (
+    ReadSource,
+    ListSources,
+    flatPaths,
+    command,
+    Invocation
+)
+import FlatRun (
+    Program,
+    program
+)
+import WaveletKit (
+    plan,
+    Request
+)
+import WasmProfile (
+    Procedure,
+    Procedures,
+    targets
+)
+import WasmModule (
+    Binary,
+    compile_wasm
+)
+import NativeLink (
+    NativeImage,
+    link
+)
+import HostedSource (
+    Artifact
+)
+import HostedRuntime (
+    application
+)
+
+export
+    Product,
+    compile
+
+struct Product
+{
+    source: Text,
+    data: Bytes,
+    runtime: Text,
+    entry: Text,
+    result: Text,
+    error: Text
+}
+
+fn failure(message: Text) -> Product
+{
+    Product("", utf8(""), "", "", "", message)
+}
+
+fn emit(t: Text, entry: Text, fs: Procedures, i: Int, bindings: Plan) -> Product
+    needs { State }
+{
+    let ty = Procedure_output(Procedures_get(fs, i));
+    if t == "wasm"
+    {
+        binaryProduct(compile_wasm(fs), entry, ty)
+    }
+    else
+    {
+        if t == "arm64-macos" || t == "x86_64-linux"
+        {
+            imageProduct(link(fs, t == "arm64-macos", entry), entry, ty)
+        }
+        else
+        {
+            appProduct(application(t, fs, i, bindings), entry, ty)
+        }
+    }
+}
+
+fn compileGraph(rt: Runtime, t: Text, p: Inputs, g: Graph, bindings: Plan) ->
+    Product needs { State }
+{
+    let entry = Inputs_entry(p);
+    if Graph_error(g) != ""
+    {
+        failure(Graph_error(g))
+    }
+    else
+    {
+        build(rt, t, p, g, entry, bindings)
+    }
+}
+
+fn snapshot(paths: Names, readSource: ReadSource, i: Int, out: Blobs) -> Blobs
+{
+    if i == Names_len(paths)
+    {
+        out
+    }
+    else
+    {
+        snapshot(
+            paths,
+            readSource,
+            i + 1,
+            Blobs_push(out, readSource(Names_get(paths, i)))
+        )
+    }
+}
+
+fn resolve(
+    rt: Runtime,
+    t: Text,
+    args: Names,
+    readSource: ReadSource,
+    siblings: ListSources
+) -> Product needs { State }
+{
+    if Names_get(args, 0) == "exec"
+    {
+        named(rt, t, args, readSource)
+    }
+    else
+    {
+        flat(rt, t, args, readSource, siblings)
+    }
+}
+
+fn compile(
+    rt: Runtime,
+    t: Text,
+    args: Names,
+    readSource: ReadSource,
+    list: ListSources,
+    siblings: ListSources
+) -> Product needs { State }
+{
+    if t == "js" || t == "ts" || t == "wasm" || t == "arm64-macos"
+        || t == "x86_64-linux" || t == "jvm" || t == "clr" || t == "go"
+        || t == "beam"
+    {
+        targetRequest(rt, t, args, readSource, list, siblings)
+    }
+    else
+    {
+        failure(cat("unknown target ", t))
+    }
+}
+
+fn binaryProduct(binary: Binary, entry: Text, ty: Text) -> Product
+{
+    Product("", Binary_data(binary), "", entry, ty, Binary_error(binary))
+}
+
+fn imageProduct(image: NativeImage, entry: Text, ty: Text) -> Product
+{
+    Product(
+        NativeImage_assembly(image),
+        NativeImage_data(image),
+        NativeImage_runtime(image),
+        entry,
+        ty,
+        NativeImage_error(image)
+    )
+}
+
+fn appProduct(app: Artifact, entry: Text, ty: Text) -> Product
+{
+    Product(
+        Artifact_definitions(app),
+        utf8(""),
+        "",
+        entry,
+        ty,
+        Artifact_error(app)
+    )
+}
+
+fn jsProduct(app: Result, entry: Text) -> Product
+{
+    Product(
+        Result_artifact(app),
+        utf8(""),
+        "",
+        entry,
+        "",
+        Result_diagnostic(app)
+    )
+}
+
+fn scalarProduct(t: Text, entry: Text, out: Output, bindings: Plan) -> Product
+    needs { State }
+{
+    let fs = Output_procedures(out);
+    if Output_error(out) != ""
+    {
+        failure(Output_error(out))
+    }
+    else
+    {
+        if Output_found(out)
+        {
+            emit(
+                t,
+                entry,
+                fs,
+                FlagsByName_get(targets(fs, -3, 0, FlagsByName_empty()), entry),
+                bindings
+            )
+        }
+        else
+        {
+            failure(cat("expected an exported nullary entry ", entry))
+        }
+    }
+}
+
+fn build(rt: Runtime, t: Text, p: Inputs, g: Graph, entry: Text, bindings: Plan)
+    -> Product needs { State }
+{
+    let project = interfaces(
+        Graph_files(g),
+        Runtime_standard(rt),
+        Runtime_enabled(rt)
+    );
+    if t == "js"
+    {
+        jsProduct(compile_project("build", p, rt, g, project), entry)
+    }
+    else
+    {
+        scalarProduct(
+            t,
+            entry,
+            collect(Graph_files(g), project, entry),
+            bindings
+        )
+    }
+}
+
+fn structured(
+    rt: Runtime,
+    t: Text,
+    req: Request,
+    paths: Names,
+    readSource: ReadSource
+) -> Product needs { State }
+{
+    let p = Inputs(
+        "exec",
+        Request_entry(req),
+        paths,
+        snapshot(paths, readSource, 0, Blobs_empty()),
+        "",
+        ""
+    );
+    if t == "go"
+    {
+        goGraph(
+            rt,
+            p,
+            prepare(Profile(Runtime_plain(rt), Runtime_standard(rt)), p)
+        )
+    }
+    else
+    {
+        compileGraph(
+            rt,
+            t,
+            p,
+            graph(p, Runtime_plain(rt), Runtime_grants(rt)),
+            emptyPlan()
+        )
+    }
+}
+
+fn named(rt: Runtime, t: Text, args: Names, readSource: ReadSource) -> Product
+    needs { State }
+{
+    let req = plan(args);
+    let paths = Request_files(req);
+    if Request_problem(req) != ""
+    {
+        failure(Request_problem(req))
+    }
+    else
+    {
+        structured(rt, t, req, paths, readSource)
+    }
+}
+
+fn flatProgram(
+    rt: Runtime,
+    t: Text,
+    paths: Names,
+    readSource: ReadSource,
+    siblings: ListSources
+) -> Product needs { State }
+{
+    let parsed = program(paths, readSource, siblings);
+    let p = Inputs("exec", "Flat.main", paths, Blobs_empty(), "", "");
+    if Program_problem(parsed) != ""
+    {
+        failure(Program_problem(parsed))
+    }
+    else
+    {
+        compileGraph(
+            rt,
+            t,
+            p,
+            flatGraph(
+                Names_get(paths, 0),
+                Program_root(parsed),
+                Runtime_plain(rt)
+            ),
+            emptyPlan()
+        )
+    }
+}
+
+fn flat(
+    rt: Runtime,
+    t: Text,
+    args: Names,
+    readSource: ReadSource,
+    siblings: ListSources
+) -> Product needs { State }
+{
+    let paths = flatPaths(args);
+    if Names_len(paths) == 0 || Names_len(paths) > 256
+    {
+        failure("expected 1 to 256 sources and a nullary main")
+    }
+    else
+    {
+        flatProgram(rt, t, paths, readSource, siblings)
+    }
+}
+
+fn targetRequest(
+    rt: Runtime,
+    t: Text,
+    args: Names,
+    readSource: ReadSource,
+    list: ListSources,
+    siblings: ListSources
+) -> Product needs { State }
+{
+    let cmd = command(args, readSource, list);
+    if Invocation_problem(cmd) == ""
+    {
+        resolve(rt, t, Invocation_args(cmd), readSource, siblings)
+    }
+    else
+    {
+        failure(Invocation_problem(cmd))
+    }
+}
+
+fn goGraph(rt: Runtime, p: Inputs, linked: Linked) -> Product needs { State }
+{
+    let bindings = goPlan(Inputs_paths(p), linked);
+    let profile = Linked_profile(linked);
+    let runtime = with_Runtime_standard(rt, Profile_core(profile));
+    if Plan_error(bindings) != ""
+    {
+        failure(Plan_error(bindings))
+    }
+    else
+    {
+        compileGraph(
+            runtime,
+            "go",
+            p,
+            graphWith(
+                p,
+                Profile_sites(profile),
+                Runtime_grants(rt),
+                Linked_trees(linked)
+            ),
+            bindings
+        )
+    }
+}

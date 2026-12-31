@@ -103,7 +103,10 @@ fn opcode(w: World, n: Node, tag: Text, t: Ty, code: Ops, args: Regs) -> Text
         {
             if tag == "==" || tag == "!="
             {
-                text_concat(tag, Ty_name(Op_ty(Ops_get(code, Regs_get(args, 0)))))
+                text_concat(
+                    tag,
+                    Ty_name(Op_ty(Ops_get(code, Regs_get(args, 0))))
+                )
             }
             else
             {
@@ -116,7 +119,8 @@ fn opcode(w: World, n: Node, tag: Text, t: Ty, code: Ops, args: Regs) -> Text
 // executes, including any fault or service request.
 fn simplify(tag: Text, v: Text) -> Text
 {
-    if ((tag == "+" || tag == "-") && v == "0") || ((tag == "*" || tag == "/") && v == "1")
+    if ((tag == "+" || tag == "-") && v == "0")
+        || ((tag == "*" || tag == "/") && v == "1")
     {
         "identity"
     }
@@ -179,7 +183,16 @@ fn emit(env: Environment, n: Node, first: Int, step: Step) -> State
     let code = State_code(s);
     let args = Step_inputs(step);
     let op = opcode(w, n, Node_tag(n), t, code, args);
-    let item = Op(op, Node_value(n), args, Step_tests(step), t, first, Node_line(n), Node_column(n));
+    let item = Op(
+        op,
+        Node_value(n),
+        args,
+        Step_tests(step),
+        t,
+        first,
+        Node_line(n),
+        Node_column(n)
+    );
     if Node_tag(n) == "call" && wrapper(w, Node_value(n))
     {
         advance(s, 1)
@@ -190,7 +203,14 @@ fn emit(env: Environment, n: Node, first: Int, step: Step) -> State
     }
 }
 
-fn next_arg(env: Environment, n: Node, i: Int, state: State, args: Regs, tests: Tests) -> Step
+fn next_arg(
+    env: Environment,
+    n: Node,
+    i: Int,
+    state: State,
+    args: Regs,
+    tests: Tests
+) -> Step
 {
     operands(env, n, i + 1, Step(state, append_arg(state, args), tests))
 }
@@ -232,7 +252,8 @@ fn operands(env: Environment, n: Node, i: Int, prev: Step) -> Step
     }
 }
 
-fn unary(env: Environment, n: Node, first: Int, s: State, replacement: Text) -> State
+fn unary(env: Environment, n: Node, first: Int, s: State, replacement: Text) ->
+    State
 {
     let ty = Args_get(Environment_types(env), State_cursor(s) + 1);
     let op = Op(
@@ -267,11 +288,22 @@ fn lower_expr(env: Environment, n: Node, s: State) -> State
     };
     if replacement != ""
     {
-        unary(env, n, size(s), lower_expr(env, operand_at(n, 0), s), replacement)
+        unary(
+            env,
+            n,
+            size(s),
+            lower_expr(env, operand_at(n, 0), s),
+            replacement
+        )
     }
     else
     {
-        emit(env, n, size(s), operands(env, n, 0, Step(s, Regs_empty(), Tests_empty())))
+        emit(
+            env,
+            n,
+            size(s),
+            operands(env, n, 0, Step(s, Regs_empty(), Tests_empty()))
+        )
     }
 }
 
@@ -285,7 +317,10 @@ fn bind_root(s: State, item: Node) -> State
     {
         ""
     };
-    with_State_roots(s, Roots_push(State_roots(s), Root(Node_tag(item), name, size(s) - 1)))
+    with_State_roots(
+        s,
+        Roots_push(State_roots(s), Root(Node_tag(item), name, size(s) - 1))
+    )
 }
 
 fn phase(env: Environment, n: Node, tag: Text, i: Int, s: State) -> State
@@ -303,7 +338,10 @@ fn phase(env: Environment, n: Node, tag: Text, i: Int, s: State) -> State
                 n,
                 tag,
                 i + 1,
-                bind_root(lower_expr(env, operand_at(operand_at(n, i), 0), s), operand_at(n, i))
+                bind_root(
+                    lower_expr(env, operand_at(operand_at(n, i), 0), s),
+                    operand_at(n, i)
+                )
             )
         }
         else
@@ -332,5 +370,10 @@ fn lower(env: Environment, n: Node) -> Block
     let assignments = phase(env, n, "let", 0, pre);
     let body = phase(env, n, "body", 0, assignments);
     let post = phase(env, n, "ensures", 0, body);
-    Block(Node_value(n), params(n, 0, Names_empty()), State_code(post), State_roots(post))
+    Block(
+        Node_value(n),
+        params(n, 0, Names_empty()),
+        State_code(post),
+        State_roots(post)
+    )
 }

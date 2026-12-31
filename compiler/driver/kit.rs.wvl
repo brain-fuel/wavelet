@@ -70,7 +70,7 @@ struct TargetInvocation
 
 fn version() -> Text
 {
-    "0.25.0-beta.3"
+    "0.25.0-beta.7"
 }
 
 fn error(req: Request, reason: Text) -> Request
@@ -102,12 +102,17 @@ fn option(req: Request, args: Names, i: Int, name: Text) -> Request
     {
         if out
         {
-            arguments(with_Request_output(req, Names_get(args, i + 1)), args, i + 2)
+            arguments(
+                with_Request_output(req, Names_get(args, i + 1)),
+                args,
+                i + 2
+            )
         }
         else
         {
             if text_len(name) < 8
-                || text_slice(name, text_len(name) - 7, text_len(name)) != ".rs.wvl"
+                || text_slice(name, text_len(name) - 7, text_len(name)) !=
+                ".rs.wvl"
             {
                 error(req, cat("expected .rs.wvl module, got ", name))
             }
@@ -119,7 +124,11 @@ fn option(req: Request, args: Names, i: Int, name: Text) -> Request
                 }
                 else
                 {
-                    arguments(with_Request_files(req, Names_push(files, name)), args, i + 1)
+                    arguments(
+                        with_Request_files(req, Names_push(files, name)),
+                        args,
+                        i + 1
+                    )
                 }
             }
         }
@@ -163,8 +172,10 @@ fn plan(args: Names) -> Request
     {
         Names_get(args, 0)
     };
-    let web = mode == "web" || mode == "types" || mode == "app" || mode == "page";
-    let named = mode == "prove-spec" || web || mode == "compile" || mode == "exec";
+    let web = mode == "web" || mode == "types" || mode == "app"
+        || mode == "page";
+    let named = mode == "prove-spec" || web || mode == "compile"
+        || mode == "exec";
     let key = if named && count > 1
     {
         Names_get(args, 1)
@@ -255,13 +266,18 @@ fn classic(rt: Runtime, p: Inputs, mode: Text, g: Graph) -> Result
             p,
             rt,
             g,
-            interfaces(Graph_files(g), Runtime_standard(rt), Runtime_enabled(rt))
+            interfaces(
+                Graph_files(g),
+                Runtime_standard(rt),
+                Runtime_enabled(rt)
+            )
         )
     }
 }
 
 // Status 2 lets the host forward unsupported profiles to the optional runner.
-fn flat(rt: Runtime, args: Names, loadSource: ReadSource, list: ListSources) -> Result needs { State }
+fn flat(rt: Runtime, args: Names, loadSource: ReadSource, list: ListSources) ->
+    Result needs { State }
 {
     let paths = flatPaths(args);
     if Names_len(paths) == 0
@@ -305,7 +321,11 @@ fn flatResult(rt: Runtime, paths: Names, parsed: Program) -> Result
             rt,
             p,
             "exec",
-            flatGraph(Names_get(paths, 0), Program_root(parsed), Runtime_plain(rt))
+            flatGraph(
+                Names_get(paths, 0),
+                Program_root(parsed),
+                Runtime_plain(rt)
+            )
         )
     }
 }
@@ -313,7 +333,14 @@ fn flatResult(rt: Runtime, paths: Names, parsed: Program) -> Result
 fn execute(rt: Runtime, request: Request, sources: Blobs) -> Result
 {
     let mode = Request_mode(request);
-    let p = Inputs(mode, Request_entry(request), Request_files(request), sources, "", "");
+    let p = Inputs(
+        mode,
+        Request_entry(request),
+        Request_files(request),
+        sources,
+        "",
+        ""
+    );
     if Request_problem(request) != ""
     {
         Result(1, Request_problem(request), "")
@@ -326,21 +353,47 @@ fn execute(rt: Runtime, request: Request, sources: Blobs) -> Result
         }
         else
         {
-            if mode == "web" || mode == "types" || mode == "app" || mode == "page"
+            if mode == "web" || mode == "types" || mode == "app"
+                || mode == "page"
             {
                 build(p)
             }
             else
             {
-                classic(rt, p, mode, graph(p, Runtime_plain(rt), Runtime_grants(rt)))
+                classic(
+                    rt,
+                    p,
+                    mode,
+                    graph(p, Runtime_plain(rt), Runtime_grants(rt))
+                )
             }
         }
     }
 }
 
+fn backendFiles() -> Names
+{
+    let files0 = Names_empty();
+    let files1 = Names_push(files0, "compiler/wasm/body.rs.wvl");
+    let files2 = Names_push(files1, "compiler/wasm/bytes.rs.wvl");
+    let files3 = Names_push(files2, "compiler/wasm/module.rs.wvl");
+    let files4 = Names_push(files3, "compiler/wasm/profile.rs.wvl");
+    let files5 = Names_push(files4, "compiler/native/abi.rs.wvl");
+    let files6 = Names_push(files5, "compiler/native/arithmetic.rs.wvl");
+    let files7 = Names_push(files6, "compiler/native/body.rs.wvl");
+    let files8 = Names_push(files7, "compiler/native/code.rs.wvl");
+    let files9 = Names_push(files8, "compiler/native/link.rs.wvl");
+    let files10 = Names_push(files9, "compiler/native/module.rs.wvl");
+    let files11 = Names_push(files10, "compiler/hosted/expressions.rs.wvl");
+    let files12 = Names_push(files11, "compiler/hosted/runtime.rs.wvl");
+    let files13 = Names_push(files12, "compiler/hosted/source.rs.wvl");
+    let files14 = Names_push(files13, "compiler/driver/targets.rs.wvl");
+    Names_push(files14, "compiler/hosted/go.rs.wvl")
+}
+
 fn bootstrap() -> Names
 {
-    let list0 = Names_empty();
+    let list0 = backendFiles();
     let list1 = Names_push(list0, "stdlib/compiler/bytes.rs.wvl");
     let list2 = Names_push(list1, "compiler/parser/expr.rs.wvl");
     let list3 = Names_push(list2, "compiler/parser/function.rs.wvl");
@@ -424,7 +477,14 @@ fn bootstrap() -> Names
     let list81 = Names_push(list80, "stdlib/lawspec/structured/terms.rs.wvl");
     let list82 = Names_push(list81, "stdlib/lawspec/structured/unit.rs.wvl");
     let list83 = Names_push(list82, "stdlib/lawspec/structured/rules.rs.wvl");
-    Names_push(list83, "stdlib/lawspec/structured/project.rs.wvl")
+    let list84 = Names_push(list83, "stdlib/lawspec/structured/project.rs.wvl");
+    let list85 = Names_push(
+        list84,
+        "stdlib/lawspec/structured/applications.rs.wvl"
+    );
+    let list86 = Names_push(list85, "stdlib/lawspec/numbers.rs.wvl");
+    let list87 = Names_push(list86, "compiler/convert/convert.rs.wvl");
+    Names_push(list87, "compiler/convert/render.rs.wvl")
 }
 
 fn modelFiles() -> Names
@@ -434,7 +494,10 @@ fn modelFiles() -> Names
         "parsing/grammar_source.rs.wvl"
     );
     Names_push(
-        Names_push(Names_push(parse, "lawspec/reader.rs.wvl"), "lawspec/format.rs.wvl"),
+        Names_push(
+            Names_push(parse, "lawspec/reader.rs.wvl"),
+            "lawspec/format.rs.wvl"
+        ),
         "lawspec/api.rs.wvl"
     )
 }
@@ -482,7 +545,8 @@ fn targetCommand(o: Options, path: Text) -> TargetInvocation
     {
         Names_push(Names_push(head, "--target"), target)
     };
-    let command = bindSources(Names_push(request, path), Options_bindings(o), 0);
+    let command = bindSources(Names_push(request, path), Options_bindings(o),\
+| 0);
     let full = if buildFile
     {
         Names_push(Names_push(command, "-o"), Options_output(o))
@@ -516,17 +580,38 @@ fn bindSources(paths: Names, inputs: Names, i: Int) -> Names
     }
 }
 
-fn pageCommand(o: Options, source: Text, library: Text, html: Text) -> TargetInvocation
+fn pageCommand(o: Options, source: Text, library: Text, html: Text) ->
+    TargetInvocation
 {
     let command = Names_push(Names_push(Names_empty(), "page"), "Properties");
-    let inputs = bindSources(Names_push(command, source), Options_bindings(o), 0);
-    let all = if contains(inputs, library, 0)
+    let inputs = bindSources(
+        Names_push(command, source),
+        Options_bindings(o),
+        0
+    );
+    let root = text_slice(
+        library,
+        0,
+        text_len(library) - text_len("property.rs.wvl")
+    );
+    let samples = lawRuntime(inputs, root, "property.rs.wvl");
+    let all = lawRuntime(samples, root, "numbers.rs.wvl");
+    TargetInvocation(
+        "module Properties\nexport main\n",
+        Names_push(Names_push(all, "-o"), html)
+    )
+}
+
+fn lawRuntime(inputs: Names, root: Text, file: Text) -> Names
+{
+    let library = cat(root, file);
+    if contains(inputs, library, 0)
+        || contains(inputs, cat("stdlib/lawspec/", file), 0)
     {
         inputs
     }
     else
     {
         Names_push(inputs, library)
-    };
-    TargetInvocation("module Properties\nexport main\n", Names_push(Names_push(all, "-o"), html))
+    }
 }

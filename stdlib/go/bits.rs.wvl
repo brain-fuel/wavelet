@@ -1,0 +1,30 @@
+foreign GoBits "go:math/bits"
+{
+    fn LeadingZeros8(Int) -> Int
+    fn LeadingZeros16(Int) -> Int
+    fn LeadingZeros32(Int) -> Int
+    fn LeadingZeros64(Int) -> Int
+    fn TrailingZeros8(Int) -> Int
+    fn TrailingZeros16(Int) -> Int
+    fn TrailingZeros32(Int) -> Int
+    fn TrailingZeros64(Int) -> Int
+    fn Len8(Int) -> Int
+    fn Len16(Int) -> Int
+    fn Len32(Int) -> Int
+    fn Len64(Int) -> Int
+    fn OnesCount8(Int) -> Int
+    fn OnesCount16(Int) -> Int
+    fn OnesCount32(Int) -> Int
+    fn OnesCount64(Int) -> Int
+    fn Reverse8(Int) -> Int
+    fn Reverse16(Int) -> Int
+    fn Reverse32(Int) -> Int
+    fn Reverse64(Int) -> Int
+    fn ReverseBytes16(Int) -> Int
+    fn ReverseBytes32(Int) -> Int
+    fn ReverseBytes64(Int) -> Int
+    fn RotateLeft8(Int, Int) -> Int
+    fn RotateLeft16(Int, Int) -> Int
+    fn RotateLeft32(Int, Int) -> Int
+    fn RotateLeft64(Int, Int) -> Int
+}

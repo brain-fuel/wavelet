@@ -40,15 +40,16 @@ fn meta(s: Text) -> Bool
 
 fn decl(s: Text) -> Bool
 {
-    meta(s) || s == "struct" || s == "enum" || s == "type" || s == "fn" || s == "law" || s == "flow"
-        || s == "foreign"
+    meta(s) || s == "struct" || s == "enum" || s == "type" || s == "fn"
+        || s == "law" || s == "flow" || s == "foreign"
 }
 
 fn operator(s: Text) -> Bool
 {
-    s == "=" || s == "==" || s == "!=" || s == "<" || s == ">" || s == "<=" || s == ">="
-        || s == "&&" || s == "||" || s == "+" || s == "-" || s == "*" || s == "/" || s == "%"
-        || s == "=>" || s == "|>" || s == "and" || s == "or"
+    s == "=" || s == "==" || s == "!=" || s == "<" || s == ">" || s == "<="
+        || s == ">=" || s == "&&" || s == "||" || s == "+" || s == "-"
+        || s == "*" || s == "/" || s == "%" || s == "=>" || s == "|>"
+        || s == "and" || s == "or"
 }
 
 fn opening(s: Text) -> Bool
@@ -63,15 +64,19 @@ fn closing(s: Text) -> Bool
 
 fn upper(s: Text) -> Bool
 {
-    text_len(s) > 0 && char_code(text_at(s, 0)) >= 65 && char_code(text_at(s, 0)) <= 90
+    text_len(s) > 0 && char_code(text_at(s, 0)) >= 65
+        && char_code(text_at(s, 0)) <= 90
 }
 
 fn generic(t: Tokens, i: Int) -> Bool
 {
     let prev = raw(t, i - 1);
     let next = raw(t, i + 1);
-    (prev == "::" || upper(prev) || raw(t, i - 2) == "fn" || raw(t, i - 2) == "type")
-        && (raw(t, i + 2) == ">" || raw(t, i + 2) == "," || raw(t, i + 2) == "<") && next != ""
+    (
+        prev == "::" || upper(prev) || raw(t, i - 2) == "fn"
+            || raw(t, i - 2) == "type"
+    ) && (raw(t, i + 2) == ">" || raw(t, i + 2) == "," || raw(t, i + 2) == "<")
+        && next != ""
 }
 
 fn angle(t: Tokens, i: Int) -> Bool
@@ -94,7 +99,8 @@ fn angle(t: Tokens, i: Int) -> Bool
             }
             else
             {
-                raw(t, i - 1) == "<" && generic(t, i - 1) || raw(t, i - 1) == "," && angle(t, i - 2)
+                raw(t, i - 1) == "<" && generic(t, i - 1)
+                    || raw(t, i - 1) == "," && angle(t, i - 2)
             }
         }
     }
@@ -103,7 +109,11 @@ fn angle(t: Tokens, i: Int) -> Bool
 fn unary(t: Tokens, i: Int) -> Bool
 {
     let x = raw(t, i - 1);
-    raw(t, i) == "-" && (x == "" || x == "," || x == "!" || x == "if" || opening(x) || operator(x))
+    raw(t, i) == "-"
+        && (
+        x == "" || x == "," || x == "!" || x == "if" || opening(x)
+            || operator(x)
+    )
 }
 
 fn imported(t: Tokens, i: Int) -> Bool
@@ -120,8 +130,8 @@ fn imported(t: Tokens, i: Int) -> Bool
 
 fn attach(t: Tokens, i: Int, a: Text, b: Text) -> Bool
 {
-    let call = b == "(" && !operator(a) && a != "if" && a != "else" && a != "match" && a != "not"
-        && a != "return" && !imported(t, i - 1);
+    let call = b == "(" && !operator(a) && a != "if" && a != "else"
+        && a != "match" && a != "not" && a != "return" && !imported(t, i - 1);
     if b == "<"
     {
         generic(t, i)
@@ -146,9 +156,10 @@ fn attach(t: Tokens, i: Int, a: Text, b: Text) -> Bool
                 }
                 else
                 {
-                    call || a == "!" || unary(t, i - 1) || a == "." || b == "." || a == "::"
-                        || b == "::" || a == "(" || a == "[" || b == ")" || b == "]" || b == ","
-                        || b == ";" || b == ":"
+                    call || a == "!" || unary(t, i - 1) || a == "." || b == "."
+                        || a == "::" || b == "::" || a == "(" || a == "["
+                        || b == ")" || b == "]" || b == "," || b == ";"
+                        || b == ":"
                 }
             }
         }
@@ -289,8 +300,16 @@ fn lines(n: Int, indent: Int) -> Text
     )
 }
 
-fn add(p: Page, s: Text, margin: Int, n: Int, word: Text) -> Page
+fn add(p: Page, s: Text, indent: Int, n: Int, word: Text) -> Page
 {
+    let margin = if indent > 48
+    {
+        48
+    }
+    else
+    {
+        indent
+    };
     let prefix = if n > 0
     {
         lines(n, margin)
@@ -307,7 +326,12 @@ fn add(p: Page, s: Text, margin: Int, n: Int, word: Text) -> Page
     {
         Page_width(p) + text_len(s)
     };
-    Page(Page_next(p) + 1, before + text_len(word), join(Page_body(p), prefix, word), Page_index(p))
+    Page(
+        Page_next(p) + 1,
+        before + text_len(word),
+        join(Page_body(p), prefix, word),
+        Page_index(p)
+    )
 }
 
 fn topLines(t: Tokens, i: Int, b: Text) -> Int
@@ -356,7 +380,7 @@ fn shouldBreak(t: Tokens, i: Int, g: Group, p: Page) -> Bool
     let k = Group_mode(g);
     let a = raw(t, i - 1);
     let b = raw(t, i);
-    let space = 100 - Page_width(p);
+    let space = 80 - Page_width(p);
     if a != ","
     {
         false
@@ -375,7 +399,8 @@ fn shouldBreak(t: Tokens, i: Int, g: Group, p: Page) -> Bool
             }
             else
             {
-                k != "pairs" || Page_index(p) % 2 == 1 || text_len(b) + 2 > space
+                k != "pairs" || Page_index(p) % 2 == 1
+                    || text_len(b) + 2 > space
             }
         }
     }
@@ -436,8 +461,9 @@ fn positioning(t: Tokens, g: Group, p: Page, i: Int, a: Text, b: Text) -> Int
                         }
                         else
                         {
-                            if b == "{" && a != "needs" || b == "else" || a == ";" || arm
-                                || Group_mode(g) == "foreign" && b == "fn"
+                            if b == "{" && a != "needs" || b == "else"
+                                || a == ";" || arm || Group_mode(g) == "foreign"
+                                && b == "fn"
                             {
                                 1
                             }
@@ -490,7 +516,12 @@ fn fitsPredicate(t: Tokens, i: Int, remaining: Int, depth: Int) -> Bool
     remaining >= 0
         && (
         i >= Tokens_size(t) || stop || comment(t, i)
-            || fitsPredicate(t, i + 1, remaining - text_len(s) - text_len(gap(t, i)), depth + delta)
+            || fitsPredicate(
+            t,
+            i + 1,
+            remaining - text_len(s) - text_len(gap(t, i)),
+            depth + delta
+        )
     )
 }
 
@@ -498,8 +529,9 @@ fn write(t: Tokens, g: Group, p: Page, i: Int, b: Text) -> Page
 {
     let a = raw(t, i - 1);
     let n = positioning(t, g, p, i, a, b);
-    let extra = if (b == "{" && (a == "requires" || a == "ensures")) || b == "requires"
-        || b == "ensures" || Group_mode(g) == "top" && (a == "," || a == "export")
+    let extra = if (b == "{" && (a == "requires" || a == "ensures"))
+        || b == "requires" || b == "ensures" || Group_mode(g) == "top"
+        && (a == "," || a == "export")
     {
         4
     }
@@ -522,8 +554,8 @@ fn write(t: Tokens, g: Group, p: Page, i: Int, b: Text) -> Page
             gap(t, i)
         }
     };
-    let remaining = 100 - Page_width(p) - text_len(prefix) - text_len(b);
-    let overflow = remaining < 0 && (operator(a) || b == "needs" || b == "->");
+    let remaining = 80 - Page_width(p) - text_len(prefix) - text_len(b);
+    let overflow = remaining < 0 && (operator(a) || prefix != "");
     let split = conjunction(b) && !fitsPredicate(t, i + 1, remaining, 0);
     let wrap = n == 0 && i > 0 && !comment(t, i) && (overflow || split);
     if wrap
@@ -545,7 +577,7 @@ fn descend(t: Tokens, g: Group, p: Page, i: Int, k: Text) -> Page
     }
     else
     {
-        k == "imports" || !fits(t, i + 1, 100 - Page_width(p), 1)
+        k == "imports" || !fits(t, i + 1, 80 - Page_width(p), 1)
     };
     let margin = Group_margin(g) + (
         if k == "contract"

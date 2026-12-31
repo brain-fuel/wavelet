@@ -109,7 +109,8 @@ fn find(s: Scope, name: Text, i: Int) -> Int
 fn helper(name: Text, body: Text) -> Text
 {
     let guard =
-        "(a: Int,b: Int) -> Int { if a == 2147483648 || b == 2147483648 { 2147483648 } else { ";
+        "(a: Int,b: Int) -> Int { if a == 2147483648 || b == 2147483648 {\
+| 2147483648 } else { ";
     join("fn ", name, join(guard, body, " } }\n"))
 }
 
@@ -121,13 +122,18 @@ fn test(name: Text, expr: Text) -> Text
 fn prelude() -> Text
 {
     let a =
-        "fn lawChecked(x: Int) -> Int { if x < -2147483648 || x > 2147483647 { 2147483648 } else { x } }\n";
+        "fn lawChecked(x: Int) -> Int { if x < -2147483648 || x > 2147483647 {\
+| 2147483648 } else { x } }\n";
     let b = join(
         helper("lawAdd", "lawChecked(a + b)"),
         helper("lawSub", "lawChecked(a - b)"),
         helper("lawMul", "lawChecked(a * b)")
     );
-    let c = join(test("lawLt", "a < b"), test("lawLe", "a <= b"), test("lawEq", "a == b"));
+    let c = join(
+        test("lawLt", "a < b"),
+        test("lawLe", "a <= b"),
+        test("lawEq", "a == b")
+    );
     let d = join(
         test("lawGt", "a > b"),
         test("lawGe", "a >= b"),
@@ -135,8 +141,13 @@ fn prelude() -> Text
     );
     let e = test("lawOr", "a == 1 || b == 1");
     let f =
-        "fn lawIf(t: Int,y: Int,n: Int) -> Int { if t == 1 { y } else { if t == 0 { n } else { 2147483648 } } }\n";
-    join(join(a, b, c), join(d, e, f), "fn lawNext(x: Int) -> Int { (x * 48271) % 2147483647 }\n")
+        "fn lawIf(t: Int,y: Int,n: Int) -> Int { if t == 1 { y } else { if t ==\
+| 0 { n } else { 2147483648 } } }\n";
+    join(
+        join(a, b, c),
+        join(d, e, f),
+        "fn lawNext(x: Int) -> Int { (x * 48271) % 2147483647 }\n"
+    )
 }
 
 fn invalid() -> Term
@@ -259,7 +270,8 @@ fn binary(k: Text, a: Term, b: Term) -> Term
     {
         "Bool"
     };
-    if op == "" || ty == "" || ty != Term_ty(b) || (k != "=" && logic != (ty == "Bool"))
+    if op == "" || ty == "" || ty != Term_ty(b)
+        || (k != "=" && logic != (ty == "Bool"))
     {
         invalid()
     }
@@ -278,7 +290,10 @@ fn choose(c: Term, y: Term, n: Term) -> Term
     }
     else
     {
-        Term(Term_ty(y), call("lawIf", pair(Term_code(c), pair(Term_code(y), Term_code(n)))))
+        Term(
+            Term_ty(y),
+            call("lawIf", pair(Term_code(c), pair(Term_code(y), Term_code(n))))
+        )
     }
 }
 
@@ -338,8 +353,13 @@ fn definition(fs: Functions, i: Int, f: Function) -> Text
     let ty = Function_input(f);
     let s = Scope(fs, i, Function_parameter(f), ty);
     let body = term(s, Function_body(f));
-    let head = join("fn ", key(i), "(x: Int) -> Int { if x == 2147483648 { 2147483648 } else { ");
-    if (ty != "Bool" && ty != "Int32") || Term_ty(body) == "" || Term_ty(body) != Function_output(f)
+    let head = join(
+        "fn ",
+        key(i),
+        "(x: Int) -> Int { if x == 2147483648 { 2147483648 } else { "
+    );
+    if (ty != "Bool" && ty != "Int32") || Term_ty(body) == ""
+        || Term_ty(body) != Function_output(f)
         || find(s, Function_name(f), 0) >= 0
     {
         ""
@@ -401,7 +421,8 @@ fn examples(s: Scope, outer: Int, es: Examples, i: Int, out: Text) -> Text
     }
 }
 
-fn more(s: Scope, outer: Int, es: Examples, i: Int, out: Text, check: Text) -> Text
+fn more(s: Scope, outer: Int, es: Examples, i: Int, out: Text, check: Text) ->
+    Text
 {
     if check == ""
     {
@@ -427,7 +448,8 @@ fn sampler(loop: Text, name: Text, any: Bool) -> Text
 {
     let head = join("fn ", loop, "(i: Int,seed: Int) -> Bool {\n");
     let step =
-        "    let next = lawNext(seed);\n    let x = if next % 2 == 0 { seed } else { -seed };\n";
+        "    let next = lawNext(seed);\n    let x = if next % 2 == 0 { seed }\
+| else { -seed };\n";
     let trigger = if any
     {
         "    if "
@@ -541,11 +563,22 @@ fn property(s: Scope, law: Law, id: Text, e: Equation, args: Text) -> Text
     }
     else
     {
-        join("let guard = ", guard, cat("; guard == 0 || guard == 1 && ", verdict))
+        join(
+            "let guard = ",
+            guard,
+            cat("; guard == 0 || guard == 1 && ", verdict)
+        )
     };
     let decl = join(head, body, join("; ", pass, " }\n"));
-    let check = examples(s, find(s, exampleTarget(law), 0), Law_examples(law), 0, "true");
-    if check == "" || Term_ty(g) != "Bool" || Term_ty(left) == "" || Term_ty(left) != Term_ty(right)
+    let check = examples(
+        s,
+        find(s, exampleTarget(law), 0),
+        Law_examples(law),
+        0,
+        "true"
+    );
+    if check == "" || Term_ty(g) != "Bool" || Term_ty(left) == ""
+        || Term_ty(left) != Term_ty(right)
     {
         ""
     }
@@ -576,11 +609,27 @@ fn tasks(s: Scope, ls: Laws, i: Int, args: Text, out: Text, main: Text) -> Text
     }
     else
     {
-        accumulate(s, ls, i, args, out, main, task(s, Laws_get(ls, i), decimal(i + 1), args))
+        accumulate(
+            s,
+            ls,
+            i,
+            args,
+            out,
+            main,
+            task(s, Laws_get(ls, i), decimal(i + 1), args)
+        )
     }
 }
 
-fn accumulate(s: Scope, ls: Laws, i: Int, args: Text, out: Text, main: Text, part: Text) -> Text
+fn accumulate(
+    s: Scope,
+    ls: Laws,
+    i: Int,
+    args: Text,
+    out: Text,
+    main: Text,
+    part: Text
+) -> Text
 {
     let id = decimal(i + 1);
     let guard = join("if lawTest", id, "() { ");
@@ -607,8 +656,8 @@ fn program(s: Spec, seed: Int, count: Int) -> Text
     let fs = Spec_functions(s);
     let ls = Spec_laws(s);
     let scope = Scope(fs, Functions_len(fs), "", "");
-    if !validSpec(s) || Laws_len(ls) == 0 || seed < 1 || seed >= 2147483647 || count < 1
-        || count > 512
+    if !validSpec(s) || Laws_len(ls) == 0 || seed < 1 || seed >= 2147483647
+        || count < 1 || count > 512
     {
         ""
     }
@@ -630,14 +679,20 @@ fn librarySource(s: Spec, moduleName: Text) -> Text
     let fs = Spec_functions(s);
     let code = definitions(fs, 0, prelude());
     let types =
-        "enum LawInt32 { LawInteger(value:Int), LawIntError }\nenum LawBool { LawBoolean(value:Bool), LawBoolError }\n";
+        "enum LawInt32 { LawInteger(value:Int), LawIntError }\nenum LawBool {\
+| LawBoolean(value:Bool), LawBoolError }\n";
     if !validSpec(s) || Functions_len(fs) == 0 || code == ""
     {
         ""
     }
     else
     {
-        api(fs, 0, join("module ", moduleName, "\nexport LawInt32,LawBool"), cat(types, code))
+        api(
+            fs,
+            0,
+            join("module ", moduleName, "\nexport LawInt32,LawBool"),
+            cat(types, code)
+        )
     }
 }
 
@@ -692,5 +747,10 @@ fn expose(fs: Functions, i: Int, header: Text, code: Text, f: Function) -> Text
     };
     let head = join(join("fn ", n, args), " -> ", cat(result, " { let y="));
     let before = join(head, call(key(i), input), "; if y==2147483648 { ");
-    api(fs, i + 1, join(header, ",", n), cat(code, join(before, body, " } }\n")))
+    api(
+        fs,
+        i + 1,
+        join(header, ",", n),
+        cat(code, join(before, body, " } }\n"))
+    )
 }

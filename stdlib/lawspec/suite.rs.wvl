@@ -41,11 +41,11 @@ import LawProperty (
     Result,
     Failure,
     Outcome,
-    Plan,
-    check,
-    replay,
-    advance,
-    draw
+    Trials,
+    Decision,
+    defaults,
+    evaluate,
+    reproduce
 )
 import LawSMT (
     Query,
@@ -289,7 +289,11 @@ fn evidence(s: Suite, f: Focus, r: Report, layer: Text, low: Int) -> Suite
         {
             Undefined(argument(f, layer, low + n - 1), reason)
         },
-        Counterexample(x, y, z, expected, actual), Witness(argument(f, layer, x), expected, actual)
+        Counterexample(x, y, z, expected, actual), Witness(
+            argument(f, layer, x),
+            expected,
+            actual
+        )
     );
     let status = cases(
         Report_verdict(r),
@@ -311,7 +315,11 @@ fn examples(s: Suite, f: Focus) -> Suite
         evidence(
             s,
             f,
-            runExamples(SuiteFile_model(Focus_unit(f)), Focus_index(f), maximum()),
+            runExamples(
+                SuiteFile_model(Focus_unit(f)),
+                Focus_index(f),
+                maximum()
+            ),
             "examples",
             0
         )
@@ -330,14 +338,28 @@ fn one(f: Focus, x: Int) -> Report
     runLaw(SuiteFile_model(Focus_unit(f)), Focus_index(f), Domain(x, x), 1)
 }
 
-fn allowed(r: Report) -> Bool
+fn classifyTrial(r: Report) -> Decision
 {
-    passed(r) || (Report_checked(r) == 1 && Report_skipped(r) == 1)
+    if Report_checked(r) == 1 && Report_skipped(r) == 1
+    {
+        RejectTrial()
+    }
+    else
+    {
+        if passed(r)
+        {
+            AcceptTrial()
+        }
+        else
+        {
+            FailTrial()
+        }
+    }
 }
 
-fn property(f: Focus, x: Int) -> Bool
+fn property(f: Focus, x: Int) -> Decision
 {
-    allowed(one(f, x))
+    classifyTrial(one(f, x))
 }
 
 fn witness(f: Focus, d: Failure, expected: Int, actual: Int) -> Detail
@@ -351,7 +373,8 @@ fn witness(f: Focus, d: Failure, expected: Int, actual: Int) -> Detail
     Trial(Failure_original(d), shrunk, Failure_probes(d), expected, actual)
 }
 
-fn propertyFailure(s: Suite, f: Focus, r: Result, d: Failure, skip: Int) -> Suite
+fn propertyFailure(s: Suite, f: Focus, r: Result, d: Failure, skip: Int) ->
+    Suite
 {
     let original = Failure_original(d);
     let report = one(f, original);
@@ -366,7 +389,8 @@ fn propertyFailure(s: Suite, f: Focus, r: Result, d: Failure, skip: Int) -> Suit
         Counterexample(x, y, z, a, b), "counterexample",
         _, "incomplete"
     );
-    if !replay(r, property(f)) || Failure_trial(d) != Result_checked(r)
+    if !reproduce(Trials(r, skip), property(f))
+        || Failure_trial(d) != Result_checked(r)
     {
         problem(s, Focus_origin(f), "property", "failure did not replay")
     }
@@ -374,7 +398,15 @@ fn propertyFailure(s: Suite, f: Focus, r: Result, d: Failure, skip: Int) -> Suit
     {
         record(
             s,
-            Record(Focus_origin(f), "property", status, false, Failure_trial(d), skip, detail)
+            Record(
+                Focus_origin(f),
+                "property",
+                status,
+                false,
+                Failure_trial(d),
+                skip,
+                detail
+            )
         )
     }
 }
@@ -387,17 +419,22 @@ fn campaign(s: Suite, f: Focus, r: Result, skip: Int) -> Suite
         Result_outcome(r),
         InvalidPlan(reason), problem(s, at, "property", reason),
         Falsified(detail), propertyFailure(s, f, r, detail, skip),
-        Sampled(), if skip == n
-        {
-            record(
-                s,
-                Record(at, "property", "incomplete", false, n, skip, Reason("no accepted inputs"))
+        NoAcceptedInputs(), record(
+            s,
+            Record(
+                at,
+                "property",
+                "incomplete",
+                false,
+                n,
+                skip,
+                Reason("no accepted inputs")
             )
-        }
-        else
-        {
-            record(s, Record(at, "property", "sampled", true, n, skip, Counted()))
-        }
+        ),
+        Sampled(), record(
+            s,
+            Record(at, "property", "sampled", true, n, skip, Counted())
+        )
     )
 }
 
@@ -420,7 +457,15 @@ fn reply(s: Suite, f: Focus, r: Reply) -> Suite
     let status = verdictName(answer);
     record(
         s,
-        Record(Focus_origin(f), "proof", status, status == "proved", 1, 0, Exit(Reply_status(r)))
+        Record(
+            Focus_origin(f),
+            "proof",
+            status,
+            status == "proved",
+            1,
+            0,
+            Exit(Reply_status(r))
+        )
     )
 }
 
@@ -454,7 +499,11 @@ fn examine(s: Suite, f: Focus) -> Suite
 {
     let model = SuiteFile_model(Focus_unit(f));
     let law = Focus_law(f);
-    let reviewed = input(examples(s, f), f, equation(Spec_functions(model), law));
+    let reviewed = input(
+        examples(s, f),
+        f,
+        equation(Spec_functions(model), law)
+    );
     if !Suite_proof(s)
     {
         reviewed
@@ -485,16 +534,27 @@ law(s: Suite, u: SuiteFile, i: Int, item: Law) -> Suite
     let p = SuiteFile_tree(u);
     let offset = 1 + Functions_len(Spec_functions(SuiteFile_model(u))) + i;
     let n = child(p, root(p), offset);
-    let domain = Equation_input(equation(Spec_functions(SuiteFile_model(u)), item));
+    let domain = Equation_input(
+        equation(Spec_functions(SuiteFile_model(u)), item)
+    );
     let at = with_Origin_domain(location(u, n, Law_name(item), ""), domain);
     laws(examine(s, Focus(u, i, item, n, at)), u, i + 1)
 }
 
-fn unit(s: Suite, files: Inputs, i: Int, seen: Seen, path: Text, u: SuiteFile) -> Suite
+fn unit(s: Suite, files: Inputs, i: Int, seen: Seen, path: Text, u: SuiteFile)
+    -> Suite
 {
     let model = SuiteFile_model(u);
     let name = Spec_unit(model);
-    let where = Origin(path, name, "", "", Spec_line(model), Spec_column(model), "");
+    let where = Origin(
+        path,
+        name,
+        "",
+        "",
+        Spec_line(model),
+        Spec_column(model),
+        ""
+    );
     let key = text_concat("unit:", name);
     let next = if !validSpec(model)
     {
@@ -533,7 +593,8 @@ fn unit(s: Suite, files: Inputs, i: Int, seen: Seen, path: Text, u: SuiteFile) -
     )
 }
 
-fn inspect(s: Suite, files: Inputs, i: Int, seen: Seen, path: Text, p: Parse) -> Suite
+fn inspect(s: Suite, files: Inputs, i: Int, seen: Seen, path: Text, p: Parse) ->
+    Suite
 {
     let u = SuiteFile(path, p, readParsed(p), Inputs_solver(files));
     unit(s, files, i, seen, path, u)
@@ -591,17 +652,23 @@ fn execute(s: Suite, files: Inputs) -> Suite
         }
         else
         {
-            if Suite_seed(s) < 1 || Suite_seed(s) > 2147483646 || Suite_count(s) < 1
-                || Suite_count(s) > 512
+            if Suite_seed(s) < 1 || Suite_seed(s) > 2147483646
+                || Suite_count(s) < 1 || Suite_count(s) > 512
             {
                 problem(s, at, "suite", "invalid seed or sample count")
             }
             else
             {
                 if Suite_low(s) < -2147483648 || Suite_high(s) > 2147483647
-                    || Suite_low(s) > Suite_high(s) || Suite_high(s) - Suite_low(s) >= maximum()
+                    || Suite_low(s) > Suite_high(s)
+                    || Suite_high(s) - Suite_low(s) >= maximum()
                 {
-                    problem(s, at, "suite", "expected 1..4096 consecutive Int32 inputs")
+                    problem(
+                        s,
+                        at,
+                        "suite",
+                        "expected 1..4096 consecutive Int32 inputs"
+                    )
                 }
                 else
                 {
@@ -623,7 +690,17 @@ fn suite(
     solver: Solver
 ) -> Suite
 {
-    let s = Suite(Sources_len(paths), seed, n, low, high, proof, 0, 0, Records_empty());
+    let s = Suite(
+        Sources_len(paths),
+        seed,
+        n,
+        low,
+        high,
+        proof,
+        0,
+        0,
+        Records_empty()
+    );
     execute(s, Inputs(paths, sources, readerRules(), solver))
 }
 
@@ -632,7 +709,8 @@ fn unavailable(program: Text) -> Reply
     Reply(-1, "", "no solver")
 }
 
-fn run(paths: Sources, sources: Sources, seed: Int, n: Int, low: Int, high: Int) -> Suite
+fn run(paths: Sources, sources: Sources, seed: Int, n: Int, low: Int, high: Int)
+    -> Suite
 {
     suite(paths, sources, seed, n, low, high, false, unavailable)
 }
@@ -650,45 +728,11 @@ fn runWithSolver(
     suite(paths, sources, seed, n, low, high, true, solver)
 }
 
-// Reuse the property generator's exact sequence to count rejected guards.
-// Exhaustion of a guarded campaign is incomplete, even with no falsification.
-fn rejected(f: Focus, p: Plan, seed: Int, i: Int, n: Int, skips: Int) -> Int
-{
-    if i > n
-    {
-        skips
-    }
-    else
-    {
-        tally(f, p, seed, i, n, skips, one(f, draw(p, i, seed)))
-    }
-}
-
-fn tally(f: Focus, p: Plan, seed: Int, i: Int, n: Int, skips: Int, r: Report) -> Int
-{
-    let next = if i <= 8
-    {
-        seed
-    }
-    else
-    {
-        advance(advance(seed))
-    };
-    rejected(f, p, next, i + 1, n, skips + Report_skipped(r))
-}
-
 fn sample(s: Suite, f: Focus) -> Suite
 {
-    let r = check(Law_name(Focus_law(f)), Suite_seed(s), Suite_count(s), property(f));
-    let skip = if Law_kind(Focus_law(f)) == "left inverse when"
-    {
-        rejected(f, Result_plan(r), Suite_seed(s), 1, Result_checked(r), 0)
-    }
-    else
-    {
-        0
-    };
-    campaign(s, f, r, skip)
+    let plan = defaults(Suite_seed(s), Suite_count(s));
+    let trials = evaluate(Law_name(Focus_law(f)), plan, property(f));
+    campaign(s, f, Trials_result(trials), Trials_rejected(trials))
 }
 
 // Serialize records in manifest, declaration and then layer order. Relative
@@ -848,8 +892,16 @@ fn detail(d: Detail) -> Text
 fn entry(r: Record) -> Text
 {
     let loc = Record_origin(r);
-    let file = join("{\"path\":", string(Origin_path(loc)), text("inputType", Origin_domain(loc)));
-    let site = join(file, int("line", Origin_row(loc)), int("column", Origin_column(loc)));
+    let file = join(
+        "{\"path\":",
+        string(Origin_path(loc)),
+        text("inputType", Origin_domain(loc))
+    );
+    let site = join(
+        file,
+        int("line", Origin_row(loc)),
+        int("column", Origin_column(loc))
+    );
     let names = join(
         text("unit", Origin_unit(loc)),
         text("law", Origin_law(loc)),
@@ -860,7 +912,10 @@ fn entry(r: Record) -> Text
         text("status", Record_status(r)),
         field("ok", flag(Record_ok(r)))
     );
-    let amount = cat(int("checked", Record_checked(r)), int("skipped", Record_skipped(r)));
+    let amount = cat(
+        int("checked", Record_checked(r)),
+        int("skipped", Record_skipped(r))
+    );
     let trial = if !Record_ok(r) && Record_layer(r) == "property"
         && Record_checked(r) > Record_skipped(r)
     {
@@ -870,7 +925,11 @@ fn entry(r: Record) -> Text
     {
         ""
     };
-    join(join(site, names, state), join(amount, trial, detail(Record_detail(r))), "}")
+    join(
+        join(site, names, state),
+        join(amount, trial, detail(Record_detail(r))),
+        "}"
+    )
 }
 
 fn entries(records: Records, i: Int, end: Int) -> Text
@@ -905,7 +964,10 @@ fn json(s: Suite) -> Text
         int("count", Suite_count(s)),
         field("proofRequested", flag(Suite_proof(s)))
     );
-    let range = cat(int("int32Low", Suite_low(s)), int("int32High", Suite_high(s)));
+    let range = cat(
+        int("int32Low", Suite_low(s)),
+        int("int32High", Suite_high(s))
+    );
     let stats = join(
         int("checks", Suite_checks(s)),
         int("failures", Suite_failures(s)),

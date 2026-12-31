@@ -1,0 +1,286 @@
+module HostedRuntime
+
+import GoBindings (
+    Plan
+)
+import HostedExpressions (
+    join,
+    cat,
+    decimal,
+    choose,
+    managed
+)
+import HostedSource (
+    Artifact,
+    emitProgram
+)
+import WasmProfile (
+    Procedure,
+    Procedures
+)
+
+export
+    application
+
+fn tsRuntime() -> Text
+{
+    let line0 =
+        "function w_check(ok:boolean){if(!ok)throw Error(\"Wavelet trap\")}\n";
+    let line1 = cat(
+        line0,
+        "function w_i(n:bigint){w_check(BigInt.asIntN(64,n)===n);return n}\n"
+    );
+    let line2 = cat(
+        line1,
+        "function w_add(a:bigint,b:bigint){return w_i(a+b)}\n"
+    );
+    let line3 = cat(
+        line2,
+        "function w_sub(a:bigint,b:bigint){return w_i(a-b)}\n"
+    );
+    let line4 = cat(
+        line3,
+        "function w_mul(a:bigint,b:bigint){return w_i(a*b)}\n"
+    );
+    let line5 = cat(
+        line4,
+        "function w_div(a:bigint,b:bigint){return w_i(a/b)}\n"
+    );
+    let line6 = cat(line5, "function w_rem(a:bigint,b:bigint){return a%b}\n");
+    let line7 = cat(line6, "function w_neg(a:bigint){return w_i(-a)}\n");
+    let line8 = cat(
+        line7,
+        "function w_print(n:bigint){console.log(String(n));return null}\n"
+    );
+    line8
+}
+
+fn goRuntime(imports: Text) -> Text
+{
+    let line0 = cat("package main\n", imports);
+    let line1 = cat(line0, "import \"fmt\"\n");
+    let line2 = cat(line1, "type unit struct{}\n");
+    let line3 = cat(
+        line2,
+        "func w_check(ok bool){if !ok{panic(\"Wavelet trap\")}}\n"
+    );
+    let line4 = cat(
+        line3,
+        "func w_add(a,b int64)int64{n:=a+b;w_check((b>=0)==(n>=a));return n}\n"
+    );
+    let line5 = cat(
+        line4,
+        "func w_sub(a,b int64)int64{n:=a-b;w_check((b>=0)==(n<=a));return n}\n"
+    );
+    let line6 = cat(
+        line5,
+        "func w_mul(a,b int64)int64{n:=a*b;w_check(a==0||(n/a==b&&!(a== -1&&b==\
+| -1<<63)));return n}\n"
+    );
+    let line7 = cat(
+        line6,
+        "func w_div(a,b int64)int64{w_check(b!=0&&!(a== -1<<63&&b== -1));return\
+| a/b}\n"
+    );
+    let line8 = cat(line7, "func w_rem(a,b int64)int64{return a%b}\n");
+    let line9 = cat(line8, "func w_neg(a int64)int64{return w_sub(0,a)}\n");
+    let line10 = cat(
+        line9,
+        "func w_print(n int64)unit{fmt.Println(n);return unit{}}\n"
+    );
+    let length =
+        "func w_text_len(s string)int64{return int64(len([]rune(s)))}\n";
+    let concat = "func w_text_concat(a,b string)string{return a+b}\n";
+    let slice =
+        "func w_text_slice(s string,i,j int64)string{r:=[]rune(s);w_check(i>=0&\
+|&i<=j&&j<=int64(len(r)));return string(r[i:j])}\n";
+    join(line10, length, cat(concat, slice))
+}
+
+fn beamRuntime() -> Text
+{
+    let line0 = "-module(wavelet_program).\n";
+    let line1 = cat(line0, "-export([main/0]).\n");
+    let line2 = cat(line1, "-compile(nowarn_unused_function).\n");
+    let line3 = cat(
+        line2,
+        "w_check(true)->ok; w_check(false)->erlang:error(wavelet_trap).\n"
+    );
+    let line4 = cat(
+        line3,
+        "w_i(N)->w_check(N>= -9223372036854775808 andalso N=<922337203685477580\
+|7),N.\n"
+    );
+    let line5 = cat(line4, "w_add(A,B)->w_i(A+B).\n");
+    let line6 = cat(line5, "w_sub(A,B)->w_i(A-B).\n");
+    let line7 = cat(line6, "w_mul(A,B)->w_i(A*B).\n");
+    let line8 = cat(line7, "w_div(A,B)->w_i(A div B).\n");
+    let line9 = cat(line8, "w_rem(A,B)->A rem B.\n");
+    let line10 = cat(line9, "w_neg(A)->w_i(-A).\n");
+    let line11 = cat(line10, "w_print(N)->io:format(\"~p~n\",[N]),unit.\n");
+    line11
+}
+
+fn jvmRuntime() -> Text
+{
+    let line0 = "public class WaveletMain {\n";
+    let line1 = cat(
+        line0,
+        "static void w_check(boolean ok){if(!ok)throw new ArithmeticException(\\
+|"Wavelet trap\");}\n"
+    );
+    let line2 = cat(
+        line1,
+        "static long w_add(long a,long b){return Math.addExact(a,b);}\n"
+    );
+    let line3 = cat(
+        line2,
+        "static long w_sub(long a,long b){return Math.subtractExact(a,b);}\n"
+    );
+    let line4 = cat(
+        line3,
+        "static long w_mul(long a,long b){return Math.multiplyExact(a,b);}\n"
+    );
+    let line5 = cat(
+        line4,
+        "static long w_div(long a,long b){w_check(a!=Long.MIN_VALUE||b!=-1);ret\
+|urn a/b;}\n"
+    );
+    let line6 = cat(line5, "static long w_rem(long a,long b){return a%b;}\n");
+    let line7 = cat(
+        line6,
+        "static long w_neg(long a){return Math.negateExact(a);}\n"
+    );
+    let line8 = cat(
+        line7,
+        "static long w_print(long n){System.out.println(n);return 0;}\n"
+    );
+    line8
+}
+
+fn clrRuntime() -> Text
+{
+    let line0 = "using System;\n";
+    let line1 = cat(line0, "class WaveletMain {\n");
+    let line2 = cat(
+        line1,
+        "static void w_check(bool ok){if(!ok)throw new ArithmeticException(\"Wa\
+|velet trap\");}\n"
+    );
+    let line3 = cat(line2, "static long w_add(long a,long b)=>checked(a+b);\n");
+    let line4 = cat(line3, "static long w_sub(long a,long b)=>checked(a-b);\n");
+    let line5 = cat(line4, "static long w_mul(long a,long b)=>checked(a*b);\n");
+    let line6 = cat(line5, "static long w_div(long a,long b)=>checked(a/b);\n");
+    let line7 = cat(line6, "static long w_rem(long a,long b)=>b==-1?0:a%b;\n");
+    let line8 = cat(line7, "static long w_neg(long a)=>checked(-a);\n");
+    let line9 = cat(
+        line8,
+        "static long w_print(long n){Console.WriteLine(n);return 0;}\n"
+    );
+    line9
+}
+
+fn start(t: Text, imports: Text) -> Text
+{
+    if managed(t)
+    {
+        if t == "jvm"
+        {
+            jvmRuntime()
+        }
+        else
+        {
+            clrRuntime()
+        }
+    }
+    else
+    {
+        choose(t, goRuntime(imports), beamRuntime(), tsRuntime())
+    }
+}
+
+fn managedEntry(t: Text, call: Text, ty: Text) -> Text
+{
+    let jvm = t == "jvm";
+    let head = if jvm
+    {
+        "public static void main(String[] args){"
+    }
+    else
+    {
+        "static void Main(){"
+    };
+    let printCall = if jvm
+    {
+        "System.out.println("
+    }
+    else
+    {
+        "Console.WriteLine("
+    };
+    let value = if !jvm && ty == "Bool"
+    {
+        cat(call, " ? \"true\" : \"false\"")
+    }
+    else
+    {
+        call
+    };
+    let body = if ty == "Unit"
+    {
+        call
+    }
+    else
+    {
+        join(printCall, value, ")")
+    };
+    join(head, body, ";}\n}\n")
+}
+
+fn entry(t: Text, call: Text, ty: Text) -> Text
+{
+    if managed(t)
+    {
+        managedEntry(t, call, ty)
+    }
+    else
+    {
+        hostedEntry(t, call, ty == "Unit")
+    }
+}
+
+fn hostedEntry(t: Text, call: Text, unit: Bool) -> Text
+{
+    let before = if unit
+    {
+        ""
+    }
+    else
+    {
+        choose(t, "fmt.Println(", "io:format(\"~p~n\",[", "console.log(String(")
+    };
+    let after = if unit
+    {
+        ""
+    }
+    else
+    {
+        choose(t, ")", "])", "))")
+    };
+    join(
+        choose(t, "func main(){", "main() -> ", ""),
+        join(before, call, after),
+        choose(t, "}\n", ".\n", ";\n")
+    )
+}
+
+fn application(t: Text, fs: Procedures, i: Int, plan: Plan) -> Artifact
+{
+    let source = emitProgram(t, fs, Plan_bodies(plan));
+    let call = join("f", decimal(3 + i), "()");
+    let main = entry(t, call, Procedure_output(Procedures_get(fs, i)));
+    with_Artifact_definitions(
+        source,
+        join(start(t, Plan_imports(plan)), Artifact_definitions(source), main)
+    )
+}

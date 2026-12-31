@@ -1,6 +1,16 @@
 # Wavelet
 
-Wavelet is a programming language with six syntax views. The **0.25.0-beta.3** compiler runs structured Wavelet programs, builds browser pages and checks specifications with LawSpec. Files ending in `.rs.wvl` use Wavelet’s Rust-like syntax.
+Wavelet is a programming language with six syntax views. The **0.25.0-beta.7** compiler runs structured Wavelet programs, builds browser pages and checks specifications with LawSpec. Files ending in `.rs.wvl` use Wavelet’s Rust-like syntax.
+
+## LawSpec and Wavelet
+
+This release includes [standalone LawSpec project checks](docs/lawspec.md#run-the-compiler-as-a-project), [typed property targets](docs/projects.md#run-a-property), [nine execution profiles](docs/targets.md), and [foreign calls and browser dependency bundling](docs/interop.md). Start with the [combined bootstrap](docs/targets.md#rebuild-from-the-beta3-seed). Read the [library coverage review](docs/library.md) for the Go baseline, evidence limits and remaining gaps. Install both GoForge packages together to use the matching standalone LawSpec command. The older unscoped lawspec package uses a separate CLI.
+
+```sh
+npm install --save-dev @goforgedev/wavelet@0.25.0-beta.7 @goforgedev/lawspec@0.25.0-beta.7
+npx lawspec project --list
+npx lawspec project rules
+```
 
 ## Run your first program
 
@@ -53,9 +63,9 @@ wvl run examples/armboot/six.rs.wvl
 wvl run examples/armboot
 ```
 
-For a single flat file, `wvl run` follows calls from the selected file to sibling functions. Pass several files explicitly to restrict the search. Passing a directory selects all its immediate Wavelet source files in sorted order. Use `wvl project . runner` for a named target in a project manifest. Arguments after `--` and additional target profiles use the optional reference toolchain.
+For a single flat file, `wvl run` follows calls from the selected file to sibling functions. Pass several files explicitly to restrict the search. Passing a directory selects all its immediate Wavelet source files in sorted order. Use `wvl project . runner` for a named target in a project manifest. See [packaged targets](docs/targets.md) for the development compiler’s nine explicit targets and required platform tools. The default runner still uses the optional reference toolchain for program arguments after `--`.
 
-Run `wvl format` on a directory tree or pass one file. Run `wvl format --install-hook` in a Git checkout to format staged Wavelet sources before every commit. Use `wvl format --check` in automation.
+Build and run commands [format local sources](docs/format.md) to 80 columns. Run `wvl convert --to py` to [convert the current source tree](docs/convert.md) into a new directory. Run `wvl format` on a directory tree or pass one file. Run `wvl format --install-hook` in a Git checkout to format staged Wavelet sources before every commit. Use `wvl format --check` in automation.
 
 [Project manifests](docs/projects.md) are Wavelet programs. Try `wvl project . --list`, `wvl project . zip` and `wvl project examples/browser counter --preview`. The browser runner uses local Chrome. [Retained applications](docs/browser.md) keep their model across input events, and [binary readers](docs/encoding.md) handle bounded ZIP and shapefile data.
 

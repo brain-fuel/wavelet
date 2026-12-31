@@ -37,10 +37,27 @@ import Parser (
 export
     Formatted,
     format,
+    logical,
+    body,
     dialect,
     wavelet,
     ignore,
     usage
+
+struct Fragment
+{
+    start: Int,
+    out: Text
+}
+
+struct Line
+{
+    start: Int,
+    col: Int,
+    last: Int,
+    space: Int,
+    out: Text
+}
 
 struct Formatted
 {
@@ -57,7 +74,12 @@ struct Check
 
 fn usage() -> Text
 {
-    "wvl format [--check | --stdout] [FILE | DIRECTORY ...]\n  Format all .wvl sources recursively. The default directory is .\n  --check         List changes and exit 1 without writing.\n  --stdout        Print one formatted source without writing.\n  --staged        Format staged Wavelet files only.\n  --install-hook  Enable staged formatting for this Git project.\n  --remove-hook   Remove this project's Wavelet hook.\n"
+    "wvl format [--check | --stdout] [FILE | DIRECTORY ...]\n  Format all .wvl\
+| sources recursively. The default directory is .\n  --check         List\
+| changes and exit 1 without writing.\n  --stdout        Print one formatted\
+| source without writing.\n  --staged        Format staged Wavelet files\
+| only.\n  --install-hook  Enable staged formatting for this Git project.\n \
+| --remove-hook   Remove this project's Wavelet hook.\n"
 }
 
 fn ends(x: Text, s: Text) -> Bool
@@ -75,7 +97,8 @@ fn wavelet(path: Text) -> Bool
 fn ignore(name: Text) -> Bool
 {
     name == ".git" || name == ".wavelet" || name == ".hg" || name == ".svn"
-        || name == "node_modules" || name == ".venv"
+        || name == "node_modules" || name == ".venv" || name == ".artifacts"
+        || name == "target"
 }
 
 fn dialect(path: Text) -> Text
@@ -182,8 +205,9 @@ fn visit(t: Tokens, i: Int, c: Check) -> Check
             {
                 with_Check_rich(
                     c,
-                    Check_rich(c) || k == "flow" || k == "law" || k == "match" || k == "::"
-                        || k == "foreign" || k == "<" && raw(t, i - 2) == "fn"
+                    Check_rich(c) || k == "flow" || k == "law" || k == "match"
+                        || k == "::" || k == "foreign" || k == "<"
+                        && raw(t, i - 2) == "fn"
                 )
             }
         }
@@ -246,13 +270,18 @@ fn syntax(input: Text) -> Text
 fn issue(e: Problem) -> Text
 {
     let loc = join(decimal(Problem_line(e)), ":", decimal(Problem_column(e)));
-    join(loc, ": expected ", join(Problem_expected(e), ", found ", Problem_found(e)))
+    join(
+        loc,
+        ": expected ",
+        join(Problem_expected(e), ", found ", Problem_found(e))
+    )
 }
 
 fn verify(t: Tokens, d: Text, result: Text, strict: Bool) -> Formatted
 {
     let b = tokens(result, d);
-    let valid = Tokens_size(t) == Tokens_size(b) && same(t, b, 0, Tokens_size(t));
+    let valid = Tokens_size(t) == Tokens_size(b)
+        && same(t, b, 0, Tokens_size(t));
     if !valid
     {
         Formatted("", "refused a change to source tokens")
@@ -275,8 +304,8 @@ fn verify(t: Tokens, d: Text, result: Text, strict: Bool) -> Formatted
 
 fn header(s: Text) -> Bool
 {
-    s == "module" || s == "import" || s == "export" || s == "grants" || s == "struct" || s == "type"
-        || s == "enum"
+    s == "module" || s == "import" || s == "export" || s == "grants"
+        || s == "struct" || s == "type" || s == "enum" || s == "foreign"
 }
 // The module header is shared by the six views. The body switches to the
 // selected language only after the last complete declaration.
@@ -284,7 +313,8 @@ fn body(t: Tokens, i: Int, depth: Int) -> Int
 {
     let s = raw(t, i);
     let a = raw(t, i - 1);
-    let start = row(t, i) > row(t, i - 1) && depth == 0 && a != "," && a != "export";
+    let start = row(t, i) > row(t, i - 1) && depth == 0 && a != ","
+        && a != "export";
     let open = expected(s) != "";
     let delta = if open
     {
@@ -301,7 +331,8 @@ fn body(t: Tokens, i: Int, depth: Int) -> Int
             0
         }
     };
-    if i == Tokens_size(t) || (start && !header(s) && !comment(t, i) && s != "{")
+    if i == Tokens_size(t)
+        || (start && !header(s) && !comment(t, i) && s != "{")
     {
         i
     }
@@ -352,7 +383,11 @@ fn shared(t: Tokens, d: Text, input: Text, i: Int) -> Text
     }
     else
     {
-        join(prefix(t, i), "\n", view(decode_utf8(byte_slice(b, cut(b, 0, n, row(t, i)), n)), d))
+        join(
+            prefix(t, i),
+            "\n",
+            view(decode_utf8(byte_slice(b, cut(b, 0, n, row(t, i)), n)), d)
+        )
     }
 }
 
@@ -380,7 +415,8 @@ fn checked(t: Tokens, d: Text, input: Text, c: Check) -> Formatted
     let stack = Check_stack(c);
     let n = text_len(stack);
     let first = raw(t, 0);
-    let strict = d == "rs" && !Check_rich(c) && (first == "fn" || header(first));
+    let strict = d == "rs" && !Check_rich(c) && (first == "fn" ||\
+| header(first));
     if Check_issue(c) != ""
     {
         Formatted("", Check_issue(c))
@@ -391,7 +427,11 @@ fn checked(t: Tokens, d: Text, input: Text, c: Check) -> Formatted
         {
             Formatted(
                 "",
-                location(t, Tokens_size(t) - 1, cat("missing ", text_slice(stack, n - 1, n)))
+                location(
+                    t,
+                    Tokens_size(t) - 1,
+                    cat("missing ", text_slice(stack, n - 1, n))
+                )
             )
         }
         else
@@ -408,8 +448,154 @@ fn checked(t: Tokens, d: Text, input: Text, c: Check) -> Formatted
     }
 }
 
+// A backslash followed by a newline and a column-one bar is a physical
+// continuation. Unfold before scanning, even inside literals and comments.
+fn unfold(b: Bytes, i: Int, end: Int, f: Fragment) -> Fragment
+{
+    let mid = i + (end - i) / 2;
+    let stop = if at(b, i + 1) == 13
+    {
+        i + 2
+    }
+    else
+    {
+        i + 1
+    };
+    if end - i > 96
+    {
+        unfold(b, mid, end, unfold(b, i, mid, f))
+    }
+    else
+    {
+        if i >= end
+        {
+            f
+        }
+        else
+        {
+            if at(b, i) == 92 && at(b, stop) == 10 && at(b, stop + 1) == 124
+            {
+                unfold(
+                    b,
+                    stop + 2,
+                    end,
+                    Fragment(
+                        stop + 2,
+                        cat(
+                            Fragment_out(f),
+                            decode_utf8(byte_slice(b, Fragment_start(f), i))
+                        )
+                    )
+                )
+            }
+            else
+            {
+                unfold(b, i + 1, end, f)
+            }
+        }
+    }
+}
+
+fn logical(input: Text) -> Text
+{
+    let b = utf8(input);
+    let f = unfold(b, 0, byte_len(b), Fragment(0, ""));
+    if Fragment_start(f) == 0
+    {
+        input
+    }
+    else
+    {
+        cat(
+            Fragment_out(f),
+            decode_utf8(byte_slice(b, Fragment_start(f), byte_len(b)))
+        )
+    }
+}
+
+// Count UTF-8 leading bytes. A line of exactly 80 needs no continuation.
+// Prefer a nearby word boundary when a token spans the remaining columns.
+fn foldLine(b: Bytes, i: Int, l: Line) -> Line
+{
+    let end = Line_last(l);
+    let space = Line_space(l);
+    let point = if space > end - 20 && space > Line_start(l)
+    {
+        space
+    }
+    else
+    {
+        end
+    };
+    let prefix = decode_utf8(byte_slice(b, Line_start(l), point));
+    let out = join(Line_out(l), prefix, "\\\n|");
+    wrap(b, point, i + 1, Line(point, 1, 0, 0, out))
+}
+
+fn wrap(b: Bytes, i: Int, end: Int, l: Line) -> Line
+{
+    let mid = i + (end - i) / 2;
+    let c = at(b, i);
+    let space = if c == 32
+    {
+        i
+    }
+    else
+    {
+        Line_space(l)
+    };
+    if end - i > 1
+    {
+        wrap(b, mid, end, wrap(b, i, mid, l))
+    }
+    else
+    {
+        if i >= end || (c >= 128 && c <= 191)
+        {
+            l
+        }
+        else
+        {
+            if c == 10
+            {
+                Line(Line_start(l), 0, 0, 0, Line_out(l))
+            }
+            else
+            {
+                if Line_col(l) == 80
+                {
+                    foldLine(b, i, l)
+                }
+                else
+                {
+                    Line(Line_start(l), Line_col(l) + 1, i, space, Line_out(l))
+                }
+            }
+        }
+    }
+}
+
+fn physical(result: Formatted) -> Formatted
+{
+    let source = Formatted_text(result);
+    let b = utf8(source);
+    let l = wrap(b, 0, byte_len(b), Line(0, 0, 0, 0, ""));
+    let suffix = decode_utf8(byte_slice(b, Line_start(l), byte_len(b)));
+    let printed = cat(Line_out(l), suffix);
+    if logical(printed) == source
+    {
+        Formatted(printed, Formatted_error(result))
+    }
+    else
+    {
+        Formatted("", "ambiguous line continuation")
+    }
+}
+
 fn format(input: Text, d: Text) -> Formatted
 {
-    let t = tokens(input, d);
-    checked(t, d, input, check(t, 0, Tokens_size(t), Check("", "", false)))
+    let source = logical(input);
+    let t = tokens(source, d);
+    let c = check(t, 0, Tokens_size(t), Check("", "", false));
+    physical(checked(t, d, source, c))
 }

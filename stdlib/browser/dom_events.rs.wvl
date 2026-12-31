@@ -181,7 +181,8 @@ fn keyData(value: Text) -> KeyData
 fn current(kind: Text, id: Text, x: Float64, y: Float64, value: Text) -> Event
 {
     let ptr = text_len(kind) >= 7 && text_slice(kind, 0, 7) == "pointer";
-    let ime = kind == "compositionstart" || kind == "compositionupdate" || kind == "compositionend";
+    let ime = kind == "compositionstart" || kind == "compositionupdate"
+        || kind == "compositionend";
     if kind == "webglcontextlost" || kind == "webglcontextrestored"
     {
         ContextChange(id, kind == "webglcontextlost")

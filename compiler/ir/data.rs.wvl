@@ -162,7 +162,10 @@ fn fields(w: World, n: Node, i: Int, out: Tests) -> Tests
 
 fn constructor(w: World, n: Node, t: Ty) -> Test
 {
-    let layout = Layouts_get(World_layouts(w), Ty_name(Args_get(Ty_returns(t), 0)));
+    let layout = Layouts_get(
+        World_layouts(w),
+        Ty_name(Args_get(Ty_returns(t), 0))
+    );
     Test(number(layout, Node_value(n), 0), "", fields(w, n, 0, Tests_empty()))
 }
 

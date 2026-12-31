@@ -1,0 +1,99 @@
+unit example.applications
+
+type Switch is one of Off On end type
+type Signal is one of Silent Changed of type Switch end type
+
+function flip (value of type Switch) -> Switch is
+  first matching case of value:
+    when Off then On
+    when On then Off
+  end case
+end function
+
+function changed (signal of type Maybe Signal) -> Maybe Switch is
+  first matching case of signal:
+    when Present (Changed value) then Present value
+    otherwise Absent
+  end case
+end function
+
+function both (first of type Maybe Switch) (second of type Maybe Switch) -> Bool is
+  first matching case of Pair first (Pair true second):
+    when Pair (Present x) (Pair enabled (Present y)) then enabled and x = y
+    otherwise false
+  end case
+end function
+
+function matches (expected of type Switch) (item of type Switch) -> Bool is
+  expected = item
+end function
+
+function sum (total of type Integer) (item of type Integer) -> Integer is
+  total + item
+end function
+
+law "|A switch can flip twice| is
+  definition: apply law "|involution| flip end definition
+end law
+
+law "|Switching changes the value| (value of type Switch) is
+  definition: flip value != value end definition
+end law
+
+law "|Both states change| is
+  definition:
+    apply law "|Switching changes the value| On and apply law "|Switching changes the value| Off
+  end definition
+end law
+
+law "|Only matching present values agree| is
+  definition:
+    for all (signal of type Maybe Signal) =>
+      let value = changed signal in
+        both value value = (value != Absent)
+          and not (both Absent value)
+          and not (both value Absent)
+          and changed (Present Silent) = Absent
+          and prelude.fromMaybe Off (changed (Present (Changed On))) = On
+      end let
+    end for all
+  end definition
+end law
+
+law "|List operations retain order and check predicates| is
+  definition:
+    let values = Cons On [Off, On] in
+      prelude.filter (matches On) values = [On, On]
+        and prelude.any (matches Off) values
+        and not (prelude.all (matches On) values)
+        and prelude.member On values
+        and prelude.take 1 values = [On]
+        and prelude.drop 1 values = [Off, On]
+        and prelude.take 20 "ab" = "ab"
+        and prelude.drop 2 "abc" = "c"
+        and prelude.foldLeft sum 0 [1, 2, 3] = 6
+        and prelude.rem 17 5 = 2
+    end let
+  end definition
+end law
+
+law "|Either branches retain distinct payload types| is
+  definition:
+    for all (ok of type Bool) =>
+      let answer = if ok then Right Off else Left "no" end if in
+        first matching case of answer:
+          when Right status then ok and status = Off
+          when Left problem then not ok and problem = "no"
+        end case
+      end let
+    end for all
+  end definition
+end law
+law "|List inputs include empty and populated cases| is
+  definition:
+    for all (items of type List Switch) =>
+      prelude.take 1 items ++ prelude.drop 1 items = items
+    end for all
+  end definition
+end law
+end unit

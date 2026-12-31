@@ -1,0 +1,7 @@
+foreign SqlHost "wavelet-node/host.mjs"
+{
+    fn selectRows(Text, Text, Text) -> Int
+    fn rowCount(Int) -> Int
+    fn cell(Int, Int, Int) -> Text
+    fn releaseRows(Int) -> Bool
+}

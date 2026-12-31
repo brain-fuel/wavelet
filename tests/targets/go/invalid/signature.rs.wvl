@@ -1,0 +1,4 @@
+foreign WrongSignature "go:math/bits"
+{
+    fn RotateLeft64(Int) -> Int
+}

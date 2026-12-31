@@ -49,7 +49,10 @@ fn mentioned(n: Node, k: Text, i: Int) -> Bool
 fn public(s: Source, k: Text, i: Int) -> Bool
 {
     i < declarations(s)
-        && ((Node_tag(at(s, i)) == "export" && mentioned(at(s, i), k, 0)) || public(s, k, i + 1))
+        && (
+        (Node_tag(at(s, i)) == "export" && mentioned(at(s, i), k, 0))
+            || public(s, k, i + 1)
+    )
 }
 
 fn ty(k: Text) -> Text
@@ -188,7 +191,12 @@ fn member(m: Mode, n: Node, i: Int, out: Text) -> Text
     let name = join(owner, "_", Node_value(child(n, i)));
     let selfarg = cat("x0: ", owner);
     let get = signature(m, name, selfarg, kind(n, i));
-    let set = signature(m, cat("with_", name), join(selfarg, ", x1: ", kind(n, i)), owner);
+    let set = signature(
+        m,
+        cat("with_", name),
+        join(selfarg, ", x1: ", kind(n, i)),
+        owner
+    );
     members(m, n, i + 1, join(out, get, set))
 }
 
@@ -200,7 +208,11 @@ fn tuple(n: Node, i: Int, out: Text) -> Text
     }
     else
     {
-        tuple(n, i + 1, join(out, ", ", join(Node_value(child(n, i)), ": ", kind(n, i))))
+        tuple(
+            n,
+            i + 1,
+            join(out, ", ", join(Node_value(child(n, i)), ": ", kind(n, i)))
+        )
     }
 }
 
@@ -248,7 +260,15 @@ fn constructors(m: Mode, n: Node, i: Int, out: Text) -> Text
             m,
             n,
             i + 1,
-            cat(out, signature(m, Node_value(child(n, i)), args(child(n, i), 0, ""), Node_value(n)))
+            cat(
+                out,
+                signature(
+                    m,
+                    Node_value(child(n, i)),
+                    args(child(n, i), 0, ""),
+                    Node_value(n)
+                )
+            )
         )
     }
 }
@@ -398,7 +418,8 @@ fn functionShape(s: Source, k: Text, i: Int, n: Node) -> Bool
             }
             else
             {
-                args(n, 0, "") == "x0: string, x1: string, x2: number, x3: number, x4: string"
+                args(n, 0, "") ==
+                    "x0: string, x1: string, x2: number, x3: number, x4: string"
             }
         )
     }
@@ -431,15 +452,20 @@ fn legacy(s: Source) -> Text
 
 fn startup() -> Text
 {
-    "\nfunction $boot(){if(!main())throw Error('Wavelet application failed to start')}\nif(document.readyState==='loading')document.addEventListener('DOMContentLoaded',$boot,{once:true});else $boot();\n"
+    "\nfunction $boot(){if(!main())throw Error('Wavelet application failed to\
+| start')}\nif(document.readyState==='loading')document.addEventListener('DOMCo\
+|ntentLoaded',$boot,{once:true});else $boot();\n"
 }
 
 fn document(encoded: Text) -> Text
 {
     let head =
-        "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Wavelet</title>";
+        "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta\
+| name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Wavel\
+|et</title>";
     let body =
-        "<body style=\"margin:0\"><main id=\"app\"></main><script type=\"module\" src=\"data:text/javascript;base64,";
+        "<body style=\"margin:0\"><main id=\"app\"></main><script\
+| type=\"module\" src=\"data:text/javascript;base64,";
     join(cat(head, body), encoded, "\"></script></body></html>\n")
 }
 
@@ -477,7 +503,8 @@ fn method(s: Source, k: Text, a: Text, r: Text, i: Int) -> Bool
     {
         if Node_value(at(s, i)) == k && Node_tag(at(s, i)) == "fn"
         {
-            public(s, k, 0) && args(at(s, i), 0, "") == a && result(at(s, i), 0) == r
+            public(s, k, 0) && args(at(s, i), 0, "") == a
+                && result(at(s, i), 0) == r
         }
         else
         {
@@ -494,7 +521,8 @@ fn transition(s: Source, i: Int) -> Bool
     }
     else
     {
-        if Node_tag(at(s, i)) == "struct" && Node_value(at(s, i)) == "Transition"
+        if Node_tag(at(s, i)) == "struct"
+            && Node_value(at(s, i)) == "Transition"
         {
             args(at(s, i), 0, "") == "x0: Model, x1: Commands"
                 && Node_value(child(at(s, i), 0)) == "model"

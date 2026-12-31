@@ -16,7 +16,8 @@ fn input(file: Text) -> Bytes
     if file == "source.rs.wvl"
     {
         utf8(
-            "module Example\nimport Arithmetic (\n    value\n)\nexport\n    main\nfn main() -> Int { value() }\n"
+            "module Example\nimport Arithmetic (\n    value\n)\nexport\n   \
+| main\nfn main() -> Int { value() }\n"
         )
     }
     else
@@ -24,7 +25,8 @@ fn input(file: Text) -> Bytes
         if file == "parser.rs.wvl" || file == "copy.rs.wvl"
         {
             utf8(
-                "module Arithmetic\nimport Grammar (parse)\nexport value, main\nfn main() -> Int { 42 }\n"
+                "module Arithmetic\nimport Grammar (parse)\nexport value,\
+| main\nfn main() -> Int { 42 }\n"
             )
         }
         else
@@ -75,9 +77,11 @@ fn load() -> Bool
     let args = Names_push(one("run"), "source.rs.wvl");
     let result = command(args, input, files);
     let argv = Invocation_args(result);
-    Invocation_problem(result) == "" && Names_len(argv) == 5 && Names_get(argv, 0) == "exec"
-        && Names_get(argv, 1) == "Example.main" && Names_get(argv, 2) == "source.rs.wvl"
-        && Names_get(argv, 3) == "parser.rs.wvl" && Names_get(argv, 4) == "rules.rs.wvl"
+    Invocation_problem(result) == "" && Names_len(argv) == 5
+        && Names_get(argv, 0) == "exec" && Names_get(argv, 1) == "Example.main"
+        && Names_get(argv, 2) == "source.rs.wvl"
+        && Names_get(argv, 3) == "parser.rs.wvl"
+        && Names_get(argv, 4) == "rules.rs.wvl"
         && Invocation_problem(command(args, input, ambiguous)) != ""
 }
 
@@ -86,7 +90,10 @@ fn explicit() -> Bool
     let named = Names_push(Names_push(one("run"), "--entry"), "Example.main");
     let args = Names_push(Names_push(named, "source.rs.wvl"), "parser.rs.wvl");
     let result = command(args, input, ambiguous);
-    let many = Names_push(Names_push(one("run"), "source.rs.wvl"), "parser.rs.wvl");
+    let many = Names_push(
+        Names_push(one("run"), "source.rs.wvl"),
+        "parser.rs.wvl"
+    );
     Invocation_problem(result) == "" && Names_len(Invocation_args(result)) == 5
         && Invocation_problem(command(many, input, files)) != ""
 }
@@ -94,7 +101,10 @@ fn explicit() -> Bool
 fn delegated() -> Bool
 {
     let flat = Names_push(one("run"), "flat.rs.wvl");
-    let wasm = Names_push(Names_push(Names_push(one("run"), "--target"), "wasm"), "source.rs.wvl");
+    let wasm = Names_push(
+        Names_push(Names_push(one("run"), "--target"), "wasm"),
+        "source.rs.wvl"
+    );
     Names_get(Invocation_args(command(flat, input, files)), 0) == "run"
         && Names_get(Invocation_args(command(wasm, input, files)), 0) == "run"
 }

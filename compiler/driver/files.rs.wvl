@@ -70,8 +70,10 @@ fn parse_args(args: Names) -> Text
     {
         ""
     };
-    let command = mode == "build" || mode == "check" || mode == "lock" || mode == "library";
-    if command && Names_get(args, 1) == "--grants" && text_len(Names_get(args, 2)) > 0
+    let command = mode == "build" || mode == "check" || mode == "lock"
+        || mode == "library";
+    if command && Names_get(args, 1) == "--grants"
+        && text_len(Names_get(args, 2)) > 0
     {
         mode
     }
@@ -138,14 +140,17 @@ fn safe_char(path: Text, i: Int, c: Int) -> Bool
     let alpha = (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
     let digit = c >= 48 && c <= 57;
     let boundary = i == 0 || text_at(path, i - 1) == '/';
-    (alpha || digit || c == 95 || c == 45 || (!boundary && (c == 46 || c == 47)))
-        && valid(path, i + 1)
+    (
+        alpha || digit || c == 95 || c == 45
+            || (!boundary && (c == 46 || c == 47))
+    ) && valid(path, i + 1)
 }
 
 fn source_path_ok(path: Text) -> Bool
 {
     let n = text_len(path);
-    n > 7 && n <= 256 && text_slice(path, n - 7, n) == ".rs.wvl" && valid(path, 0)
+    n > 7 && n <= 256 && text_slice(path, n - 7, n) == ".rs.wvl"
+        && valid(path, 0)
 }
 
 fn parse(s: Text) -> Inputs
@@ -156,7 +161,10 @@ fn parse(s: Text) -> Inputs
     let start = Inputs(s, entry, Names_empty(), Blobs_empty(), "", "");
     if Line_text(first) != "wavelet.project.1" || entry == ""
     {
-        with_Inputs_problem(start, "manifest: expected wavelet.project.1 and entry")
+        with_Inputs_problem(
+            start,
+            "manifest: expected wavelet.project.1 and entry"
+        )
     }
     else
     {
@@ -176,16 +184,25 @@ fn members(p: Inputs, start: Int, number: Int) -> Inputs
     }
     else
     {
-        if !source_path_ok(path) || contains(paths, path, 0) || Names_len(paths) >= 256
+        if !source_path_ok(path) || contains(paths, path, 0)
+            || Names_len(paths) >= 256
         {
             with_Inputs_problem(
                 p,
-                join("manifest:", decimal(number), ": expected a unique .rs.wvl source")
+                join(
+                    "manifest:",
+                    decimal(number),
+                    ": expected a unique .rs.wvl source"
+                )
             )
         }
         else
         {
-            members(with_Inputs_paths(p, Names_push(paths, path)), Line_next(row), number + 1)
+            members(
+                with_Inputs_paths(p, Names_push(paths, path)),
+                Line_next(row),
+                number + 1
+            )
         }
     }
 }
@@ -206,7 +223,9 @@ fn read_source(tree: Directory, name: Text) -> Bytes needs { Files, Streams }
     raw
 }
 
-fn fetch(p: Inputs, tree: Directory, i: Int, out: Blobs) -> Inputs needs { Files, Streams }
+fn fetch(p: Inputs, tree: Directory, i: Int, out: Blobs) -> Inputs needs {\
+| Files,
+    Streams }
 {
     if i == Names_len(Inputs_paths(p))
     {
@@ -214,7 +233,12 @@ fn fetch(p: Inputs, tree: Directory, i: Int, out: Blobs) -> Inputs needs { Files
     }
     else
     {
-        fetch(p, tree, i + 1, Blobs_push(out, read_source(tree, Names_get(Inputs_paths(p), i))))
+        fetch(
+            p,
+            tree,
+            i + 1,
+            Blobs_push(out, read_source(tree, Names_get(Inputs_paths(p), i)))
+        )
     }
 }
 
@@ -262,11 +286,21 @@ fn save(data: Text) -> Int needs { Streams }
     let closed = revoke_writer(stream);
     size
 }
-// The host supplies only content digests. Order, paths and schema are fixed here.
+// The host supplies only content digests. Order, paths and schema are fixed\
+| here.
 fn locked(p: Inputs, hashes: Names) -> Text
 {
-    let seed = join("wavelet.lock.1\nruntime ", Names_get(hashes, 0), "\nmanifest ");
-    lock_rows(Inputs_paths(p), hashes, 0, join(seed, Names_get(hashes, 1), "\n"))
+    let seed = join(
+        "wavelet.lock.1\nruntime ",
+        Names_get(hashes, 0),
+        "\nmanifest "
+    );
+    lock_rows(
+        Inputs_paths(p),
+        hashes,
+        0,
+        join(seed, Names_get(hashes, 1), "\n")
+    )
 }
 
 fn lock_rows(paths: Names, hashes: Names, i: Int, out: Text) -> Text
@@ -281,7 +315,11 @@ fn lock_rows(paths: Names, hashes: Names, i: Int, out: Text) -> Text
             paths,
             hashes,
             i + 1,
-            join(out, join(Names_get(paths, i), " ", Names_get(hashes, i + 2)), "\n")
+            join(
+                out,
+                join(Names_get(paths, i), " ", Names_get(hashes, i + 2)),
+                "\n"
+            )
         )
     }
 }

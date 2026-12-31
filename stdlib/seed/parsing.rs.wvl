@@ -48,7 +48,15 @@ fn signature_end(line: Text, row: Int, base: Int) -> Result
         }
         else
         {
-            problem(line, row, base, stop, stop, "expected (", "open the parameter list")
+            problem(
+                line,
+                row,
+                base,
+                stop,
+                stop,
+                "expected (",
+                "open the parameter list"
+            )
         }
     }
 }

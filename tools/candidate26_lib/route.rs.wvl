@@ -51,7 +51,8 @@ fn point(x: Int, y: Int, angle: Int, steps: Int) -> Int needs { Console }
     angle
 }
 
-fn advance(x: Int, y: Int, start: Int, turn: Int, steps: Int) -> Int needs { Console }
+fn advance(x: Int, y: Int, start: Int, turn: Int, steps: Int) -> Int needs {
+    Console }
     requires
     {
         start >= 0 && start < 360 && start % 90 == 0

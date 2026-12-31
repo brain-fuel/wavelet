@@ -33,7 +33,8 @@ struct Signature
 
 fn supported(d: Text) -> Bool
 {
-    d == "rs" || d == "py" || d == "ml" || d == "logo" || d == "ex" || d == "lisp"
+    d == "rs" || d == "py" || d == "ml" || d == "logo" || d == "ex"
+        || d == "lisp"
 }
 
 fn cat(a: Text, b: Text) -> Text
@@ -439,7 +440,8 @@ fn literal(d: Text, v: Text) -> Text
     }
     else
     {
-        if text_len(v) > 0 && char_code(text_at(v, 0)) >= 48 && char_code(text_at(v, 0)) <= 57
+        if text_len(v) > 0 && char_code(text_at(v, 0)) >= 48
+            && char_code(text_at(v, 0)) <= 57
         {
             v
         }
@@ -609,7 +611,11 @@ fn header(d: Text, name: Text, sig: Signature, ty: Text) -> Text
                 {
                     if d == "lisp"
                     {
-                        join(cat("(defn ", name), join(" [", params, "]"), cat(result, "\n"))
+                        join(
+                            cat("(defn ", name),
+                            join(" [", params, "]"),
+                            cat(result, "\n")
+                        )
                     }
                     else
                     {
@@ -735,7 +741,15 @@ fn block(d: Text, n: Node, i: Int, local: Bool, out: Text) -> Text
     }
 }
 
-fn line(d: Text, n: Node, i: Int, local: Bool, out: Text, item: Node, value: Text) -> Text
+fn line(
+    d: Text,
+    n: Node,
+    i: Int,
+    local: Bool,
+    out: Text,
+    item: Node,
+    value: Text
+) -> Text
 {
     if value == ""
     {
@@ -745,7 +759,13 @@ fn line(d: Text, n: Node, i: Int, local: Bool, out: Text, item: Node, value: Tex
     {
         if Node_tag(item) == "let"
         {
-            block(d, n, i + 1, true, cat(out, binding(d, Node_value(item), value, !local)))
+            block(
+                d,
+                n,
+                i + 1,
+                true,
+                cat(out, binding(d, Node_value(item), value, !local))
+            )
         }
         else
         {
@@ -771,7 +791,13 @@ fn declaration(d: Text, n: Node) -> Text
     }
     else
     {
-        block(d, n, i + 1, false, header(d, Node_value(n), sig, Node_value(at(n, i))))
+        block(
+            d,
+            n,
+            i + 1,
+            false,
+            header(d, Node_value(n), sig, Node_value(at(n, i)))
+        )
     }
 }
 

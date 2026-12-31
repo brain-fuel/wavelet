@@ -57,9 +57,17 @@ fn number(n: Int) -> Text
     }
 }
 
-// Source coordinates count scalars from one. Byte intervals are zero-based and half-open.
-fn problem(line: Text, row: Int, base: Int, start: Int, stop: Int, message: Text, suggestion: Text)
-    -> Result
+// Source coordinates count scalars from one. Byte intervals are zero-based and\
+| half-open.
+fn problem(
+    line: Text,
+    row: Int,
+    base: Int,
+    start: Int,
+    stop: Int,
+    message: Text,
+    suggestion: Text
+) -> Result
 {
     let begin = base + byte_len(utf8(text_slice(line, 0, start)));
     let end = begin + byte_len(utf8(text_slice(line, start, stop)));
@@ -70,7 +78,10 @@ fn location(span: Span) -> Text
 {
     let row = text_concat(number(Span_line(span)), ":");
     let position = text_concat(row, number(Span_column(span)));
-    let interval = text_concat(number(Span_begin(span)), text_concat("..", number(Span_end(span))));
+    let interval = text_concat(
+        number(Span_begin(span)),
+        text_concat("..", number(Span_end(span)))
+    );
     text_concat(position, text_concat(" [bytes ", text_concat(interval, "] ")))
 }
 

@@ -18,6 +18,10 @@ import LawRules (
     lawCase3,
     lawCase4,
     lawCase5,
+    lawCase6,
+    lawCase7,
+    lawCase8,
+    lawCase9,
     spec_precedence
 )
 import TypeData (
@@ -30,7 +34,8 @@ export
 fn accepts(source: Text) -> Bool
 {
     let p = compileUnit(source, 42, 10);
-    Program_problem(p) == "" && Program_code(p) != "" && Names_len(Program_names(p)) > 0
+    Program_problem(p) == "" && Program_code(p) != ""
+        && Names_len(Program_names(p)) > 0
 }
 
 fn rejects(source: Text) -> Bool
@@ -50,7 +55,9 @@ fn unit(test: Text) -> Text
 fn exact() -> Bool
 {
     let law =
-        "unit split handle Layout initial of type () -> Layout fraction of type Layout -> Float64 law \"|half| is definition: fraction (initial ()) = 0.5 end definition end law end unit";
+        "unit split handle Layout initial of type () -> Layout fraction of type\
+| Layout -> Float64 law \"|half| is definition: fraction (initial ()) =\
+| prelude.Float64 0.5 end definition end law end unit";
     let p = compileUnit(law, 42, 100);
     accepts(law) && Program_browser(p) && Names_len(Program_external(p)) == 2
         && Program_adapter(p) != ""
@@ -64,19 +71,24 @@ fn holds(v: LawVerdict) -> Bool
 fn rules() -> Bool
 {
     holds(lawCase1()) && holds(lawCase2()) && holds(lawCase3("UInt8"))
-        && holds(lawCase4("integer", "Int16")) && holds(lawCase5()) && spec_precedence("||") == 2
+        && holds(lawCase4("integer", "Int16")) && holds(lawCase5())
+        && holds(lawCase6()) && holds(lawCase7("any"))
+        && holds(lawCase8("integer")) && holds(lawCase9("UInt32"))
+        && spec_precedence("||") == 2
 }
 
 fn libraries() -> Bool
 {
     let good = generateUnit(
-        "unit a function read (x of type Int32) -> Int32 is x end function end unit",
+        "unit a function read (x of type Int32) -> Int32 is x end function end\
+| unit",
         "Identity"
     );
     let bad = generateUnit(unit("1 = false"), "Bad");
     let missing = generateUnit("unit test handle H end unit", "Empty");
-    Program_problem(good) == "" && Program_code(good) != "" && Program_problem(bad) != ""
-        && Program_code(bad) == "" && Program_problem(missing) != ""
+    Program_problem(good) == "" && Program_code(good) != ""
+        && Program_problem(bad) != "" && Program_code(bad) == ""
+        && Program_problem(missing) != ""
 }
 
 fn pair(a: Text, b: Text) -> Names
@@ -96,9 +108,12 @@ fn diagnostics() -> Bool
     let b = "unit b\nimport a (A)\nhandle B end unit";
     let decl = "unit b handle B end unit";
     issue(a, b) == "two.lawspec:2:8: import cycle through a"
-        && issue(a, "unit x handle B end unit") == "one.lawspec:2:8: missing unit b"
-        && issue(a, "unit b handle C end unit") == "one.lawspec:2:11: unknown import B from b"
-        && issue(decl, decl) == "two.lawspec:1:6: duplicate unit b also in one.lawspec"
+        && issue(a, "unit x handle B end unit") ==
+        "one.lawspec:2:8: missing unit b"
+        && issue(a, "unit b handle C end unit") ==
+        "one.lawspec:2:11: unknown import B from b"
+        && issue(decl, decl) ==
+        "two.lawspec:1:6: duplicate unit b also in one.lawspec"
 }
 
 fn diamond() -> Bool
@@ -107,30 +122,239 @@ fn diamond() -> Bool
     let b = "unit b import a (A) handle B end unit";
     let c = "unit c import a (A) handle C end unit";
     let d =
-        "unit d import b (B) import c (C)\nlaw \"|yes| is definition: true end definition end law end unit";
+        "unit d import b (B) import c (C)\nlaw \"|yes| is definition: true end\
+| definition end law end unit";
     let files = Names_push(Names_push(pair("d", "c"), "b"), "a");
     let sources = Names_push(Names_push(pair(d, c), b), a);
     let result = resolve(files, sources, "d");
     let single = resolve(files, sources, "b");
     listing(result) == "4 units, 4 imports\na\nb\nc\nd\n"
         && listing(single) == "2 units, 1 import\na\nb\n"
-        && diagnostic(result, "5:4: bad law") == "d:2:4: bad law" && accepts(Bundle_code(result))
+        && diagnostic(result, "5:4: bad law") == "d:2:4: bad law"
+        && accepts(Bundle_code(result))
+}
+
+fn typedLaws() -> Bool
+{
+    let invalid =
+        "unit a f of type Text -> Bool law \"|bad| is definition: apply law\
+| \"|involution| f end definition end law end unit";
+    let partial =
+        "unit a type T is one of A B end type law \"|bad| is definition: first\
+| matching case of A: when A then true end case end definition end law end\
+| unit";
+    let hidden =
+        "unit a type H is one of Hidden end type type T is one of Has of type H\
+| end type function source (ignored of type ()) -> T is Has Hidden end function\
+| end unit unit b import a (T, source) ";
+    let ok =
+        "law \"|same| is definition: source () = source () end definition end\
+| law end unit";
+    let overflow =
+        "unit a function x (v of type ()) -> UInt64 is 18446744073709551616 end\
+| function ";
+    rejects(invalid) && rejects(partial) && accepts(text_concat(hidden, ok))
+        && rejects(text_concat(hidden, text_concat("leak of type H -> T ", ok)))
+        && rejects(
+        text_concat(
+            overflow,
+            "law \"|ok| is definition: true end definition end law end unit"
+        )
+    ) && rejects(unit("for all (x of type UInt64) => x = -1 end for all"))
+        && rejects(unit("for all (x of type UInt64) => x = x / 1 end for all"))
+}
+
+fn scopedTypes() -> Bool
+{
+    let separate =
+        "unit a type H is one of Hidden end type function get (ignored of type\
+| ()) -> H is Hidden end function end unit unit b import a (get) handle H other\
+| of type () -> H law \"|scope| is definition: ";
+    let end = " end definition end law end unit";
+    let wrong = text_concat(separate, text_concat("get () = other ()", end));
+    let valid = text_concat(
+        separate,
+        text_concat("get () = get () and other () = other ()", end)
+    );
+    accepts(valid) && rejects(wrong)
+        && rejects(
+        "unit a type T is one of A A end type law \"|ok| is definition: true\
+| end definition end law end unit"
+    )
+}
+
+fn scaffold() -> Bool
+{
+    let simple = compileUnit(
+        "unit example ready of type Bool -> Bool law \"|ready| is definition:\
+| ready true end definition end law end unit",
+        42,
+        8
+    );
+    let raw =
+        "module Bindings\nexport bind_ready\nfn bind_ready(v_arg1:Bool) -> Bool\
+| { implement_bind_ready(v_arg1) }\n";
+    let a =
+        "unit a handle Item read of type Item -> UInt64 law \"|Identity| is\
+| definition: for all (x of type Item) => x = x end for all end definition end\
+| law end unit ";
+    let b =
+        "unit b read of type () -> Text law \"|Same| is definition: read () =\
+| read () end definition end law end unit";
+    let p = compileUnit(text_concat(a, b), 42, 8);
+    let header = "unit\tkind\tsource\twavelet\tsignature\n";
+    let item = "a\thandle\tItem\tData_Item\topaque\n";
+    let equal =
+        "a\tequality\tItem\tlawEqual_Item\t(v_a:Data_Item, v_b:Data_Item) ->\
+| Bool\n";
+    let draw =
+        "a\tsample\tItem\tlawDraw_Item\t(v_i:Int, v_seed:Int) -> Data_Item\n";
+    let first = "a\tadapter\tread\tbind_read\t(v_arg1:Data_Item) -> Exact\n";
+    let second = "b\tadapter\tread\tbind_u1_read\t() -> Text\n";
+    let handles = text_concat(item, text_concat(equal, draw));
+    let rows = text_concat(handles, text_concat(first, second));
+    Program_adapter(simple) == raw && Program_problem(p) == ""
+        && Program_inventory(p) == text_concat(header, rows)
+}
+
+fn adapters() -> Bool
+{
+    let decl = "unit a f of type Bool -> Bool ";
+    let end =
+        "law \"|valid| is definition: true end definition end law end unit";
+    let foreign = text_concat(decl, "end unit unit b import a (f) ");
+    let direct = text_concat(
+        decl,
+        "function test (x of type Bool) -> Bool is f x end function "
+    );
+    let mapped = text_concat(
+        decl,
+        "function test (x of type List Bool) -> List Bool is prelude.map f x\
+| end function "
+    );
+    rejects(text_concat(foreign, end)) && rejects(text_concat(direct, end))
+        && rejects(text_concat(mapped, end))
+        && accepts(
+        text_concat(
+            decl,
+            "law \"|local| is definition: f true = f true end definition end\
+| law end unit"
+        )
+    )
+}
+
+fn malformedTerms() -> Bool
+{
+    rejects(unit("prelude.member true (prelude.setOf [1])"))
+        && rejects(
+        unit(
+            "prelude.put true true (prelude.keyValOf [Entry true 1]) =\
+| prelude.keyValOf [Entry true 1]"
+        )
+    )
+        && rejects(
+        unit(
+            "first matching case of Pair (Present true) (Present true): when\
+| Pair Absent Absent then true when Pair Absent Absent then false otherwise\
+| true end case"
+        )
+    )
+        && rejects(
+        unit(
+            "first matching case of Pair (Present true) (Present true): when\
+| Pair Absent Absent then true end case"
+        )
+    )
+}
+
+fn textAndCases() -> Bool
+{
+    let useLater =
+        "unit a same of type Later -> Later -> Bool handle Later law \"|ok| is\
+| definition: true end definition end law end unit";
+    let outside =
+        "unit a same of type Later -> Later -> Bool end unit unit b handle\
+| Later law \"|ok| is definition: true end definition end law end unit";
+    accepts(useLater) && rejects(outside)
+        && rejects(unit("prelude.textContains true \"x\""))
+        && rejects(unit("prelude.textContains \"x\" 3"))
+        && rejects(unit("prelude.textContains \"x\""))
+        && rejects(unit("false == 0"))
+        && rejects(unit("prelude.contains [true] 0"))
+        && rejects(unit("prelude.contains false true"))
+        && rejects(unit("prelude.textOf \"42\" = \"42\""))
+        && rejects(unit("prelude.map prelude.textOf [false] = [\"false\"]"))
+        && rejects(unit("prelude.Float64 true = 1.0"))
+        && rejects(unit("Nil = Nil"))
+        && rejects(unit("first matching case of 1: when 1 then true end case"))
+        && rejects(
+        unit(
+            "first matching case of 1: when 0 then true when -0 then false\
+| otherwise true end case"
+        )
+    )
+        && rejects(
+        unit("first matching case of 1: when 0 then true otherwise 2 end case")
+    )
+        && rejects(
+        unit(
+            "for all (x of type UInt8) => first matching case of x: when 256\
+| then true otherwise false end case end for all"
+        )
+    )
+}
+
+fn recursiveCall(expression: Text) -> Text
+{
+    let first =
+        "unit a function reduce (xs of type List Text) -> Text is first\
+| matching case of xs: when Nil then \"\" when Cons item rest then ";
+    let last =
+        " end case end function law \"|ok| is definition: true end definition\
+| end law end unit";
+    text_concat(first, text_concat(expression, last))
+}
+
+fn recursion() -> Bool
+{
+    accepts(recursiveCall("reduce rest")) && rejects(recursiveCall("reduce xs"))
+        && rejects(recursiveCall("reduce (Cons item rest)"))
+        && rejects(recursiveCall("let rest = xs in reduce rest end let"))
+        && rejects(
+        recursiveCall(
+            "first matching case of Present xs: when Present rest then reduce\
+| rest otherwise item end case"
+        )
+    )
+        && rejects(
+        unit(
+            "first matching case of [true]: when Nil then true otherwise 0 end\
+| case"
+        )
+    )
 }
 
 fn main() -> Int
 {
-    let malformed = rejects(unit("1 = true")) && rejects(unit("42")) && rejects(unit("bad () = 42"))
-        && rejects(unit("1 = 1 end"));
+    let malformed = rejects(unit("1 = true")) && rejects(unit("42"))
+        && rejects(unit("bad () = 42")) && rejects(unit("1 = 1 end"));
     let invalid = rejects("unit a import missing (x) end unit")
         && rejects("unit a handle T handle T end unit")
         && rejects(unit("for all (x of type UInt8) => x = 256 end for all"));
     let p =
-        "unit a function go (v of type Bool) -> Bool is not v end function end unit unit b import a (go) law \"|ok| is definition: go false end definition end law end unit";
-    let closed = accepts(p) && rejects("unit a handle T end unit unit b import a (Y) end unit")
+        "unit a function go (v of type Bool) -> Bool is not v end function end\
+| unit unit b import a (go) law \"|ok| is definition: go false end definition\
+| end law end unit";
+    let closed = accepts(p)
+        && rejects("unit a handle T end unit unit b import a (Y) end unit")
         && rejects(text_concat(unit("true"), " junk"));
-    let samples = accepts(unit("for all (x of type UInt8) => x > 2 implies x >= 1 end for all"));
-    if diagnostics() && diamond() && rules() && libraries() && exact() && malformed && invalid
-        && closed && samples
+    let samples = accepts(
+        unit("for all (x of type UInt8) => x > 2 implies x >= 1 end for all")
+    );
+    if recursion() && textAndCases() && scaffold() && adapters()
+        && malformedTerms() && scopedTypes() && typedLaws() && diagnostics()
+        && diamond() && rules() && libraries() && exact() && malformed
+        && invalid && closed && samples
     {
         42
     }

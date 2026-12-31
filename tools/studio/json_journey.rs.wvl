@@ -134,9 +134,11 @@ fn page(step: Text, style: Text) -> Page
         Page(
             "Vision",
             "Send a turtle by postcard",
-            "Your friend’s drawing app can only receive text. How can you send Pip, including a name that takes up two lines?",
+            "Your friend’s drawing app can only receive text. How can you send\
+| Pip, including a name that takes up two lines?",
             "Name     Pip \"Ace\"\n         🐢\nSteps    42\nPen down Yes",
-            "We’ll break a message, write it as JSON, then read it back. I’ll show you each rule. After that you can try a fresh postcard on your own.",
+            "We’ll break a message, write it as JSON, then read it back. I’ll\
+| show you each rule. After that you can try a fresh postcard on your own.",
             "Show me how"
         )
     }
@@ -153,9 +155,11 @@ fn steps(step: Text, style: Text) -> Page
         Page(
             "Steps · 1 of 3",
             "What closes the name?",
-            "JSON puts quotes around text to show where it starts and ends. What if we copy every character of Pip’s name exactly as it is?",
+            "JSON puts quotes around text to show where it starts and ends.\
+| What if we copy every character of Pip’s name exactly as it is?",
             "\"Pip \"Ace\"\"",
-            "Which quote will stop the reader? The writer asks ?escape whether each character needs protection. Let’s try saying no every time.",
+            "Which quote will stop the reader? The writer asks ?escape whether\
+| each character needs protection. Let’s try saying no every time.",
             cat("Try ", rule(step, style))
         )
     }
@@ -166,9 +170,12 @@ fn steps(step: Text, style: Text) -> Page
             Page(
                 "Steps · 2 of 3",
                 "Write the message · serialize",
-                "The quote before Ace ends the name too soon. A backslash tells the reader to keep that quote. A line break needs protection too.",
+                "The quote before Ace ends the name too soon. A backslash tells\
+| the reader to keep that quote. A line break needs protection too.",
                 rule(step, style),
-                "Each character has a number called code. This rule protects controls (0–31), quotes (34) and backslashes (92). Run it and look for the new backslashes.",
+                "Each character has a number called code. This rule protects\
+| controls (0–31), quotes (34) and backslashes (92). Run it and look for the\
+| new backslashes.",
                 "Run the writer"
             )
         }
@@ -179,9 +186,12 @@ fn steps(step: Text, style: Text) -> Page
                 Page(
                     "Steps · 3 of 3",
                     "Read the message · deserialize",
-                    "Find \\u000a in the message. That’s the line break. After \\u come four base-16 digits. The digit a means ten.",
+                    "Find \\u000a in the message. That’s the line break. After\
+| \\u come four base-16 digits. The digit a means ten.",
                     rule(step, style),
-                    "Fill ?combine with this rule. Make room for a new digit by multiplying the total by 16, then add the digit. For hex 41, that gives 4 × 16 + 1 = 65.",
+                    "Fill ?combine with this rule. Make room for a new digit by\
+| multiplying the total by 16, then add the digit. For hex 41, that gives 4 ×\
+| 16 + 1 = 65.",
                     "Run the reader"
                 )
             }
@@ -200,9 +210,12 @@ fn discovery(step: Text) -> Page
         Page(
             "News",
             "Different text, same turtle",
-            "All three settings survived. Look at the line break. Six characters travelled across the wire, but the reader made just one character.",
+            "All three settings survived. Look at the line break. Six\
+| characters travelled across the wire, but the reader made just one\
+| character.",
             "On the wire   \\u000a\nOn arrival    a new line",
-            "What if Pip wanted six visible characters, \\u000a, in the name? Which JSON spelling would you send?",
+            "What if Pip wanted six visible characters, \\u000a, in the name?\
+| Which JSON spelling would you send?",
             "Send \\\\u000a"
         )
     }
@@ -226,9 +239,12 @@ fn recap(step: Text) -> Page
         Page(
             "Contributions",
             "Two rules you can reuse",
-            "Exactly. The extra backslash protects the first one. You’ve built two functions. Any message in this session can use them.",
-            "jsonEscape   →  protect a character\njsonHex      →  add a hex digit",
-            "Use Export → Notebook to keep your work. Now try a different message. You decide when to ask for hints.",
+            "Exactly. The extra backslash protects the first one. You’ve built\
+| two functions. Any message in this session can use them.",
+            "jsonEscape   →  protect a character\njsonHex      →  add a hex\
+| digit",
+            "Use Export → Notebook to keep your work. Now try a different\
+| message. You decide when to ask for hints.",
             "Practice both holes"
         )
     }
@@ -239,9 +255,11 @@ fn recap(step: Text) -> Page
             Page(
                 "Contributions",
                 "Sky made it home",
-                "Your two expressions passed the writer and reader checks. Here’s what came back.",
+                "Your two expressions passed the writer and reader checks.\
+| Here’s what came back.",
                 "jsonEscape and jsonHex are in your session.",
-                "Which part of Sky’s name needed both rules? Try repairing a message next.",
+                "Which part of Sky’s name needed both rules? Try repairing a\
+| message next.",
                 "Practice again"
             )
         }
@@ -250,9 +268,11 @@ fn recap(step: Text) -> Page
             Page(
                 "Contributions",
                 "Sol’s postcard is ready",
-                "Your repaired message reached the reader with the right name, number and pen setting.",
+                "Your repaired message reached the reader with the right name,\
+| number and pen setting.",
                 "Three fields match, even if the JSON looks different.",
-                "Can you explain why putting quotes around the number changed its meaning?",
+                "Can you explain why putting quotes around the number changed\
+| its meaning?",
                 "Practice both holes"
             )
         }
@@ -266,9 +286,11 @@ fn practice(step: Text) -> Page
         Page(
             "Practice · 1 of 2",
             "Pack Sky’s name",
-            "Write a Boolean expression for ?escape. Given a character code, protect only the characters JSON requires.",
+            "Write a Boolean expression for ?escape. Given a character code,\
+| protect only the characters JSON requires.",
             "Sky \\ Lake\n\"North\"",
-            "Use code as your input. Your rule must also work on names you haven’t seen.",
+            "Use code as your input. Your rule must also work on names you\
+| haven’t seen.",
             "Test my writer"
         )
     }
@@ -279,9 +301,11 @@ fn practice(step: Text) -> Page
             Page(
                 "Practice · 2 of 2",
                 "Unpack Sky’s name",
-                "Write the missing expression for ?combine. The reader gives you total and digit. Return the new integer total.",
+                "Write the missing expression for ?combine. The reader gives\
+| you total and digit. Return the new integer total.",
                 "\\u0041  →  A (65)",
-                "Use the message from your writer. All three fields should come back unchanged.",
+                "Use the message from your writer. All three fields should come\
+| back unchanged.",
                 "Test both rules"
             )
         }
@@ -297,16 +321,19 @@ fn challenge() -> Page
     Page(
         "New challenge",
         "Repair Sol’s postcard",
-        "The message below is damaged. Fix it so your reader recovers exactly this turtle.",
+        "The message below is damaged. Fix it so your reader recovers exactly\
+| this turtle.",
         "Name      Sol \"Sun\" ☀\nSteps     -3\nPen down  No",
-        "Keep the keys name, steps and penDown. You can change the order and use any equivalent JSON spelling.",
+        "Keep the keys name, steps and penDown. You can change the order and\
+| use any equivalent JSON spelling.",
         "Read my postcard"
     )
 }
 
 fn starter() -> Text
 {
-    "{\n  \"name\": \"Sol \"Sun\" \\u2602\",\n  \"steps\": \"-3\",\n  \"penDown\": true\n}"
+    "{\n  \"name\": \"Sol \"Sun\" \\u2602\",\n  \"steps\": \"-3\",\n \
+| \"penDown\": true\n}"
 }
 
 fn hint(step: Text, level: Int) -> Text
@@ -331,7 +358,8 @@ fn hint(step: Text, level: Int) -> Text
                 }
                 else
                 {
-                    "Look for three cases. Controls are below 32, a quote is 34 and a backslash is 92. Any one is enough."
+                    "Look for three cases. Controls are below 32, a quote is 34\
+| and a backslash is 92. Any one is enough."
                 }
             }
         }
@@ -347,11 +375,13 @@ fn hint(step: Text, level: Int) -> Text
                 {
                     if level == 2
                     {
-                        "Hex digits have sixteen possible values. How much is the left-hand 4 worth now?"
+                        "Hex digits have sixteen possible values. How much is\
+| the left-hand 4 worth now?"
                     }
                     else
                     {
-                        "Make room for one more base-16 digit in total, then include the new digit."
+                        "Make room for one more base-16 digit in total, then\
+| include the new digit."
                     }
                 }
             }
@@ -365,11 +395,13 @@ fn hint(step: Text, level: Int) -> Text
                 {
                     if level == 2
                     {
-                        "A number in quotes is text. And should a lifted pen be true?"
+                        "A number in quotes is text. And should a lifted pen be\
+| true?"
                     }
                     else
                     {
-                        "The umbrella is U+2602. The sun is U+2600. You can also type the sun itself."
+                        "The umbrella is U+2602. The sun is U+2600. You can\
+| also type the sun itself."
                     }
                 }
             }
@@ -446,7 +478,8 @@ fn wire(report: Text) -> Text
 
 fn begins(s: Text, prefix: Text) -> Bool
 {
-    text_len(s) >= text_len(prefix) && text_slice(s, 0, text_len(prefix)) == prefix
+    text_len(s) >= text_len(prefix)
+        && text_slice(s, 0, text_len(prefix)) == prefix
 }
 
 fn passed(mode: Text, report: Text) -> Bool
@@ -491,6 +524,7 @@ fn prediction(arrival: Text) -> Text
     }
     else
     {
-        "That gave the reader a line break again. How could you protect the backslash itself?"
+        "That gave the reader a line break again. How could you protect the\
+| backslash itself?"
     }
 }

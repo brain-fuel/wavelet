@@ -197,14 +197,27 @@ fn emit(e: Expr) -> Text
         Symbol(id), id,
         Field(v, m), join(emit(v), ".", m),
         Vec2(x, y), call("vec2", arguments(emit(x), emit(y))),
-        Vec3(r, g, b), call("vec3", arguments(emit(r), arguments(emit(g), emit(b)))),
+        Vec3(r, g, b), call(
+            "vec3",
+            arguments(emit(r), arguments(emit(g), emit(b)))
+        ),
         RGBA(c, a), call("vec4", arguments(emit(c), emit(a))),
-        QuadPosition(p, d), call("vec4", arguments(emit(p), arguments(emit(d), "1."))),
+        QuadPosition(p, d), call(
+            "vec4",
+            arguments(emit(p), arguments(emit(d), "1."))
+        ),
         Sample(t, uv), call("texture", arguments(emit(t), emit(uv))),
-        Choose(test, yes, no), infix(emit(test), "?", join(emit(yes), ":", emit(no))),
+        Choose(test, yes, no), infix(
+            emit(test),
+            "?",
+            join(emit(yes), ":", emit(no))
+        ),
         Apply(op, arg), call(unary(op), emit(arg)),
         Combine(k, u, w), binary(k, emit(u), emit(w)),
-        Blend(fun, lo, hi, z), call(blend(fun), arguments(emit(lo), arguments(emit(hi), emit(z))))
+        Blend(fun, lo, hi, z), call(
+            blend(fun),
+            arguments(emit(lo), arguments(emit(hi), emit(z)))
+        )
     )
 }
 

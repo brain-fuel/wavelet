@@ -58,7 +58,8 @@ struct Resolution
     issue: Fault
 }
 
-fn loop(src: Source, globals: Scope, c: Cursor, i: Int, out: Decls) -> Resolution
+fn loop(src: Source, globals: Scope, c: Cursor, i: Int, out: Decls) ->
+    Resolution
 {
     if i == declarations(src) || bad(globals)
     {
@@ -70,9 +71,11 @@ fn loop(src: Source, globals: Scope, c: Cursor, i: Int, out: Decls) -> Resolutio
     }
 }
 
-fn step(src: Source, globals: Scope, c: Cursor, i: Int, out: Decls, n: Node) -> Resolution
+fn step(src: Source, globals: Scope, c: Cursor, i: Int, out: Decls, n: Node) ->
+    Resolution
 {
-    let start = Context(Source_path(src), globals, Table_empty(), Links_empty());
+    let start = Context(Source_path(src), globals, Table_empty(),\
+| Links_empty());
     let resolved = elaborate(start, n);
     let mark = if Node_tag(n) == "fn"
     {
@@ -83,7 +86,13 @@ fn step(src: Source, globals: Scope, c: Cursor, i: Int, out: Decls, n: Node) -> 
         Mark(c, c, Ranges_empty())
     };
     let decl = Decl(n, Context_links(resolved), Mark_spans(mark));
-    loop(src, Context_globals(resolved), Mark_next(mark), i + 1, Decls_push(out, decl))
+    loop(
+        src,
+        Context_globals(resolved),
+        Mark_next(mark),
+        i + 1,
+        Decls_push(out, decl)
+    )
 }
 
 fn resolve(files: Files, src: Source, data: Bytes) -> Resolution

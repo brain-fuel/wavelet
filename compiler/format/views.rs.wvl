@@ -86,9 +86,9 @@ fn initial(c: Int) -> Bool
 
 fn keyword(s: Text) -> Bool
 {
-    s == "return" || s == "if" || s == "not" || s == "and" || s == "or" || s == "else"
-        || s == "requires" || s == "ensures" || s == "by" || s == "match" || s == "case"
-        || s == "then" || s == "in" || s == "do"
+    s == "return" || s == "if" || s == "not" || s == "and" || s == "or"
+        || s == "else" || s == "requires" || s == "ensures" || s == "by"
+        || s == "match" || s == "case" || s == "then" || s == "in" || s == "do"
 }
 
 fn tightCall(line: Line, i: Int, prior: Text) -> Bool
@@ -105,7 +105,10 @@ fn tightCall(line: Line, i: Int, prior: Text) -> Bool
     {
         if d == "ml"
         {
-            prior == "fn" || ((head == "flow" || head == "law") && i == Line_start(line) + 2)
+            prior == "fn"
+                || (
+                (head == "flow" || head == "law") && i == Line_start(line) + 2
+            )
         }
         else
         {
@@ -116,9 +119,10 @@ fn tightCall(line: Line, i: Int, prior: Text) -> Bool
 
 fn prefix(s: Text) -> Bool
 {
-    keyword(s) || s == "(" || s == "[" || s == "," || s == "=" || s == "==" || s == "!=" || s == "<"
-        || s == ">" || s == "<=" || s == ">=" || s == "->" || s == "+" || s == "-" || s == "*"
-        || s == "/" || s == "%" || s == "&&" || s == "||" || s == "!" || s == "|" || s == "|>"
+    keyword(s) || s == "(" || s == "[" || s == "," || s == "=" || s == "=="
+        || s == "!=" || s == "<" || s == ">" || s == "<=" || s == ">="
+        || s == "->" || s == "+" || s == "-" || s == "*" || s == "/" || s == "%"
+        || s == "&&" || s == "||" || s == "!" || s == "|" || s == "|>"
 }
 
 fn unary(line: Line, i: Int) -> Bool
@@ -137,9 +141,14 @@ fn snug(line: Line, i: Int, a: Text, b: Text) -> Bool
     let d = Line_dialect(line);
     if b == ":"
     {
-        (a == "-" && unary(line, i)) || a == "(" || a == "[" || d == "py" || d == "ex"
+        (a == "-" && unary(line, i)) || a == "(" || a == "[" || d == "py"
+            || d == "ex"
             || (
-            d == "ml" && (raw(t, Line_start(line)) == "law" || raw(t, Line_start(line)) == "flow")
+            d == "ml"
+                && (
+                raw(t, Line_start(line)) == "law"
+                    || raw(t, Line_start(line)) == "flow"
+            )
         )
     }
     else
@@ -157,8 +166,9 @@ fn snug(line: Line, i: Int, a: Text, b: Text) -> Bool
             }
             else
             {
-                b == ")" || b == "]" || b == "," || b == "." || a == "." || a == "(" || a == "["
-                    || a == "!" || (d == "logo" && (a == ":" || a == "\""))
+                b == ")" || b == "]" || b == "," || b == "." || a == "."
+                    || a == "(" || a == "[" || a == "!"
+                    || (d == "logo" && (a == ":" || a == "\""))
                     || (a == "-" && unary(line, i)) || (a == "{" && b == "}")
             }
         }
@@ -269,7 +279,8 @@ fn heading(t: Tokens, i: Int, d: Text) -> Bool
 
 fn meta(s: Text) -> Bool
 {
-    s == "module" || s == "import" || s == "export" || s == "type" || s == "grants"
+    s == "module" || s == "import" || s == "export" || s == "type"
+        || s == "grants"
 }
 
 fn padding(line: Line, depth: Int) -> Int
@@ -277,7 +288,8 @@ fn padding(line: Line, depth: Int) -> Int
     let k = head(line);
     let d = Line_dialect(line);
     let root = heading(Line_items(line), Line_start(line), d) || meta(k);
-    let close = k == "end" || (d == "ex" && k == "else") || (d == "logo" && k == "]");
+    let close = k == "end" || (d == "ex" && k == "else")
+        || (d == "logo" && k == "]");
     if root
     {
         0

@@ -488,7 +488,10 @@ fn transition(c: Pos) -> Read
     let step = tree(op, "step", label, empty());
     if count == 0
     {
-        Read(fail(after, text_concat("!unknown Flow operation ", here(op))), step)
+        Read(
+            fail(after, text_concat("!unknown Flow operation ", here(op))),
+            step
+        )
     }
     else
     {

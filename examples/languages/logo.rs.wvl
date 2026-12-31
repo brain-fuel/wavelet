@@ -131,16 +131,26 @@ struct Drawing
 fn language() -> Rules
 {
     let a =
-        "grammar LittleLogo { rule TOP { \\s* <program> \\s* }\nrule program { <statement> (\\s+ <statement>)* }\n";
+        "grammar LittleLogo { rule TOP { \\s* <program> \\s* }\nrule program {\
+| <statement> (\\s+ <statement>)* }\n";
     let b =
-        "rule statement { 'to' \\s+ <name> \\s+ ':' <name> \\s+ <program> \\s+ 'end' => teach | 'repeat' \\s+ <sum> \\s* '[' \\s* <program> \\s* ']' => loop | <name> \\s+ <sum> => word }\n";
+        "rule statement { 'to' \\s+ <name> \\s+ ':' <name> \\s+ <program> \\s+\
+| 'end' => teach | 'repeat' \\s+ <sum> \\s* '[' \\s* <program> \\s* ']' => loop\
+| | <name> \\s+ <sum> => word }\n";
     let c =
-        "rule sum { <sum> \\s* '+' \\s* <product> => plus | <sum> \\s* '-' \\s* <product> => minus | <product> => pass }\n";
+        "rule sum { <sum> \\s* '+' \\s* <product> => plus | <sum> \\s* '-' \\s*\
+| <product> => minus | <product> => pass }\n";
     let d =
-        "rule product { <product> \\s* '*' \\s* <atom> => times | <product> \\s* '/' \\s* <atom> => divide | <atom> => pass }\n";
+        "rule product { <product> \\s* '*' \\s* <atom> => times | <product>\
+| \\s* '/' \\s* <atom> => divide | <atom> => pass }\n";
     let e =
-        "rule atom { [0-9]+ => number | ':' <name> => parameter | '(' \\s* <sum> \\s* ')' => pass }\ntoken name { [a-zA-Z_]+ } }";
-    rules(compile(text_concat(text_concat(a, b), text_concat(c, text_concat(d, e)))))
+        "rule atom { [0-9]+ => number | ':' <name> => parameter | '(' \\s*\
+| <sum> \\s* ')' => pass }\ntoken name { [a-zA-Z_]+ } }";
+    rules(
+        compile(
+            text_concat(text_concat(a, b), text_concat(c, text_concat(d, e)))
+        )
+    )
 }
 
 fn readProgram(g: Rules, source: Text) -> Parse
@@ -214,7 +224,11 @@ fn expression(p: Parse, n: Int) -> Expression
             {
                 Expression(
                     start,
-                    operator(op, expression(p, child(p, n, 0)), expression(p, child(p, n, 1)))
+                    operator(
+                        op,
+                        expression(p, child(p, n, 0)),
+                        expression(p, child(p, n, 1))
+                    )
                 )
             }
         }
@@ -254,7 +268,11 @@ fn action(p: Parse, n: Int) -> Command
     let second = child(p, n, 1);
     if tag == "teach"
     {
-        Teach(spelling(p, first), spelling(p, second), block(p, child(p, n, 2), 0, Program_empty()))
+        Teach(
+            spelling(p, first),
+            spelling(p, second),
+            block(p, child(p, n, 2), 0, Program_empty())
+        )
     }
     else
     {
@@ -309,7 +327,8 @@ fn integer(x: Int, at: Int) -> IntegerResult
     }
 }
 
-fn combine(op: Int, at: Int, a: IntegerResult, b: IntegerResult) -> IntegerResult
+fn combine(op: Int, at: Int, a: IntegerResult, b: IntegerResult) ->
+    IntegerResult
 {
     let x = IntegerResult_value(a);
     let y = IntegerResult_value(b);
@@ -345,7 +364,11 @@ fn combine(op: Int, at: Int, a: IntegerResult, b: IntegerResult) -> IntegerResul
                     {
                         if y == 0
                         {
-                            IntegerResult(0, IntegerResult_at(b), "cannot divide by zero")
+                            IntegerResult(
+                                0,
+                                IntegerResult_at(b),
+                                "cannot divide by zero"
+                            )
                         }
                         else
                         {
@@ -525,19 +548,27 @@ fn callWord(d: Drawing, at: Int, name: Text, arg: IntegerResult) -> Drawing
 
 fn applyWord(d: Drawing, proc: Procedure, x: Int) -> Drawing
 {
-    executeBlock(d, Procedure_body(proc), 0, Argument(Procedure_parameter(proc), x))
+    executeBlock(
+        d,
+        Procedure_body(proc),
+        0,
+        Argument(Procedure_parameter(proc), x)
+    )
 }
 
 fn teach(d: Drawing, at: Int, name: Text, arg: Text, body: Program) -> Drawing
 {
-    if name == "forward" || name == "left" || name == "right" || name == "repeat" || name == "to"
-        || name == "end"
+    if name == "forward" || name == "left" || name == "right"
+        || name == "repeat" || name == "to" || name == "end"
     {
         stop(d, at, text_concat("reserved word ", name))
     }
     else
     {
-        with_Drawing_words(d, Words_put(Drawing_words(d), name, Procedure(arg, body)))
+        with_Drawing_words(
+            d,
+            Words_put(Drawing_words(d), name, Procedure(arg, body))
+        )
     }
 }
 
@@ -553,7 +584,8 @@ fn times(d: Drawing, body: Program, n: Int, env: Argument) -> Drawing
     }
 }
 
-fn repeatBlock(d: Drawing, amount: IntegerResult, body: Program, env: Argument) -> Drawing
+fn repeatBlock(d: Drawing, amount: IntegerResult, body: Program, env: Argument)
+    -> Drawing
 {
     if IntegerResult_problem(amount) != ""
     {
@@ -653,7 +685,8 @@ fn run(g: Rules, source: Text) -> Drawing
 fn main() -> Int
 {
     let lesson =
-        "to square :size\n repeat 4 [forward :size right 90]\nend\nrepeat 36 [square 100 right 10]";
+        "to square :size\n repeat 4 [forward :size right 90]\nend\nrepeat 36\
+| [square 100 right 10]";
     let d = run(language(), lesson);
     if okay(d)
     {

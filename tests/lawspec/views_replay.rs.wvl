@@ -77,10 +77,16 @@ fn scan(src: Bytes, view: Int, row: StateRow, acc: Tree) -> Tree needs { State }
     }
 }
 
-fn line(src: Bytes, view: Int, row: StateRow, acc: Tree, end: Int) -> Tree needs { State }
+fn line(src: Bytes, view: Int, row: StateRow, acc: Tree, end: Int) -> Tree needs
+    { State }
 {
     let items = start_line(view, src, row, end);
-    let next = StateRow(end + 1, StateRow_row(row) + 1, Lexed_levels(items), Lexed_table(items));
+    let next = StateRow(
+        end + 1,
+        StateRow_row(row) + 1,
+        Lexed_levels(items),
+        Lexed_table(items)
+    );
     let tree = join_tree(acc, tokens(Lexed_tokens(items)));
     if Lexed_fault(items) != 0
     {
@@ -181,8 +187,8 @@ fn same(a: Node, b: Node) -> Bool
 {
     let xs = Node_children(a);
     let ys = Node_children(b);
-    Node_tag(a) == Node_tag(b) && spelling(a) == spelling(b) && result(xs, 0) == result(ys, 0)
-        && mismatch(xs, ys, 0) == ""
+    Node_tag(a) == Node_tag(b) && spelling(a) == spelling(b)
+        && result(xs, 0) == result(ys, 0) && mismatch(xs, ys, 0) == ""
 }
 
 fn mismatch(xs: Children, ys: Children, i: Int) -> Text
@@ -231,9 +237,12 @@ fn check(xs: Children, src: Text, view: Int) -> Text needs { State }
 
 fn compareAll(xs: Children, src: Text) -> Bool needs { State }
 {
-    check(xs, render(src, "rs"), 1) == "" && check(xs, render(src, "py"), 2) == ""
-        && check(xs, render(src, "ml"), 3) == "" && check(xs, render(src, "logo"), 4) == ""
-        && check(xs, render(src, "ex"), 5) == "" && check(xs, render(src, "lisp"), 6) == ""
+    check(xs, render(src, "rs"), 1) == ""
+        && check(xs, render(src, "py"), 2) == ""
+        && check(xs, render(src, "ml"), 3) == ""
+        && check(xs, render(src, "logo"), 4) == ""
+        && check(xs, render(src, "ex"), 5) == ""
+        && check(xs, render(src, "lisp"), 6) == ""
 }
 
 fn replay(src: Text) -> Bool needs { State }
@@ -245,8 +254,8 @@ fn replay(src: Text) -> Bool needs { State }
 
 fn main() -> Int needs { State }
 {
-    let checked = replay(passing()) && replay(overflow()) && replay(seeded()) && replay(example())
-        && replay(failing()) && replay(masked());
+    let checked = replay(passing()) && replay(overflow()) && replay(seeded())
+        && replay(example()) && replay(failing()) && replay(masked());
     if checked && rejects()
     {
         42
@@ -261,7 +270,8 @@ fn rejects() -> Bool needs { State }
 {
     let source = readFixture();
     let nodes = Output_root(parseFile(source, 1));
-    !replay("@") && !replay("") && check(nodes, "def main() -> Int:\n    return 1\n", 2) == ""
+    !replay("@") && !replay("")
+        && check(nodes, "def main() -> Int:\n    return 1\n", 2) == ""
         && check(nodes, "def main() -> Int:\n    return 2\n", 2) != ""
         && check(nodes, "def main() -> Bool:\n    return 1\n", 2) != ""
 }

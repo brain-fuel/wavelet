@@ -85,7 +85,12 @@ fn choose(regs: Words, ids: Indices, i: Int, result: Words) -> Words
     }
     else
     {
-        choose(regs, ids, i + 1, Words_push(result, Words_get(regs, Indices_get(ids, i))))
+        choose(
+            regs,
+            ids,
+            i + 1,
+            Words_push(result, Words_get(regs, Indices_get(ids, i)))
+        )
     }
 }
 
@@ -109,7 +114,11 @@ fn declarations(s: Params, i: Int, lines: Text) -> Text
     }
     else
     {
-        declarations(s, i + 1, cat(lines, declare(symbol(i), Param_sort(Params_get(s, i)))))
+        declarations(
+            s,
+            i + 1,
+            cat(lines, declare(symbol(i), Param_sort(Params_get(s, i))))
+        )
     }
 }
 
@@ -127,7 +136,9 @@ fn facts(path: Words, i: Int, lines: Text) -> Text
 
 fn prove(p: Proof, loc: Text, kind: Text, path: Words, goal: Text) -> Proof
 {
-    let header = "(set-option :timeout 5000)\n(set-option :smt.random_seed 0)\n(set-logic QF_NIA)\n";
+    let header =
+        "(set-option :timeout 5000)\n(set-option :smt.random_seed\
+| 0)\n(set-logic QF_NIA)\n";
     let prefix = declarations(Proof_symbols(p), 0, header);
     let query = script(facts(path, 0, prefix), goal);
     let row = Goal(Proof_name(p), loc, kind, query, path, Proof_symbols(p));
@@ -166,7 +177,11 @@ fn term(e: Expr, env: Table, old: Table) -> Text
                 }
                 else
                 {
-                    binary(op_name(op), term(child(e, 0), env, old), term(child(e, 1), env, old))
+                    binary(
+                        op_name(op),
+                        term(child(e, 0), env, old),
+                        term(child(e, 1), env, old)
+                    )
                 }
             }
         }
@@ -181,7 +196,13 @@ fn formulas(items: Trees, env: Table, old: Table, i: Int, path: Words) -> Words
     }
     else
     {
-        formulas(items, env, old, i + 1, Words_push(path, term(Trees_get(items, i), env, old)))
+        formulas(
+            items,
+            env,
+            old,
+            i + 1,
+            Words_push(path, term(Trees_get(items, i), env, old))
+        )
     }
 }
 

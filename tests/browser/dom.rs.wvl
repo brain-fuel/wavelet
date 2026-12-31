@@ -110,9 +110,11 @@ fn colors(c: Canvas, p: Path) -> Bool
 {
     let outer = rect(p, f(1), f(1), f(18), f(18));
     let hole = rect(p, f(6), f(6), f(8), f(8));
-    outer && hole && hitFill(c, p, f(3), f(3), EvenOdd()) && !hitFill(c, p, f(10), f(10), EvenOdd())
-        && hitFill(c, p, f(10), f(10), NonZero()) && save(c) && clip(c, p, EvenOdd())
-        && fill(c, p, "red", NonZero()) && restore(c) && at(readRGBA(c, 6, 6, 1, 1), 0) == 255
+    outer && hole && hitFill(c, p, f(3), f(3), EvenOdd())
+        && !hitFill(c, p, f(10), f(10), EvenOdd())
+        && hitFill(c, p, f(10), f(10), NonZero()) && save(c)
+        && clip(c, p, EvenOdd()) && fill(c, p, "red", NonZero()) && restore(c)
+        && at(readRGBA(c, 6, 6, 1, 1), 0) == 255
         && at(readRGBA(c, 20, 20, 1, 1), 3) == 0
 }
 
@@ -120,14 +122,28 @@ fn pixels(c: Canvas, source: Element) -> Bool
 {
     let data = readRGBA(c, 6, 6, 1, 1);
     let target = canvas(create("canvas"));
-    u8Len(sampleRGBA(source, 0, 1)) == 0 && u8Len(sampleRGBA(source, 40, 40)) == 6400
-        && drawRGBA(target, 1, 1, data, f(4), f(4)) && at(readRGBA(target, 3, 3, 1, 1), 0) == 255
-        && u8Len(readRGBA(c, -1, 0, 1, 1)) == 0 && !writeRGBA(c, 0, 0, 1, 1, u8New(3))
-        && writeRGBA(c, 20, 20, 1, 1, data) && at(readRGBA(c, 20, 20, 1, 1), 0) == 255
+    u8Len(sampleRGBA(source, 0, 1)) == 0
+        && u8Len(sampleRGBA(source, 40, 40)) == 6400
+        && drawRGBA(target, 1, 1, data, f(4), f(4))
+        && at(readRGBA(target, 3, 3, 1, 1), 0) == 255
+        && u8Len(readRGBA(c, -1, 0, 1, 1)) == 0
+        && !writeRGBA(c, 0, 0, 1, 1, u8New(3))
+        && writeRGBA(c, 20, 20, 1, 1, data)
+        && at(readRGBA(c, 20, 20, 1, 1), 0) == 255
         && drawImage(target, source, f(0), f(0), f(40), f(40))
         && at(readRGBA(target, 6, 6, 1, 1), 0) == 255 && clear(target)
-        && drawRegion(target, source, f(6), f(6), f(1), f(1), f(0), f(0), f(1), f(1))
-        && at(readRGBA(target, 0, 0, 1, 1), 0) == 255
+        && drawRegion(
+        target,
+        source,
+        f(6),
+        f(6),
+        f(1),
+        f(1),
+        f(0),
+        f(0),
+        f(1),
+        f(1)
+    ) && at(readRGBA(target, 0, 0, 1, 1), 0) == 255
 }
 
 fn strokes(c: Canvas, p: Path) -> Bool
@@ -135,8 +151,9 @@ fn strokes(c: Canvas, p: Path) -> Bool
     let pattern = f64New(2);
     let a = f64Set(pattern, 0, f(3));
     let b = f64Set(pattern, 1, f(2));
-    lineJoin(c, Round()) && stroke(c, p, "navy", f(1)) && hitStroke(c, p, f(1), f(3))
-        && !hitStroke(c, p, f(3), f(3)) && dash(c, pattern, f(1)) && stroke(c, p, "teal", f(1))
+    lineJoin(c, Round()) && stroke(c, p, "navy", f(1))
+        && hitStroke(c, p, f(1), f(3)) && !hitStroke(c, p, f(3), f(3))
+        && dash(c, pattern, f(1)) && stroke(c, p, "teal", f(1))
         && releasePath(p) && !releasePath(p) && !fill(c, p, "red", EvenOdd())
 }
 
@@ -157,8 +174,9 @@ fn controls(parent: Element, dialog: Element) -> Bool
     let a = keyed(parent, "alpha", "button");
     let b = keyed(parent, "beta", "button");
     setAttr(a, "id", "alpha") && setText(a, "Alpha") && setText(b, "Beta")
-        && reconcile(parent, order(a, b)) && focus(a) && !reconcile(parent, order(a, a))
-        && reconcile(parent, order(b, a)) && Element_handle(focused()) == Element_handle(a)
+        && reconcile(parent, order(a, b)) && focus(a)
+        && !reconcile(parent, order(a, a)) && reconcile(parent, order(b, a))
+        && Element_handle(focused()) == Element_handle(a)
         && Element_handle(keyed(parent, "alpha", "button")) == Element_handle(a)
         && setInert(parent, true) && !restoreFocus(a) && setInert(parent, false)
         && showModal(dialog) && closeDialog(dialog, "accepted")
@@ -169,14 +187,16 @@ fn controls(parent: Element, dialog: Element) -> Bool
 fn historyCheck() -> Bool
 {
     replaceQuery("wvl_probe", "π & tides") && hasQuery("wvl_probe")
-        && query("wvl_probe") == "π & tides" && removeQuery("wvl_probe") && !hasQuery("wvl_probe")
+        && query("wvl_probe") == "π & tides" && removeQuery("wvl_probe")
+        && !hasQuery("wvl_probe")
 }
 
 fn subscribe(e: Element) -> Bool
 {
-    subscribed(on(e, "pointerdown")) && subscribed(on(e, "pointerup")) && subscribed(on(e, "wheel"))
-        && subscribed(on(e, "keydown")) && subscribed(on(e, "compositionend"))
-        && subscribed(observeResize(e)) && subscribed(observeMotion("motion"))
+    subscribed(on(e, "pointerdown")) && subscribed(on(e, "pointerup"))
+        && subscribed(on(e, "wheel")) && subscribed(on(e, "keydown"))
+        && subscribed(on(e, "compositionend")) && subscribed(observeResize(e))
+        && subscribed(observeMotion("motion"))
         && subscribed(onNavigation("history"))
 }
 
@@ -209,7 +229,8 @@ fn event(kind: Text, id: Text, x: Float64, y: Float64, value: Text) -> Bool
         Pointer(k, _, p), pointer(k, e, p),
         Wheel(_, d), wheel(e, d),
         Keyboard(_, _, key), KeyData_repeated(key) && KeyData_composing(key)
-            && Modifiers_shift(KeyData_keys(key)) && setAttr(e, "data-key", KeyData_code(key)),
+            && Modifiers_shift(KeyData_keys(key))
+            && setAttr(e, "data-key", KeyData_code(key)),
         Composition(_, _, data), setAttr(e, "data-ime", data),
         Resize(_, w, h), lt(f(0), w) && setAttr(e, "data-resize", "ok"),
         Motion(_, r), setAttr(
@@ -236,11 +257,13 @@ fn main() -> Bool
     let nav = create("nav");
     let dialog = create("dialog");
     let status = create("p");
-    let first = setTitle("DOM checks") && title() == "DOM checks" && lt(f(0), viewportWidth())
-        && lt(f(0), viewportHeight());
-    let ready = first && setAttr(display, "id", "display") && append(root, display)
-        && append(root, nav) && append(root, dialog) && append(root, status);
-    let valid = ready && graphics(display) && controls(nav, dialog) && subscribe(display);
+    let first = setTitle("DOM checks") && title() == "DOM checks"
+        && lt(f(0), viewportWidth()) && lt(f(0), viewportHeight());
+    let ready = first && setAttr(display, "id", "display")
+        && append(root, display) && append(root, nav) && append(root, dialog)
+        && append(root, status);
+    let valid = ready && graphics(display) && controls(nav, dialog)
+        && subscribe(display);
     setText(
         status,
         if valid

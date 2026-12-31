@@ -74,9 +74,9 @@ fn count_args(op: Text) -> Int
         }
         else
         {
-            if op == "+" || op == "-" || op == "*" || op == "/" || op == "%" || op == "<"
-                || op == ">" || op == "<=" || op == ">=" || op == "==" || op == "!=" || op == "and"
-                || op == "or"
+            if op == "+" || op == "-" || op == "*" || op == "/" || op == "%"
+                || op == "<" || op == ">" || op == "<=" || op == ">="
+                || op == "==" || op == "!=" || op == "and" || op == "or"
             {
                 2
             }
@@ -138,7 +138,10 @@ fn apply_form(c: Pos, head: Pos, args: Children, after: Pos) -> Read
             }
             else
             {
-                error_node(head, text_concat(text_concat("invalid call '", here(head)), "'"))
+                error_node(
+                    head,
+                    text_concat(text_concat("invalid call '", here(head)), "'")
+                )
             }
         }
     }
@@ -266,7 +269,10 @@ fn bindings(c: Pos, out: Node) -> Read
 fn definition(c: Pos) -> Read
 {
     let id = expect(expect(c, "("), "defn");
-    let params = parameters(expect(name(id), "["), tree(c, "fn", here(id), empty()));
+    let params = parameters(
+        expect(name(id), "["),
+        tree(c, "fn", here(id), empty())
+    );
     let ty = expect(rest(params), "->");
     let sig = attach(node(params), leaf(ty, "result"));
     let at = name(ty);
@@ -299,7 +305,10 @@ fn definition(c: Pos) -> Read
     {
         close
     };
-    Read(end, attach(node(decls), tree(rest(decls), "body", "", one(node(value)))))
+    Read(
+        end,
+        attach(node(decls), tree(rest(decls), "body", "", one(node(value))))
+    )
 }
 
 fn lisp_decl(c: Pos) -> Read
@@ -330,5 +339,8 @@ fn contract(c: Pos, out: Node) -> Read
 fn binding(c: Pos, out: Node) -> Read
 {
     let value = lisp_expr(name(c));
-    bindings(rest(value), attach(out, tree(c, "let", here(c), one(node(value)))))
+    bindings(
+        rest(value),
+        attach(out, tree(c, "let", here(c), one(node(value))))
+    )
 }

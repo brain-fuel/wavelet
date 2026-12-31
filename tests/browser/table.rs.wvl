@@ -1,0 +1,52 @@
+module TableChecks
+
+import Browser (
+    Float64
+)
+import DOM (
+    find,
+    setText
+)
+import Assets (
+    Request,
+    fetchText,
+    current,
+    ready,
+    release,
+    rowCount,
+    cellInt,
+    cellText,
+    findRow
+)
+
+export
+    main,
+    event
+
+fn main() -> Bool
+{
+    let old = fetchText("rows", "/rows.json");
+    let fresh = fetchText("rows", "/rows.json");
+    let bad = fetchText("bad", "/not-rows.json");
+    rowCount(old) == -1 && rowCount(fresh) == -1 && rowCount(bad) == -1
+}
+
+fn valid(r: Request) -> Bool
+{
+    rowCount(r) == 3 && cellText(r, 0, 0, "") == "München"
+        && cellInt(r, 0, 1, 0) == 42 && cellInt(r, 1, 1, -1) == -1
+        && cellInt(r, 2, 1, -1) == -1
+        && cellText(r, 0, 1, "fallback") == "fallback"
+        && cellText(r, -1, 0, "unknown") == "unknown"
+        && findRow(r, 0, 3, " MÜN ") == 0 && findRow(r, 1, 3, "mün") == 2
+        && findRow(r, 1, 2, "mün") == -1 && findRow(r, 0, 3, " ") == -1
+        && findRow(r, 0, 4, "mün") == -1 && release(r) && rowCount(r) == -1
+}
+
+fn event(kind: Text, id: Text, x: Float64, y: Float64, value: Text) -> Bool
+{
+    let rows = current("rows");
+    let bad = current("bad");
+    kind == "asset" && ready(rows) && ready(bad) && rowCount(bad) == -1
+        && valid(rows) && setText(find("app"), "Table checks passed")
+}

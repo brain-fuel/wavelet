@@ -1,0 +1,74 @@
+module GoLibrary
+
+import GoBits (
+    OnesCount64,
+    Reverse8,
+    ReverseBytes32,
+    RotateLeft32,
+    RotateLeft64,
+    LeadingZeros16,
+    TrailingZeros8
+)
+import GoStrings (
+    ReplaceAll,
+    EqualFold,
+    HasSuffix,
+    Index,
+    TrimSpace,
+    ToUpper
+)
+import GoPath (
+    Base,
+    Clean,
+    Ext,
+    IsAbs
+)
+import GoUTF8 (
+    RuneCountInString,
+    ValidString
+)
+
+export
+    main,
+    greet,
+    checkBits,
+    checkText
+
+fn checkBits() -> Bool
+{
+    OnesCount64(-1) == 64 && Reverse8(257) == 128
+        && ReverseBytes32(1) == 16777216 && RotateLeft32(1, -1) == 2147483648
+        && RotateLeft64(1, 63) < 0 && LeadingZeros16(0) == 16
+        && TrailingZeros8(16) == 4
+}
+
+fn greet() -> Text
+{
+    let file = Base(Clean("/src/tmp/../  naïve turtle  .txt"));
+    let name = TrimSpace(ReplaceAll(file, Ext(file), ""));
+    ToUpper(ReplaceAll(name, "turtle", "🐢"))
+}
+
+fn checkText() -> Bool
+{
+    let name = greet();
+    let escapes = "a\"\\\n\0\U0001f422";
+    ValidString(name) && name == "NAÏVE 🐢" && EqualFold(name, "naïve 🐢")
+        && HasSuffix(name, "🐢") && RuneCountInString(name) == 7
+        && Index(name, "🐢") == 7 && IsAbs(Clean("/a/b/.."))
+        && RuneCountInString(escapes) == 6 && text_len(name) == 7
+        && text_concat(text_slice(name, 0, 6), "🐢") == name
+        && text_slice(name, 6, 7) == "🐢"
+}
+
+fn main() -> Int
+{
+    if checkBits() && checkText()
+    {
+        RotateLeft64(21, 1)
+    }
+    else
+    {
+        0
+    }
+}

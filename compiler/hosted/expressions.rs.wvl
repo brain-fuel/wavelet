@@ -1,5 +1,8 @@
 module HostedExpressions
 
+import InterfaceLiterals (
+    goText
+)
 import TypeData (
     Ty,
     FlagsByName
@@ -25,6 +28,7 @@ export
     join,
     surround,
     decimal,
+    managed,
     choose,
     comma
 
@@ -100,7 +104,50 @@ fn comma(i: Int) -> Text
     }
 }
 
+fn managed(t: Text) -> Bool
+{
+    t == "jvm" || t == "clr"
+}
+
 fn scalar(target: Text, ty: Text) -> Text
+{
+    if managed(target)
+    {
+        if ty == "Bool"
+        {
+            if target == "jvm"
+            {
+                "boolean"
+            }
+            else
+            {
+                "bool"
+            }
+        }
+        else
+        {
+            "long"
+        }
+    }
+    else
+    {
+        hostedType(target, ty)
+    }
+}
+
+fn hostedType(target: Text, ty: Text) -> Text
+{
+    if ty == "Text" && target == "go"
+    {
+        "string"
+    }
+    else
+    {
+        simpleType(target, ty)
+    }
+}
+
+fn simpleType(target: Text, ty: Text) -> Text
 {
     if ty == "Int"
     {
@@ -164,6 +211,18 @@ fn significant(k: Text, i: Int) -> Int
 fn number(target: Text, raw: Text) -> Text
 {
     let k = text_slice(raw, significant(raw, 0), text_len(raw));
+    if managed(target)
+    {
+        cat(k, "L")
+    }
+    else
+    {
+        literal(target, k)
+    }
+}
+
+fn literal(target: Text, k: Text) -> Text
+{
     join(
         choose(target, "int64(", "(", "BigInt(\""),
         k,
@@ -242,6 +301,18 @@ fn unary(target: Text, k: Text, a: Text) -> Text
     }
 }
 
+fn equality(target: Text, ordinary: Text, beam: Text, ts: Text) -> Text
+{
+    if managed(target)
+    {
+        ordinary
+    }
+    else
+    {
+        choose(target, ordinary, beam, ts)
+    }
+}
+
 fn symbol(target: Text, k: Text) -> Text
 {
     if k == "and"
@@ -270,15 +341,17 @@ fn symbol(target: Text, k: Text) -> Text
         }
         else
         {
-            if k == "==" || k == "==Int" || k == "==Bool"
+            if k == "==" || k == "==Int" || k == "==Bool" || k == "==Unit"
+                || k == "==Text"
             {
-                choose(target, " == ", " =:= ", " === ")
+                equality(target, " == ", " =:= ", " === ")
             }
             else
             {
-                if k == "!=Int" || k == "!=Bool"
+                if k == "!=Int" || k == "!=Bool" || k == "!=Unit"
+                    || k == "!=Text"
                 {
-                    choose(target, " != ", " =/= ", " !== ")
+                    equality(target, " != ", " =/= ", " !== ")
                 }
                 else
                 {
@@ -350,7 +423,11 @@ fn branch(target: Text, t: Text, test: Text, a: Text, b: Text) -> Text
     {
         if target == "beam"
         {
-            join(join("(case ", test, " of true -> "), a, join("; false -> ", b, " end)"))
+            join(
+                join("(case ", test, " of true -> "),
+                a,
+                join("; false -> ", b, " end)")
+            )
         }
         else
         {
@@ -425,7 +502,7 @@ fn target_id(c: Body, op: Op) -> Text
     let link = linked(Body_procedure(c), Op_value(op));
     if link == ""
     {
-        "w_print"
+        cat("w_", Op_value(op))
     }
     else
     {
@@ -461,7 +538,13 @@ fn operation(c: Body, op: Op, k: Text) -> Text
     let target = Body_target(c);
     if k == "if"
     {
-        branch(target, Ty_name(Op_ty(op)), arg(c, op, 0), arg(c, op, 1), arg(c, op, 2))
+        branch(
+            target,
+            Ty_name(Op_ty(op)),
+            arg(c, op, 0),
+            arg(c, op, 1),
+            arg(c, op, 2)
+        )
     }
     else
     {
@@ -527,7 +610,14 @@ fn expression(c: Body, i: Int) -> Text
             }
             else
             {
-                operation(c, op, k)
+                if k == "const.Text" && Body_target(c) == "go"
+                {
+                    goText(value)
+                }
+                else
+                {
+                    operation(c, op, k)
+                }
             }
         }
     }

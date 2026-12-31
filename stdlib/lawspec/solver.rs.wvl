@@ -79,7 +79,8 @@ fn results(t: Text) -> Verdict
         }
         else
         {
-            if t == "sat\nsat\nsat\n" || t == "sat\nsat\nunsat\n" || t == "sat\nsat\nunknown\n"
+            if t == "sat\nsat\nsat\n" || t == "sat\nsat\nunsat\n"
+                || t == "sat\nsat\nunknown\n"
             {
                 UndefinedCandidate()
             }
@@ -91,8 +92,10 @@ fn results(t: Text) -> Verdict
                 }
                 else
                 {
-                    if t == "sat\nunsat\nunknown\n" || t == "sat\nunknown\nsat\n"
-                        || t == "sat\nunknown\nunsat\n" || t == "sat\nunknown\nunknown\n"
+                    if t == "sat\nunsat\nunknown\n"
+                        || t == "sat\nunknown\nsat\n"
+                        || t == "sat\nunknown\nunsat\n"
+                        || t == "sat\nunknown\nunknown\n"
                         || t == "unknown\nunknown\nunknown\n"
                     {
                         Inconclusive()

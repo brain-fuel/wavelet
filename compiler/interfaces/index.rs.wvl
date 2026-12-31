@@ -118,7 +118,11 @@ fn imported(names: Links, owner: Text, n: Node, i: Int) -> Links
     else
     {
         imported(
-            Links_put(names, qualify(owner, Node_value(child(n, i))), Node_value(n)),
+            Links_put(
+                names,
+                qualify(owner, Node_value(child(n, i))),
+                Node_value(n)
+            ),
             owner,
             n,
             i + 1
@@ -132,7 +136,11 @@ fn add(s: Index, owner: Text, n: Node) -> Index
     {
         with_Index_declarations(
             s,
-            Definitions_put(Index_declarations(s), qualify(owner, Node_value(n)), n)
+            Definitions_put(
+                Index_declarations(s),
+                qualify(owner, Node_value(n)),
+                n
+            )
         )
     }
     else
@@ -184,8 +192,8 @@ fn fail(s: Context, msg: Text) -> Context
 
 fn builtin(k: Text) -> Ty
 {
-    let grant = k == "Directory" || k == "Reader" || k == "Writer" || k == "Tool"
-        || k == "Arguments" || k == "Child";
+    let grant = k == "Directory" || k == "Reader" || k == "Writer"
+        || k == "Tool" || k == "Arguments" || k == "Child";
     named(
         if grant
         {
@@ -237,7 +245,11 @@ fn declared(s: Context, path: Text, n: Node) -> Ty
         }
         else
         {
-            alias(with_Context_seen(s, NameSet_insert(seen, path)), n, child(n, 0))
+            alias(
+                with_Context_seen(s, NameSet_insert(seen, path)),
+                n,
+                child(n, 0)
+            )
         }
     }
     else
@@ -377,7 +389,8 @@ fn valid_args(xs: Args, i: Int) -> Bool
 
 fn distinct(xs: Names, i: Int) -> Bool
 {
-    i >= Names_len(xs) || (Names_get(xs, i - 1) != Names_get(xs, i) && distinct(xs, i + 1))
+    i >= Names_len(xs)
+        || (Names_get(xs, i - 1) != Names_get(xs, i) && distinct(xs, i + 1))
 }
 
 fn valid_type(t: Ty) -> Bool
@@ -391,12 +404,13 @@ fn valid_type(t: Ty) -> Bool
     {
         if Ty_kind(t) == "fn"
         {
-            distinct(Ty_needs(t), 1) && valid_args(args, 0) && !borrowed(result_type(t))
-                && valid_type(result_type(t))
+            distinct(Ty_needs(t), 1) && valid_args(args, 0)
+                && !borrowed(result_type(t)) && valid_type(result_type(t))
         }
         else
         {
-            !linear_ty(Args_get(args, 0)) && !transient(Args_get(args, 0)) && valid_args(args, 0)
+            !linear_ty(Args_get(args, 0)) && !transient(Args_get(args, 0))
+                && valid_args(args, 0)
         }
     }
 }

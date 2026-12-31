@@ -1,0 +1,5 @@
+foreign DeviceFactory "wavelet:webgl2"
+{
+    fn openGL(Text, Bool, Bool) -> Int
+    fn readRedGL(Int, Int, Int) -> U8Buffer
+}

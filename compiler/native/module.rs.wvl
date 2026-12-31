@@ -87,7 +87,11 @@ fn parse_args(out: Image, args: Names, i: Int) -> Image needs { State }
     }
     else
     {
-        parse_args(save(argument(out, i, Names_get(args, i)), i, -1), args, i + 1)
+        parse_args(
+            save(argument(out, i, Names_get(args, i)), i, -1),
+            args,
+            i + 1
+        )
     }
 }
 
@@ -131,7 +135,8 @@ fn wrapper(arm: Bool, p: Procedure, index: Int) -> Image needs { State }
     finish(immediate(output, 0))
 }
 
-fn assemble(fs: Procedures, i: Int, table: FlagsByName, program: Program) -> Artifact needs { State }
+fn assemble(fs: Procedures, i: Int, table: FlagsByName, program: Program) ->
+    Artifact needs { State }
 {
     let image = Program_image(program);
     let names = Program_names(program);
@@ -146,7 +151,12 @@ fn assemble(fs: Procedures, i: Int, table: FlagsByName, program: Program) -> Art
             fs,
             i + 1,
             table,
-            append_fn(program, compile_function(Procedures_get(fs, i), table, Image_arm(image)), i)
+            append_fn(
+                program,
+                compile_function(Procedures_get(fs, i), table,\
+| Image_arm(image)),
+                i
+            )
         )
     }
 }
@@ -161,12 +171,19 @@ fn append_fn(program: Program, next: Image, i: Int) -> Program needs { State }
 
 fn reject(message: Text) -> Artifact needs { State }
 {
-    Artifact(buffer_freeze(buffer_new()), Relocs_empty(), Names_empty(), Regs_empty(), message)
+    Artifact(
+        buffer_freeze(buffer_new()),
+        Relocs_empty(),
+        Names_empty(),
+        Regs_empty(),
+        message
+    )
 }
 
 fn limits(fs: Procedures, i: Int) -> Bool
 {
-    i == Procedures_len(fs) || (fits(Procedures_get(fs, i)) && limits(fs, i + 1))
+    i == Procedures_len(fs)
+        || (fits(Procedures_get(fs, i)) && limits(fs, i + 1))
 }
 
 fn fits(p: Procedure) -> Bool
@@ -175,7 +192,8 @@ fn fits(p: Procedure) -> Bool
     count <= 6 && count + Ops_len(Block_code(Procedure_block(p))) <= 510
 }
 
-fn start(fs: Procedures, table: FlagsByName, arm: Bool, i: Int) -> Artifact needs { State }
+fn start(fs: Procedures, table: FlagsByName, arm: Bool, i: Int) -> Artifact
+    needs { State }
 {
     let p = Procedures_get(fs, i);
     let names = Names_push(Names_empty(), "wvl_entry");
@@ -190,7 +208,8 @@ fn start(fs: Procedures, table: FlagsByName, arm: Bool, i: Int) -> Artifact need
     }
 }
 
-fn compile_native(fs: Procedures, arm: Bool, entry: Text) -> Artifact needs { State }
+fn compile_native(fs: Procedures, arm: Bool, entry: Text) -> Artifact needs {
+    State }
 {
     let table = targets(fs, -3, 0, FlagsByName_empty());
     let error = inspect(fs, table, 0);

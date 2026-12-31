@@ -208,7 +208,11 @@ fn applyAt(fs: Functions, i: Int, v: Value) -> Value
         }
         else
         {
-            evaluate(Context(fs, Value_n(v), i), Function_body(Functions_get(fs, i)), Value_fuel(v))
+            evaluate(
+                Context(fs, Value_n(v), i),
+                Function_body(Functions_get(fs, i)),
+                Value_fuel(v)
+            )
         }
     }
 }
@@ -285,7 +289,11 @@ fn evaluate(c: Context, e: Expr, fuel: Int) -> Value
             Unary(op, a), negate(op, evaluate(c, a, f)),
             Binary(op, a, b), right(c, op, evaluate(c, a, f), b),
             Branch(test, a, b), choose(c, evaluate(c, test, f), a, b),
-            Call(name, arg), applyAt(fs, find(fs, name, Context_limit(c) - 1), evaluate(c, arg, f))
+            Call(name, arg), applyAt(
+                fs,
+                find(fs, name, Context_limit(c) - 1),
+                evaluate(c, arg, f)
+            )
         )
     }
 }
@@ -323,7 +331,10 @@ fn inspect(c: Context, e: Equation, g: Value) -> Observation
         }
         else
         {
-            observe(evaluate(c, Equation_expected(e), 1024), evaluate(c, Equation_actual(e), 1024))
+            observe(
+                evaluate(c, Equation_expected(e), 1024),
+                evaluate(c, Equation_actual(e), 1024)
+            )
         }
     }
 }
@@ -343,7 +354,8 @@ fn check(fs: Functions, l: Law, d: Domain, budget: Int) -> Report
     }
     else
     {
-        if Equation_input(e) == "Bool" && (Domain_low(d) != 0 || Domain_high(d) != 1)
+        if Equation_input(e) == "Bool"
+            && (Domain_low(d) != 0 || Domain_high(d) != 1)
         {
             bad("Bool requires 0..1")
         }
@@ -419,7 +431,13 @@ fn compare(fs: Functions, i: Int, actual: Implementation, x: Int) -> Observation
     }
 }
 
-fn compareFunction(s: Spec, name: Text, d: Domain, budget: Int, actual: Implementation) -> Report
+fn compareFunction(
+    s: Spec,
+    name: Text,
+    d: Domain,
+    budget: Int,
+    actual: Implementation
+) -> Report
 {
     let fs = Spec_functions(s);
     let i = find(fs, name, Functions_len(fs) - 1);

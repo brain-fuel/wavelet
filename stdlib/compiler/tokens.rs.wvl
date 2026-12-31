@@ -65,7 +65,11 @@ fn appendToken(t: Tokens, v: Token) -> Tokens
     let items = Items_push(Tokens_tail(t), v);
     if Items_len(items) == 128
     {
-        Tokens(Blocks_push(Tokens_blocks(t), items), Items_empty(), Tokens_size(t) + 1)
+        Tokens(
+            Blocks_push(Tokens_blocks(t), items),
+            Items_empty(),
+            Tokens_size(t) + 1
+        )
     }
     else
     {
@@ -178,12 +182,14 @@ fn comment(ts: Tokens, i: Int) -> Bool
 fn remark(d: Text, a: Int, b: Int) -> Bool
 {
     (d == "rs" && a == 47 && b == 47) || ((d == "py" || d == "ex") && a == 35)
-        || (d == "ml" && a == 45 && b == 45) || ((d == "logo" || d == "lisp") && a == 59)
+        || (d == "ml" && a == 45 && b == 45)
+        || ((d == "logo" || d == "lisp") && a == 59)
 }
 
 fn pair(a: Int, b: Int) -> Bool
 {
-    op_pair(a, b) || (a == 61 && b == 62) || (a == 58 && b == 58) || (a == 46 && b == 46)
+    op_pair(a, b) || (a == 61 && b == 62) || (a == 58 && b == 58)
+        || (a == 46 && b == 46)
 }
 // A negative offset marks a closed quote. Divide long runs so literals
 // and line comments do not use a stack frame per character.
@@ -207,7 +213,8 @@ fn until(src: Bytes, i: Int, limit: Int, q: Int) -> Int
             }
             else
             {
-                if q > 0 && at(src, i) == 92 && i + 1 < byte_len(src) && gap(src, i + 1) == 0
+                if q > 0 && at(src, i) == 92 && i + 1 < byte_len(src)
+                    && gap(src, i + 1) == 0
                 {
                     until(src, i + 1 + width(src, i + 1), limit, q)
                 }
@@ -262,7 +269,12 @@ fn push(s: Scan, b: Bytes, end: Int, note: Bool, bad: Bool) -> Scan
         )
     );
     let t = Token(text, Scan_line(s), Scan_column(s), note, bad);
-    Scan(end, Scan_line(s), Scan_column(s) + text_len(text), appendToken(Scan_tokens(s), t))
+    Scan(
+        end,
+        Scan_line(s),
+        Scan_column(s) + text_len(text),
+        appendToken(Scan_tokens(s), t)
+    )
 }
 
 fn quote(s: Scan, b: Bytes, i: Int) -> Scan
@@ -332,7 +344,13 @@ fn item(s: Scan, b: Bytes, d: Text, i: Int, a: Int, n: Int) -> Scan
                             {
                                 if alpha(a) || digit(a)
                                 {
-                                    push(s, b, word_end(b, i + 1, d == "lisp"), false, false)
+                                    push(
+                                        s,
+                                        b,
+                                        word_end(b, i + 1, d == "lisp"),
+                                        false,
+                                        false
+                                    )
                                 }
                                 else
                                 {
@@ -378,7 +396,11 @@ fn walk(src: Source, s: Scan, limit: Int) -> Scan
         }
         else
         {
-            walk(src, item(s, b, Source_dialect(src), i, at(b, i), at(b, i + 1)), limit)
+            walk(
+                src,
+                item(s, b, Source_dialect(src), i, at(b, i), at(b, i + 1)),
+                limit
+            )
         }
     }
 }

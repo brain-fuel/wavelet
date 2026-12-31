@@ -1,0 +1,368 @@
+module TargetTransport
+
+export
+    main
+
+// Platform bindings for the Node seed. These are inserted once in the
+// transport after the source snapshot, before the legacy run dispatcher.
+// A rebuild preserves the entire platform frame verbatim.
+fn verify() -> Text
+{
+    let line0 = "  if(args[0]==='targets'&&args[1]==='check'){\n";
+    let line1 = text_concat(
+        line0,
+        "    const targets=args.length>2?args.slice(2):['js','wasm','ts','go','\
+|beam','jvm','clr','arm64-macos','x86_64-linux'];\n"
+    );
+    let line2 = text_concat(
+        line1,
+        "    const path=require('node:path'),os=require('node:os'),spawn=requir\
+|e('node:child_process').spawnSync;\n"
+    );
+    let line3 = text_concat(
+        line2,
+        "    const temp=fs.mkdtempSync(path.join(os.tmpdir(),'wavelet-matrix-')\
+|);\n"
+    );
+    let line4 = text_concat(
+        line3,
+        "    const env={...process.env,WVL_REFERENCE:path.join(temp,'disabled')\
+|};\n"
+    );
+    let line5 = text_concat(line4, "    delete env.WVL_STDLIB;\n");
+    let line6 = text_concat(line5, "    try {\n");
+    let line7 = text_concat(line6, "      for(const t of targets){\n");
+    let line8 = text_concat(
+        line7,
+        "        if(!/^[a-z0-9_-]+$/.test(t))throw Error('invalid target');\n"
+    );
+    let line9 = text_concat(
+        line8,
+        "        for(const [,cmd,expected] of M['ReleasePlan.targetChecks'](t))\
+|{\n"
+    );
+    let line10 = text_concat(
+        line9,
+        "          const r=spawn(process.execPath,['--stack-size=4000',__filena\
+|me,...cmd.split(' ')],{encoding:'utf8',env});\n"
+    );
+    let line11 = text_concat(line10, "          if(r.error)throw r.error;\n");
+    let line12 = text_concat(
+        line11,
+        "          const value=r.stdout.trim(),log=value+' '+r.stderr;\n"
+    );
+    let line13 = text_concat(
+        line12,
+        "          const ok=expected==='trap'?r.status===1&&/requires\
+| failed|unreachable|wavelet.trap/i.test(log):r.status===0&&(value===expected||\
+|value.endsWith('\\n'+expected));\n"
+    );
+    let line14 = text_concat(
+        line13,
+        "          if(!ok)throw Error(cmd+' expected '+expected+' but got\
+| '+log.slice(0,512));\n"
+    );
+    let line15 = text_concat(
+        line14,
+        "          console.log(cmd+' => '+expected)\n"
+    );
+    let line16 = text_concat(line15, "        }\n");
+    let line17 = text_concat(line16, "      }\n");
+    let line18 = text_concat(line17, "      return 0\n");
+    let line19 = text_concat(
+        line18,
+        "    }finally{fs.rmSync(temp,{recursive:true,force:true})}\n"
+    );
+    let line20 = text_concat(line19, "  }\n");
+    line20
+}
+
+fn help() -> Text
+{
+    let line0 =
+        "  if(['run','build'].includes(args[0])&&args.length===2&&['--help','-h\
+|'].includes(args[1])){\n";
+    let line1 = text_concat(
+        line0,
+        "    console.log('wvl run [--target TARGET] [--entry Module.main]\
+| FILE... | DIR\\nwvl build --target TARGET [--entry Module.main] FILE... | DIR\
+| -o FILE\\n  Targets: js, ts, go, beam, jvm, clr, wasm, arm64-macos,\
+| x86_64-linux.\\n  Use an exported zero-argument entry or a flat main. Imports\
+| resolve from explicit files, siblings and the standard library. A directory\
+| selects immediate sources in all six views.\\n  Explicit targets run without\
+| the reference toolchain. The common profile supports Int, Bool and Unit. Go\
+| also supports Text and typed Go imports.');\n"
+    );
+    let line2 = text_concat(line1, "    return 0\n");
+    let line3 = text_concat(line2, "  }\n");
+    line3
+}
+
+fn compileRequest() -> Text
+{
+    let line0 =
+        "  if(['run','build'].includes(args[0])&&args.includes('--target')&&(ar\
+|gs.indexOf('--')<0||args.indexOf('--target')<args.indexOf('--'))){\n";
+    let line1 = text_concat(
+        line0,
+        "    const path=require('node:path'),os=require('node:os'),spawn=requir\
+|e('node:child_process').spawnSync;\n"
+    );
+    let line2 = text_concat(
+        line1,
+        "    const build=args[0]==='build',options=args.slice(1);\n"
+    );
+    let line3 = text_concat(line2, "    function take(keys) {\n");
+    let line4 = text_concat(
+        line3,
+        "      const i=options.findIndex(x=>keys.includes(x));\n"
+    );
+    let line5 = text_concat(
+        line4,
+        "      if(i<0||!options[i+1]||options[i+1].startsWith('-'))throw\
+| Error('expected '+keys[0]+' VALUE');\n"
+    );
+    let line6 = text_concat(line5, "      return options.splice(i,2)[1]\n");
+    let line7 = text_concat(line6, "    }\n");
+    let line8 = text_concat(
+        line7,
+        "    const target=take(['--target']),output=build?take(['-o','--output'\
+|]):null;\n"
+    );
+    let line9 = text_concat(
+        line8,
+        "    if(options.includes('--')||options.includes('--target'))throw\
+| Error('expected one target and no program arguments');\n"
+    );
+    let line10 = text_concat(
+        line9,
+        "    const rt=M['BuildDriver.Runtime'](sites(SEED.plain),sites(SEED.gra\
+|nts),primitiveInterface(SEED.plain),primitiveInterface(SEED.grants),SEED.heade\
+|r,SEED.footer,SEED.grantHeader,SEED.grantFooter);\n"
+    );
+    let line11 = text_concat(
+        line10,
+        "    const request=expandRunDirectory(['run',...options]);\n"
+    );
+    let line12 = text_concat(
+        line11,
+        "    const [,source,data,runtime,entry,ty,error]=M['TargetCompiler.comp\
+|ile'](rt,target,request,read,sourceFiles,paths=>sourceFiles(paths,false,true))\
+|;\n"
+    );
+    let line13 = text_concat(
+        line12,
+        "    if(error)throw Error(target+': '+error);\n"
+    );
+    let line14 = text_concat(
+        line13,
+        "    const write=(data,mode=0o644)=>{fs.writeFileSync(output,data,{flag\
+|:'wx',mode});return 0};\n"
+    );
+    let line15 = text_concat(line14, "    if(target==='wasm'){\n");
+    let line16 = text_concat(
+        line15,
+        "      const module=new WebAssembly.Module(data);\n"
+    );
+    let line17 = text_concat(line16, "      if(build)return write(data);\n");
+    let line18 = text_concat(
+        line17,
+        "      const instance=new WebAssembly.Instance(module,{wavelet:{print:n\
+|=>console.log(String(n))}});\n"
+    );
+    let line19 = text_concat(
+        line18,
+        "      const n=instance.exports[entry]();\n"
+    );
+    let line20 = text_concat(
+        line19,
+        "      if(ty!=='Unit')console.log(ty==='Bool'?String(n!==0n):String(n))\
+|;\n"
+    );
+    let line21 = text_concat(line20, "      return 0\n");
+    let line22 = text_concat(line21, "    }\n");
+    line22
+}
+
+fn platform() -> Text
+{
+    let line0 =
+        "    const native=target==='arm64-macos'||target==='x86_64-linux';\n";
+    let line1 = text_concat(
+        line0,
+        "    const virtual=target==='x86_64-linux'&&(process.arch!=='x64'||proc\
+|ess.platform!=='linux');\n"
+    );
+    let line2 = text_concat(
+        line1,
+        "    const image=process.env.WVL_AMD64_IMAGE;\n"
+    );
+    let line3 = text_concat(
+        line2,
+        "    if(virtual&&(!image||image.startsWith('-')))throw\
+| Error('x86_64-linux requires Linux x64 or WVL_AMD64_IMAGE naming a local\
+| linux/amd64 Podman image with cc');\n"
+    );
+    let line4 = text_concat(
+        line3,
+        "    if(target==='arm64-macos'&&(process.platform!=='darwin'||process.a\
+|rch!=='arm64'))throw Error('arm64-macos requires Apple Silicon macOS and\
+| cc');\n"
+    );
+    let line5 = text_concat(
+        line4,
+        "    if(build&&!native)return write(source);\n"
+    );
+    let line6 = text_concat(
+        line5,
+        "    const dir=fs.mkdtempSync(path.join(virtual?os.homedir():os.tmpdir(\
+|),'wavelet-target-'));\n"
+    );
+    let line7 = text_concat(
+        line6,
+        "    function put(name,bytes){fs.writeFileSync(path.join(dir,name),byte\
+|s,{flag:'wx'})}\n"
+    );
+    line7
+}
+
+fn tool() -> Text
+{
+    let line0 = "    function tool(cmd,...params){\n";
+    let line1 = text_concat(
+        line0,
+        "      const argv=virtual?['podman','run','--rm','--pull=never','--netw\
+|ork=none','--platform','linux/amd64','-v',dir+':/work','-w','/work',image,cmd,\
+|...params]:[cmd,...params];\n"
+    );
+    let line2 = text_concat(
+        line1,
+        "      const env={...process.env,DOTNET_CLI_TELEMETRY_OPTOUT:'1',DOTNET\
+|_NOLOGO:'1',GOWORK:'off',GOPROXY:'off',GOTOOLCHAIN:'local'};\n"
+    );
+    let line3 = text_concat(
+        line2,
+        "      const compiling=['cc','go','tsc','javac','erlc'].includes(cmd)||\
+|(cmd==='dotnet'&&params[0]==='build');\n"
+    );
+    let line4 = text_concat(
+        line3,
+        "      const cwd=target==='js'?process.cwd():dir;\n"
+    );
+    let line5 = text_concat(
+        line4,
+        "      const r=spawn(argv[0],argv.slice(1),{cwd,stdio:compiling?['ignor\
+|e','pipe','pipe']:'inherit',env});\n"
+    );
+    let line6 = text_concat(
+        line5,
+        "      if(compiling&&r.status!==0){if(r.stdout)process.stderr.write(r.s\
+|tdout);if(r.stderr)process.stderr.write(r.stderr)}\n"
+    );
+    let line7 = text_concat(
+        line6,
+        "      if(r.error)throw Error(target+' needs '+argv[0]+':\
+| '+r.error.message);\n"
+    );
+    let line8 = text_concat(
+        line7,
+        "      if(r.status!==0)throw Error(target+' '+cmd+' failed\
+| ('+(r.signal||r.status)+')')\n"
+    );
+    let line9 = text_concat(line8, "    }\n");
+    line9
+}
+
+fn launch() -> Text
+{
+    let line0 = "    try {\n";
+    let line1 = text_concat(line0, "      switch(target){\n");
+    let line2 = text_concat(line1, "        case 'js':\n");
+    let line3 = text_concat(
+        line2,
+        "          put('main.cjs',source);tool(process.execPath,'--stack-size=4\
+|000',path.join(dir,'main.cjs'));break;\n"
+    );
+    let line4 = text_concat(line3, "        case 'ts':\n");
+    let line5 = text_concat(
+        line4,
+        "          put('main.ts',source);tool('tsc','--target','ES2020','--modu\
+|le','commonjs','--skipLibCheck','main.ts');tool(process.execPath,'main.js');br\
+|eak;\n"
+    );
+    let line6 = text_concat(line5, "        case 'go':\n");
+    let line7 = text_concat(
+        line6,
+        "          put('main.go',source);tool('go','build','-o','app','main.go'\
+|);tool('./app');break;\n"
+    );
+    let line8 = text_concat(line7, "        case 'beam':\n");
+    let line9 = text_concat(
+        line8,
+        "          put('wavelet_program.erl',source);tool('erlc','wavelet_progr\
+|am.erl');tool('erl','-noshell','-pa','.','-s','wavelet_program','main','-s','e\
+|rlang','halt');break;\n"
+    );
+    let line10 = text_concat(line9, "        case 'jvm':\n");
+    let line11 = text_concat(
+        line10,
+        "          put('WaveletMain.java',source);tool('javac','WaveletMain.jav\
+|a');tool('java','-cp','.','WaveletMain');break;\n"
+    );
+    let line12 = text_concat(line11, "        case 'clr':\n");
+    let line13 = text_concat(line12, "          put('Program.cs',source);\n");
+    let line14 = text_concat(
+        line13,
+        "          put('NuGet.Config','<configuration><packageSources><clear/><\
+|/packageSources></configuration>');\n"
+    );
+    let line15 = text_concat(
+        line14,
+        "          put('App.csproj','<Project Sdk=\"Microsoft.NET.Sdk\"><Proper\
+|tyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework>\
+|<WarningLevel>0</WarningLevel></PropertyGroup></Project>');\n"
+    );
+    let line16 = text_concat(
+        line15,
+        "          tool('dotnet','build','App.csproj','--nologo','-v:q','-clp:E\
+|rrorsOnly;NoSummary','-o','out');tool('dotnet','out/App.dll');break;\n"
+    );
+    let line17 = text_concat(line16, "        case 'arm64-macos':\n");
+    let line18 = text_concat(line17, "        case 'x86_64-linux':\n");
+    let line19 = text_concat(
+        line18,
+        "          put('code.bin',data);put('entry.s',source);put('runtime.c',r\
+|untime);\n"
+    );
+    let line20 = text_concat(
+        line19,
+        "          tool('cc','entry.s','runtime.c','-o','app',...(target==='x86\
+|_64-linux'?['-Wl,-z,noexecstack']:[]));\n"
+    );
+    let line21 = text_concat(
+        line20,
+        "          if(build)return write(fs.readFileSync(path.join(dir,'app')),\
+|0o755);\n"
+    );
+    let line22 = text_concat(line21, "          tool('./app');break;\n");
+    let line23 = text_concat(
+        line22,
+        "        default:throw Error('unknown target '+target)\n"
+    );
+    let line24 = text_concat(line23, "      }\n");
+    let line25 = text_concat(line24, "      return 0\n");
+    let line26 = text_concat(
+        line25,
+        "    }finally{fs.rmSync(dir,{recursive:true,force:true})}\n"
+    );
+    let line27 = text_concat(line26, "  }");
+    line27
+}
+
+fn main() -> Text
+{
+    let commands = text_concat(verify(), help());
+    let build = text_concat(compileRequest(), platform());
+    let execute = text_concat(tool(), launch());
+    text_concat(commands, text_concat(build, execute))
+}

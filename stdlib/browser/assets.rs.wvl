@@ -22,6 +22,10 @@ import AssetHost (
     assetCancel,
     assetRelease,
     assetRetry,
+    assetRows,
+    assetCellText,
+    assetCellInt,
+    assetFindRow,
     assetClear
 )
 
@@ -53,6 +57,10 @@ export
     cancel,
     release,
     retry,
+    rowCount,
+    cellText,
+    cellInt,
+    findRow,
     clearCache
 
 // Each id is one application-owned slot. Starting another request for the
@@ -132,7 +140,8 @@ fn current(id: Text) -> Request
 
 fn isCurrent(r: Request) -> Bool
 {
-    Request_generation(r) > 0 && assetCurrent(Request_id(r)) == Request_generation(r)
+    Request_generation(r) > 0
+        && assetCurrent(Request_id(r)) == Request_generation(r)
 }
 
 fn status(r: Request) -> Status
@@ -229,12 +238,42 @@ fn drawRegion(
     h: Float64
 ) -> Bool
 {
-    assetDraw(Request_id(r), Request_generation(r), canvasId, sx, sy, sw, sh, x, y, w, h)
+    assetDraw(
+        Request_id(r),
+        Request_generation(r),
+        canvasId,
+        sx,
+        sy,
+        sw,
+        sh,
+        x,
+        y,
+        w,
+        h
+    )
 }
 
-fn drawImage(r: Request, canvasId: Text, x: Float64, y: Float64, w: Float64, h: Float64) -> Bool
+fn drawImage(
+    r: Request,
+    canvasId: Text,
+    x: Float64,
+    y: Float64,
+    w: Float64,
+    h: Float64
+) -> Bool
 {
-    drawRegion(r, canvasId, f(0), f(0), f(imageWidth(r)), f(imageHeight(r)), x, y, w, h)
+    drawRegion(
+        r,
+        canvasId,
+        f(0),
+        f(0),
+        f(imageWidth(r)),
+        f(imageHeight(r)),
+        x,
+        y,
+        w,
+        h
+    )
 }
 
 fn cancel(r: Request) -> Bool
@@ -262,4 +301,28 @@ fn clearCache() -> Bool
 fn rgba(r: Request) -> Bytes
 {
     assetPixels(Request_id(r), Request_generation(r))
+}
+
+// UTF-8 JSON arrays of rows are decoded once per live request generation.
+// A missing, stale or malformed table has length -1. Cell access never coerces\
+| types.
+fn rowCount(r: Request) -> Int
+{
+    assetRows(Request_id(r), Request_generation(r))
+}
+
+fn cellText(r: Request, row: Int, column: Int, fallback: Text) -> Text
+{
+    assetCellText(Request_id(r), Request_generation(r), row, column, fallback)
+}
+
+fn cellInt(r: Request, row: Int, column: Int, fallback: Int) -> Int
+{
+    assetCellInt(Request_id(r), Request_generation(r), row, column, fallback)
+}
+
+// Search string cells in a half-open row range. Return -1 on no match.
+fn findRow(r: Request, first: Int, limit: Int, term: Text) -> Int
+{
+    assetFindRow(Request_id(r), Request_generation(r), first, limit, term)
 }

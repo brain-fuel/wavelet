@@ -1,0 +1,25 @@
+foreign GoStrings "go:strings"
+{
+    fn Clone(Text) -> Text
+    fn ToLower(Text) -> Text
+    fn ToTitle(Text) -> Text
+    fn ToUpper(Text) -> Text
+    fn TrimSpace(Text) -> Text
+    fn Contains(Text, Text) -> Bool
+    fn ContainsAny(Text, Text) -> Bool
+    fn EqualFold(Text, Text) -> Bool
+    fn HasPrefix(Text, Text) -> Bool
+    fn HasSuffix(Text, Text) -> Bool
+    fn Compare(Text, Text) -> Int
+    fn Count(Text, Text) -> Int
+    fn Index(Text, Text) -> Int
+    fn IndexAny(Text, Text) -> Int
+    fn LastIndex(Text, Text) -> Int
+    fn LastIndexAny(Text, Text) -> Int
+    fn Trim(Text, Text) -> Text
+    fn TrimLeft(Text, Text) -> Text
+    fn TrimRight(Text, Text) -> Text
+    fn TrimPrefix(Text, Text) -> Text
+    fn TrimSuffix(Text, Text) -> Text
+    fn ReplaceAll(Text, Text, Text) -> Text
+}

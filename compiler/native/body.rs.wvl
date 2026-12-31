@@ -68,7 +68,8 @@ fn visit(out: Image, frame: Frame, r: Int) -> Image needs { State }
 }
 // Each H19 result has a dedicated spill slot. Argument subtrees run once,
 // in order, before the ABI registers are populated at the call site.
-fn evaluate_args(out: Image, frame: Frame, args: Regs, i: Int) -> Image needs { State }
+fn evaluate_args(out: Image, frame: Frame, args: Regs, i: Int) -> Image needs {
+    State }
 {
     if i == Regs_len(args)
     {
@@ -97,7 +98,8 @@ fn reload(out: Image, base: Int, args: Regs, i: Int) -> Image needs { State }
     }
 }
 
-fn call_function(out: Image, frame: Frame, args: Regs, key: Text) -> Image needs { State }
+fn call_function(out: Image, frame: Frame, args: Regs, key: Text) -> Image needs
+    { State }
 {
     let function = linked(Frame_procedure(frame), key);
     let evaluated = evaluate_args(out, frame, args, 0);
@@ -114,14 +116,16 @@ fn call_function(out: Image, frame: Frame, args: Regs, key: Text) -> Image needs
     }
 }
 
-fn binary_expr(out: Image, frame: Frame, k: Text, left: Int, right: Int) -> Image needs { State }
+fn binary_expr(out: Image, frame: Frame, k: Text, left: Int, right: Int) ->
+    Image needs { State }
 {
     let saved = stash(out, frame, left);
     let rhs = move_right(visit(saved, frame, right));
     binary(load(rhs, Frame_base(frame) + left, -1), k)
 }
 
-fn choice(out: Image, frame: Frame, k: Text, args: Regs) -> Image needs { State }
+fn choice(out: Image, frame: Frame, k: Text, args: Regs) -> Image needs { State\
+| }
 {
     let condition = visit(out, frame, Regs_get(args, 0));
     let arm = Image_arm(out);
@@ -203,7 +207,13 @@ fn expression(out: Image, frame: Frame, op: Op) -> Image needs { State }
                         }
                         else
                         {
-                            binary_expr(out, frame, k, Regs_get(args, 0), Regs_get(args, 1))
+                            binary_expr(
+                                out,
+                                frame,
+                                k,
+                                Regs_get(args, 0),
+                                Regs_get(args, 1)
+                            )
                         }
                     }
                 }
@@ -236,7 +246,8 @@ fn save_args(out: Image, i: Int, count: Int) -> Image needs { State }
     }
 }
 
-fn sequence(out: Image, frame: Frame, seq: Roots, i: Int) -> Image needs { State }
+fn sequence(out: Image, frame: Frame, seq: Roots, i: Int) -> Image needs {\
+| State }
 {
     if i == Roots_len(seq)
     {
@@ -248,7 +259,8 @@ fn sequence(out: Image, frame: Frame, seq: Roots, i: Int) -> Image needs { State
     }
 }
 
-fn statement(out: Image, frame: Frame, seq: Roots, i: Int, root: Root) -> Image needs { State }
+fn statement(out: Image, frame: Frame, seq: Roots, i: Int, root: Root) -> Image
+    needs { State }
 {
     let r = Root_register(root);
     let computed = visit(out, frame, r);
@@ -262,7 +274,10 @@ fn statement(out: Image, frame: Frame, seq: Roots, i: Int, root: Root) -> Image 
         Root_name(root)
     };
     let slot = Frame_base(frame) + r;
-    let next = with_Frame_locals(frame, FlagsByName_put(Frame_locals(frame), key, slot));
+    let next = with_Frame_locals(
+        frame,
+        FlagsByName_put(Frame_locals(frame), key, slot)
+    );
     if kind == "requires" || kind == "ensures"
     {
         sequence(
@@ -289,7 +304,8 @@ fn statement(out: Image, frame: Frame, seq: Roots, i: Int, root: Root) -> Image 
     }
 }
 
-fn compile_function(p: Procedure, table: FlagsByName, arm: Bool) -> Image needs { State }
+fn compile_function(p: Procedure, table: FlagsByName, arm: Bool) -> Image needs
+    { State }
 {
     let block = Procedure_block(p);
     let names = Block_params(block);

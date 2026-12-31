@@ -1,7 +1,13 @@
 module LawProgram
 
+import LawApplications (
+    Application,
+    applyNamed
+)
 import LawRules (
-    spec_integral
+    spec_exactKind,
+    Data_DrawKind,
+    spec_drawKind
 )
 import FormatTokens (
     cat,
@@ -35,9 +41,13 @@ import LawUnit (
     quoted,
     comma,
     kind,
+    dataAt,
+    visible,
+    conflicts,
     signature,
     path,
     unitName,
+    upcoming,
     hasName,
     readData,
     includeType,
@@ -53,7 +63,11 @@ import LawUnit (
     secondType
 )
 import LawTerms (
+    Arguments,
+    arguments,
+    leading,
     Context,
+    context,
     Term,
     requireType,
     expression,
@@ -61,6 +75,7 @@ import LawTerms (
     body
 )
 import LawEmit (
+    entryType,
     argsText,
     values,
     dataShape,
@@ -89,7 +104,22 @@ struct Program
     report: Text,
     code: Text,
     browser: Bool,
-    adapter: Text
+    adapter: Text,
+    inventory: Text
+}
+
+struct Need
+{
+    owner: Text,
+    signature: Signature
+}
+
+type Needs = Vec<Need>
+
+struct Scaffold
+{
+    code: Text,
+    table: Text
 }
 
 struct Exports
@@ -115,11 +145,18 @@ struct State
     scope: Scope,
     laws: Names,
     bindings: Names,
+    needed: Needs,
     generated: Text,
     seed: Int,
     count: Int,
     quantified: Int,
     browser: Bool
+}
+
+enum Progress
+{
+    MoreDeclarations(cursor: Cursor, state: State),
+    Completed(program: Program)
 }
 
 struct Parameters
@@ -157,7 +194,8 @@ fn generateUnit(source: Text, moduleName: Text) -> Program
     process(source, 0, 0, moduleName, false)
 }
 
-fn process(source: Text, seed: Int, count: Int, moduleName: Text, browser: Bool) -> Program
+fn process(source: Text, seed: Int, count: Int, moduleName: Text, browser: Bool)
+    -> Program
 {
     let c = want(start(source), "unit");
     let state = State(
@@ -168,21 +206,66 @@ fn process(source: Text, seed: Int, count: Int, moduleName: Text, browser: Bool)
         emptyUnit(),
         Names_empty(),
         Names_empty(),
+        Needs_empty(),
         "",
         seed,
         count,
         0,
         browser
     );
-    declarations(path(c), state)
+    let result = steps(MoreDeclarations(path(c), state), text_len(source) + 1);
+    cases(
+        result,
+        Completed(p), p,
+        _, Program(
+            "reader made no progress",
+            Names_empty(),
+            Names_empty(),
+            "",
+            "",
+            false,
+            "",
+            ""
+        )
+    )
 }
 
-fn error(c: Cursor, reason: Text) -> Program
+fn steps(current: Progress, limit: Int) -> Progress
 {
-    Program(Cursor_problem(fail(c, reason)), Names_empty(), Names_empty(), "", "", false, "")
+    if limit <= 1
+    {
+        cases(current, MoreDeclarations(c, s), declaration(c, s), _, current)
+    }
+    else
+    {
+        if cases(current, Completed(_), true, _, false)
+        {
+            current
+        }
+        else
+        {
+            steps(steps(current, limit / 2), limit - limit / 2)
+        }
+    }
 }
 
-fn declarations(c: Cursor, s: State) -> Program
+fn error(c: Cursor, reason: Text) -> Progress
+{
+    Completed(
+        Program(
+            Cursor_problem(fail(c, reason)),
+            Names_empty(),
+            Names_empty(),
+            "",
+            "",
+            false,
+            "",
+            ""
+        )
+    )
+}
+
+fn declaration(c: Cursor, s: State) -> Progress
 {
     let n = next(c);
     if !ok(c)
@@ -199,20 +282,13 @@ fn declarations(c: Cursor, s: State) -> Program
         {
             if n == "law"
             {
-                parseLaw(c, s, at(c, 1))
+                parseLaw(c, enterLaws(c, s, State_scope(s)), at(c, 1))
             }
             else
             {
                 if n == "type" || n == "handle"
                 {
-                    if contains(Scope_imports(State_scope(s)), native(at(c, 1)), 0)
-                    {
-                        error(c, "duplicate data type in bundle")
-                    }
-                    else
-                    {
-                        declared(s, readData(State_scope(s), c))
-                    }
+                    declared(s, readData(State_scope(s), c))
                 }
                 else
                 {
@@ -222,7 +298,11 @@ fn declarations(c: Cursor, s: State) -> Program
                             c,
                             s,
                             at(c, 1),
-                            parameters(State_scope(s), checkedName(take(c, 1)), Fields_empty())
+                            parameters(
+                                genericScope(State_scope(s)),
+                                checkedName(take(c, 1)),
+                                Fields_empty()
+                            )
                         )
                     }
                     else
@@ -242,7 +322,7 @@ fn declarations(c: Cursor, s: State) -> Program
     }
 }
 
-fn declared(s: State, d: Declaration) -> Program
+fn declared(s: State, d: Declaration) -> Progress
 {
     let u = Declaration_unit(d);
     let all = Scope_types(u);
@@ -263,18 +343,27 @@ fn declared(s: State, d: Declaration) -> Program
     {
         ""
     };
-    let ready = if ok(rest) && TypeDef_shape(Types_get(all, Types_len(all) - 1)) == "handle"
+    let more = with_State_scope(
+        with_State_data(s, cat(State_data(s), shape)),
+        u
+    );
+    if ok(rest) && TypeDef_shape(Types_get(all, Types_len(all) - 1)) == "handle"
     {
-        support(rest, "handles", "")
+        opaqueDeclaration(rest, more, Types_get(all, Types_len(all) - 1))
     }
     else
     {
-        rest
-    };
-    declarations(ready, with_State_scope(with_State_data(s, cat(State_data(s), shape)), u))
+        MoreDeclarations(rest, more)
+    }
 }
 
-fn external(c: Cursor, s: State, n: Text) -> Program
+fn opaqueDeclaration(c: Cursor, s: State, d: TypeDef) -> Progress
+{
+    let f = Signature(TypeDef_source(d), Fields_empty(), TypeDef_name(d), "");
+    MoreDeclarations(support(c, "handles", ""), need(s, f))
+}
+
+fn external(c: Cursor, s: State, n: Text) -> Progress
 {
     let pos = annotation(checkedName(c));
     if hasName(State_scope(s), n)
@@ -296,7 +385,12 @@ fn external(c: Cursor, s: State, n: Text) -> Program
         {
             if next(pos) == "Unit" && at(pos, 1) == "->"
             {
-                register(s, n, Fields_empty(), readType(State_scope(s), take(pos, 2)))
+                register(
+                    s,
+                    n,
+                    Fields_empty(),
+                    readType(State_scope(s), take(pos, 2))
+                )
             }
             else
             {
@@ -306,7 +400,7 @@ fn external(c: Cursor, s: State, n: Text) -> Program
     }
 }
 
-fn arrow(s: State, n: Text, fs: Fields, t: ReadType) -> Program
+fn arrow(s: State, n: Text, fs: Fields, t: ReadType) -> Progress
 {
     let c = ReadType_rest(t);
     if !ok(c)
@@ -320,7 +414,13 @@ fn arrow(s: State, n: Text, fs: Fields, t: ReadType) -> Program
             arrow(
                 s,
                 n,
-                Fields_push(fs, Field("", ReadType_ty(t))),
+                Fields_push(
+                    fs,
+                    Field(
+                        cat("arg", decimal(Fields_len(fs) + 1)),
+                        ReadType_ty(t)
+                    )
+                ),
                 readType(State_scope(s), take(c, 1))
             )
         }
@@ -353,7 +453,7 @@ fn freshBinding(prior: Names, n: Text, i: Int) -> Text
     }
 }
 
-fn register(s: State, n: Text, fs: Fields, t: ReadType) -> Program
+fn register(s: State, n: Text, fs: Fields, t: ReadType) -> Progress
 {
     let prior = State_bindings(s);
     let binding = if contains(prior, n, 0)
@@ -365,11 +465,21 @@ fn register(s: State, n: Text, fs: Fields, t: ReadType) -> Program
         n
     };
     let target = cat("bind_", binding);
-    let u = addFunction(State_scope(s), Signature(n, fs, ReadType_ty(t), target));
+    let f = Signature(n, fs, ReadType_ty(t), target);
+    let u = addFunction(State_scope(s), f);
     let imports = Names_push(Scope_imports(u), target);
     let scope = with_Scope_imports(u, imports);
     let c = touchFields(touchType(ReadType_rest(t), ReadType_ty(t)), fs, 0);
-    declarations(c, with_State_bindings(with_State_scope(s, scope), Names_push(prior, binding)))
+    MoreDeclarations(
+        c,
+        need(
+            with_State_bindings(
+                with_State_scope(s, scope),
+                Names_push(prior, binding)
+            ),
+            f
+        )
+    )
 }
 
 fn touchFields(c: Cursor, fs: Fields, i: Int) -> Cursor
@@ -394,7 +504,24 @@ fn touchType(c: Cursor, t: Text) -> Cursor
     {
         if binary(t)
         {
-            touchType(touchType(support(c, t, ""), firstType(t)), secondType(t))
+            touchType(
+                touchType(
+                    support(
+                        if prefix(t, "KeyVal_")
+                        {
+                            support(c, entryType(t), "")
+                        }
+                        else
+                        {
+                            c
+                        },
+                        t,
+                        ""
+                    ),
+                    firstType(t)
+                ),
+                secondType(t)
+            )
         }
         else
         {
@@ -404,6 +531,18 @@ fn touchType(c: Cursor, t: Text) -> Cursor
 }
 
 fn touchSimple(c: Cursor, t: Text) -> Cursor
+{
+    if spec_exactKind(t)
+    {
+        support(c, "exactNumber", "")
+    }
+    else
+    {
+        touchPlain(c, t)
+    }
+}
+
+fn touchPlain(c: Cursor, t: Text) -> Cursor
 {
     if t == "Float64"
     {
@@ -436,7 +575,12 @@ fn parameters(u: Scope, c: Cursor, fs: Fields) -> Parameters
         }
         else
         {
-            parameter(u, fs, at(c, 1), readType(u, annotation(checkedName(take(c, 1)))))
+            parameter(
+                u,
+                fs,
+                at(c, 1),
+                readType(u, annotation(checkedName(take(c, 1))))
+            )
         }
     }
 }
@@ -455,10 +599,45 @@ fn annotation(c: Cursor) -> Cursor
 
 fn parameter(u: Scope, fs: Fields, n: Text, t: ReadType) -> Parameters
 {
-    parameters(u, want(ReadType_rest(t), ")"), Fields_push(fs, Field(n, ReadType_ty(t))))
+    parameters(
+        u,
+        want(ReadType_rest(t), ")"),
+        Fields_push(fs, Field(n, ReadType_ty(t)))
+    )
 }
 
-fn model(c: Cursor, s: State, n: Text, p: Parameters) -> Program
+fn genericScope(u: Scope) -> Scope
+{
+    let placeholder = TypeDef("@a", "a", "", "variable", Fields_empty());
+    with_Scope_types(u, Types_push(Scope_types(u), placeholder))
+}
+
+fn variable(t: Text) -> Bool
+{
+    if t == "@a"
+    {
+        true
+    }
+    else
+    {
+        if binary(t)
+        {
+            variable(firstType(t)) || variable(secondType(t))
+        }
+        else
+        {
+            inner(t) != "" && variable(inner(t))
+        }
+    }
+}
+
+fn variableArgs(fs: Fields, i: Int) -> Bool
+{
+    i < Fields_len(fs)
+        && (variable(Field_ty(Fields_get(fs, i))) || variableArgs(fs, i + 1))
+}
+
+fn model(c: Cursor, s: State, n: Text, p: Parameters) -> Progress
 {
     if hasName(State_scope(s), n)
     {
@@ -470,28 +649,180 @@ fn model(c: Cursor, s: State, n: Text, p: Parameters) -> Program
             s,
             n,
             Parameters_args(p),
-            readType(State_scope(s), want(Parameters_rest(p), "->"))
+            readType(
+                genericScope(State_scope(s)),
+                want(Parameters_rest(p), "->")
+            )
         )
     }
 }
 
-fn definition(s: State, n: Text, fs: Fields, t: ReadType) -> Program
+fn enterLaws(c: Cursor, s: State, u: Scope) -> State
+{
+    if Scope_indexed(u)
+    {
+        s
+    }
+    else
+    {
+        with_State_scope(
+            s,
+            with_Scope_indexed(
+                scanModels(c, u, Units_len(State_previous(s)), false),
+                true
+            )
+        )
+    }
+}
+
+fn scanModels(start: Cursor, u: Scope, i: Int, validate: Bool) -> Scope
+{
+    let c = upcoming(start, "");
+    if !ok(c) || next(c) != "function"
+    {
+        u
+    }
+    else
+    {
+        indexModel(
+            c,
+            u,
+            i,
+            validate,
+            parameters(u, checkedName(take(c, 1)), Fields_empty())
+        )
+    }
+}
+
+fn indexModel(c: Cursor, u: Scope, i: Int, validate: Bool, p: Parameters) ->
+    Scope
+{
+    let t = readType(u, want(Parameters_rest(p), "->"));
+    let name = at(c, 1);
+    let args = Parameters_args(p);
+    let result = ReadType_ty(t);
+    let start = want(ReadType_rest(t), "is");
+    let fnName = join("model_", decimal(i), cat("_", name));
+    let sig = Signature(name, args, result, fnName);
+    let valid = ok(start)
+        && (!validate || checkedLater(context(u, args), start, result));
+    let more = if valid
+    {
+        with_Scope_pending(u, Functions_push(Scope_pending(u), sig))
+    }
+    else
+    {
+        u
+    };
+    scanModels(take(c, 1), more, i, validate)
+}
+
+fn checkedLater(env: Context, start: Cursor, resultType: Text) -> Bool
+{
+    let end = Term_rest(
+        requireType(bodyHint(env, start, resultType), resultType)
+    );
+    ok(end) && next(end) == "end" && at(end, 1) == "function"
+}
+
+fn modelBody(u: Scope, f: Signature, start: Cursor, i: Int) -> Term
+{
+    let visible = with_Scope_total(
+        with_Scope_pending(u, Functions_empty()),
+        true
+    );
+    let fs = Signature_args(f);
+    let ty = Signature_result(f);
+    let env = if Fields_len(fs) == 1
+        && prefix(Field_ty(Fields_get(fs, 0)), "List_") && !variableArgs(fs, 0)
+    {
+        with_Context_model(context(visible, fs), f)
+    }
+    else
+    {
+        context(visible, fs)
+    };
+    let x = requireType(bodyHint(env, start, ty), ty);
+    if ok(Term_rest(x))
+    {
+        x
+    }
+    else
+    {
+        requireType(
+            bodyHint(
+                with_Context_unit(env, scanModels(start, visible, i, true)),
+                start,
+                ty
+            ),
+            ty
+        )
+    }
+}
+
+fn definition(s: State, n: Text, fs: Fields, t: ReadType) -> Progress
 {
     let u = State_scope(s);
     let ty = ReadType_ty(t);
     let start = want(ReadType_rest(t), "is");
-    let x = requireType(bodyHint(Context(u, fs), start, ty), ty);
+    let i = Units_len(State_previous(s));
+    let f = Signature(n, fs, ty, join("model_", decimal(i), cat("_", n)));
+    let x = modelBody(u, f, start, i);
     let c = want(want(Term_rest(x), "end"), "function");
-    let target = join("model_", decimal(Units_len(State_previous(s))), cat("_", n));
+    if variable(ty) || variableArgs(fs, 0)
+    {
+        if !ok(c) || Fields_len(fs) == 0
+            || Field_ty(Fields_get(fs, Fields_len(fs) - 1)) != "@a"
+            || variableArgs(
+            leading(fs, Fields_len(fs) - 1, 0, Fields_empty()),
+            0
+        )
+        {
+            error(c, "expected a single final generic argument")
+        }
+        else
+        {
+            abstractModel(s, n, fs, ty, start, c)
+        }
+    }
+    else
+    {
+        concreteModel(s, f, x, c, u)
+    }
+}
+
+fn abstractModel(
+    s: State,
+    n: Text,
+    fs: Fields,
+    ty: Text,
+    start: Cursor,
+    end: Cursor
+) -> Progress
+{
+    let target = cat("generic_", decimal(Cursor_index(start)));
+    let sig = Signature(n, fs, ty, target);
+    MoreDeclarations(
+        with_Cursor_index(start, Cursor_index(end)),
+        with_State_scope(s, addFunction(State_scope(s), sig))
+    )
+}
+
+fn concreteModel(s: State, f: Signature, x: Term, c: Cursor, u: Scope) ->
+    Progress
+{
+    let target = Signature_target(f);
+    let fs = Signature_args(f);
+    let ty = Signature_result(f);
     let code = generated(target, argsText(fs, 0, ""), native(ty), Term_code(x));
-    let more = with_State_scope(s, addFunction(u, Signature(n, fs, ty, target)));
-    declarations(
+    let more = with_State_scope(s, addFunction(u, f));
+    MoreDeclarations(
         touchFields(touchType(c, ty), fs, 0),
         with_State_generated(more, cat(State_generated(s), code))
     )
 }
 
-fn parseLaw(c: Cursor, s: State, title: Text) -> Program
+fn parseLaw(c: Cursor, s: State, title: Text) -> Progress
 {
     if !quoted(take(c, 1)) || !prefix(title, "\"|") || text_len(title) < 4
         || text_slice(title, text_len(title) - 1, text_len(title)) != "|"
@@ -500,10 +831,130 @@ fn parseLaw(c: Cursor, s: State, title: Text) -> Program
     }
     else
     {
-        namedLaw(
-            want(want(description(want(take(c, 2), "is")), "definition"), ":"),
+        if at(c, 2) == "("
+        {
+            template(
+                s,
+                title,
+                parameters(State_scope(s), take(c, 2), Fields_empty())
+            )
+        }
+        else
+        {
+            namedLaw(
+                want(
+                    want(description(want(take(c, 2), "is")), "definition"),
+                    ":"
+                ),
+                s,
+                text_slice(title, 2, text_len(title) - 1)
+            )
+        }
+    }
+}
+
+fn template(s: State, title: Text, p: Parameters) -> Progress
+{
+    let fs = Parameters_args(p);
+    let u = State_scope(s);
+    let pos = want(
+        want(description(want(Parameters_rest(p), "is")), "definition"),
+        ":"
+    );
+    if next(pos) == "for"
+    {
+        quantifiedTemplate(
             s,
-            text_slice(title, 2, text_len(title) - 1)
+            title,
+            fs,
+            parameters(u, want(take(pos, 1), "all"), fs)
+        )
+    }
+    else
+    {
+        plainTemplate(s, title, u, fs, pos)
+    }
+}
+
+fn quantifiedTemplate(s: State, title: Text, args: Fields, p: Parameters) ->
+    Progress
+{
+    let all = Parameters_args(p);
+    let u = State_scope(s);
+    let pos = want(Parameters_rest(p), "=>");
+    let inputs = tailFields(all, Fields_len(args), Fields_empty());
+    let q = claim(context(u, all), pos);
+    let end = want(
+        want(
+            want(
+                want(
+                    want(want(want(Claim_rest(q), "end"), "for"), "all"),
+                    "end"
+                ),
+                "definition"
+            ),
+            "end"
+        ),
+        "law"
+    );
+    let key = cat("lawForall", decimal(Cursor_index(pos)));
+    let params = argsText(all, 0, "");
+    let guard = generated(cat(key, "Guard"), params, "Bool", Claim_guard(q));
+    let test = generated(key, params, "Bool", Claim_test(q));
+    let paramsSig = Signature(title, args, "Bool", key);
+    let quantSig = Signature(key, inputs, "Bool", cat(key, "Guard"));
+    let more = with_State_scope(
+        s,
+        addFunction(addFunction(u, paramsSig), quantSig)
+    );
+    if Fields_len(inputs) == 0 || hasName(u, title)
+    {
+        error(pos, "invalid quantified template")
+    }
+    else
+    {
+        MoreDeclarations(
+            touchFields(end, all, 0),
+            with_State_generated(more, join(State_generated(s), test, guard))
+        )
+    }
+}
+
+fn tailFields(fs: Fields, i: Int, out: Fields) -> Fields
+{
+    if i == Fields_len(fs)
+    {
+        out
+    }
+    else
+    {
+        tailFields(fs, i + 1, Fields_push(out, Fields_get(fs, i)))
+    }
+}
+
+fn plainTemplate(s: State, title: Text, u: Scope, fs: Fields, pos: Cursor) ->
+    Progress
+{
+    let x = requireType(body(context(u, fs), pos), "Bool");
+    let end = want(
+        want(want(want(Term_rest(x), "end"), "definition"), "end"),
+        "law"
+    );
+    let key = cat("lawTemplate", decimal(Cursor_index(pos)));
+    let code = generated(key, argsText(fs, 0, ""), "Bool", Term_code(x));
+    let more = with_State_scope(
+        s,
+        addFunction(u, Signature(title, fs, "Bool", key))
+    );
+    if hasName(u, title)
+    {
+        error(pos, "duplicate parameterized law")
+    }
+    else
+    {
+        MoreDeclarations(
+            touchFields(end, fs, 0),
+            with_State_generated(more, cat(State_generated(s), code))
         )
     }
 }
@@ -520,7 +971,7 @@ fn description(c: Cursor) -> Cursor
     }
 }
 
-fn namedLaw(c: Cursor, s: State, n: Text) -> Program
+fn namedLaw(c: Cursor, s: State, n: Text) -> Progress
 {
     if contains(State_laws(s), n, 0)
     {
@@ -530,38 +981,140 @@ fn namedLaw(c: Cursor, s: State, n: Text) -> Program
     {
         if next(c) == "for"
         {
-            quantify(s, n, parameters(State_scope(s), want(take(c, 1), "all"), Fields_empty()))
+            quantify(
+                s,
+                n,
+                parameters(
+                    State_scope(s),
+                    want(take(c, 1), "all"),
+                    Fields_empty()
+                )
+            )
         }
         else
         {
-            assertion(s, n, Fields_empty(), claim(Context(State_scope(s), Fields_empty()), c))
+            if next(c) == "apply"
+                && prefix(
+                Signature_target(signature(State_scope(s), at(c, 2))),
+                "lawForall"
+            )
+            {
+                applyQuantified(
+                    s,
+                    n,
+                    want(take(c, 1), "law"),
+                    signature(State_scope(s), at(c, 2))
+                )
+            }
+            else
+            {
+                if next(c) == "apply"
+                    && Signature_name(signature(State_scope(s), at(c, 2))) == ""
+                {
+                    preludeLaw(s, n, want(take(c, 1), "law"))
+                }
+                else
+                {
+                    assertion(
+                        s,
+                        n,
+                        Fields_empty(),
+                        claim(context(State_scope(s), Fields_empty()), c)
+                    )
+                }
+            }
         }
     }
 }
 
-fn quantify(s: State, n: Text, p: Parameters) -> Program
+fn applyQuantified(s: State, n: Text, c: Cursor, f: Signature) -> Progress
 {
-    let fs = Parameters_args(p);
-    let rest = want(Parameters_rest(p), "=>");
-    let prepared = if State_moduleName(s) == ""
+    let u = State_scope(s);
+    let key = Signature_target(f);
+    let quant = signature(u, key);
+    let inputs = Signature_args(quant);
+    let params = Signature_args(f);
+    let args = arguments(
+        context(u, Fields_empty()),
+        take(c, 1),
+        params,
+        0,
+        Fields_len(params),
+        ""
+    );
+    let actual = comma(Arguments_args(args), values(inputs, 0, ""));
+    let rest = prepareInputs(s, inputs, Arguments_rest(args));
+    let q = Claim(
+        rest,
+        call(key, actual),
+        call(Signature_target(quant), actual)
+    );
+    finishAssertion(s, n, inputs, q, rest)
+}
+
+fn preludeLaw(s: State, n: Text, c: Cursor) -> Progress
+{
+    let t = next(c);
+    if !ok(c) || !quoted(c) || !prefix(t, "\"|") || text_len(t) < 4
+        || text_slice(t, text_len(t) - 1, text_len(t)) != "|"
     {
-        generators(rest, fs, 0)
+        error(c, "expected a named law")
     }
     else
     {
-        touchFields(rest, fs, 0)
-    };
+        application(
+            s,
+            n,
+            applyNamed(
+                State_scope(s),
+                take(c, 1),
+                text_slice(t, 2, text_len(t) - 1)
+            )
+        )
+    }
+}
+
+fn application(s: State, n: Text, a: Application) -> Progress
+{
+    let fields = Fields_push(Fields_empty(), Field("x", Application_input(a)));
+    let rest = prepareInputs(s, fields, Application_rest(a));
+    finishAssertion(
+        s,
+        n,
+        fields,
+        Claim(rest, Application_test(a), Application_guard(a)),
+        rest
+    )
+}
+
+fn prepareInputs(s: State, fs: Fields, c: Cursor) -> Cursor
+{
+    if State_moduleName(s) == ""
+    {
+        generators(State_scope(s), c, fs, 0)
+    }
+    else
+    {
+        touchFields(c, fs, 0)
+    }
+}
+
+fn quantify(s: State, n: Text, p: Parameters) -> Progress
+{
+    let fs = Parameters_args(p);
+    let rest = want(Parameters_rest(p), "=>");
+    let prepared = prepareInputs(s, fs, rest);
     if Fields_len(fs) == 0
     {
         error(rest, "expected quantified parameters")
     }
     else
     {
-        assertion(s, n, fs, claim(Context(State_scope(s), fs), prepared))
+        assertion(s, n, fs, claim(context(State_scope(s), fs), prepared))
     }
 }
 
-fn generators(c: Cursor, fs: Fields, i: Int) -> Cursor
+fn generators(u: Scope, c: Cursor, fs: Fields, i: Int) -> Cursor
 {
     if i == Fields_len(fs) || !ok(c)
     {
@@ -569,49 +1122,218 @@ fn generators(c: Cursor, fs: Fields, i: Int) -> Cursor
     }
     else
     {
-        generator(c, fs, i, Field_ty(Fields_get(fs, i)))
+        generators(u, generator(u, c, Field_ty(Fields_get(fs, i))), fs, i + 1)
     }
 }
 
-fn generator(c: Cursor, fs: Fields, i: Int, t: Text) -> Cursor
+fn generator(u: Scope, c: Cursor, t: Text) -> Cursor
 {
-    if prefix(t, "Maybe_")
+    if !ok(c) || t == ""
     {
-        generator(support(c, t, ""), fs, i, inner(t))
+        c
     }
     else
     {
-        scalarGenerator(c, fs, i, t)
+        if prefix(t, "Maybe_")
+        {
+            generator(u, support(c, t, ""), inner(t))
+        }
+        else
+        {
+            cases(
+                spec_drawKind(t),
+                Tag_DrawText(), textSupport(c),
+                Tag_DrawWide(), wideSupport(c),
+                Tag_DrawData(), dataGenerator(
+                    u,
+                    c,
+                    t,
+                    dataAt(Scope_history(u), t, 0)
+                ),
+                _, touchType(c, t)
+            )
+        }
     }
 }
 
-fn scalarGenerator(c: Cursor, fs: Fields, i: Int, t: Text) -> Cursor
+fn dataGenerator(u: Scope, c: Cursor, t: Text, d: TypeDef) -> Cursor
 {
-    if t == "Bool" || t == "Float64" || t == "Text" || spec_integral(t)
+    let key = cat("lawDraw_", t);
+    let marker = cat("drawing:", t);
+    if contains(Cursor_helpers(c), key, 0)
     {
-        generators(
-            if t == "Text"
+        c
+    }
+    else
+    {
+        if TypeDef_shape(d) == "handle"
+        {
+            support(c, cat("binding:", key), "")
+        }
+        else
+        {
+            if contains(Cursor_helpers(c), marker, 0)
             {
-                textSupport(c)
+                fail(c, cat("recursive generator for ", t))
             }
             else
             {
-                if t == "Int64"
+                buildGenerator(u, support(c, marker, ""), t, d, key)
+            }
+        }
+    }
+}
+
+fn buildGenerator(u: Scope, c: Cursor, t: Text, d: TypeDef, key: Text) -> Cursor
+{
+    let fs = TypeDef_fields(d);
+    if contains(Cursor_helpers(c), key, 0)
+    {
+        c
+    }
+    else
+    {
+        if prefix(t, "Pair_") || prefix(t, "Either_")
+        {
+            pairGenerator(u, c, t, key)
+        }
+        else
+        {
+            if prefix(t, "List_")
+            {
+                listGenerator(generator(u, support(c, t, ""), inner(t)), t, key)
+            }
+            else
+            {
+                if TypeDef_shape(d) == "record"
                 {
-                    wideSupport(c)
+                    recordGenerator(generators(u, c, fs, 0), t, key, fs)
                 }
                 else
                 {
-                    touchType(c, t)
+                    if TypeDef_shape(d) == "enum"
+                    {
+                        enumGenerator(
+                            generators(u, c, fs, 0),
+                            t,
+                            key,
+                            fs,
+                            TypeDef_tagPrefix(d)
+                        )
+                    }
+                    else
+                    {
+                        fail(c, cat("no generator for ", t))
+                    }
                 }
-            },
-            fs,
-            i + 1
+            }
+        }
+    }
+}
+
+fn pairGenerator(u: Scope, c: Cursor, t: Text, key: Text) -> Cursor
+{
+    let a = firstType(t);
+    let b = secondType(t);
+    let rest = generator(u, generator(u, support(c, t, ""), a), b);
+    let x = drawCode(a, "seed");
+    let y = drawCode(b, "advance(seed)");
+    let body = if prefix(t, "Either_")
+    {
+        join(
+            "if (i<=8 && i%2==1) || (i>8 && seed%2==1) { ",
+            call(cat("Left_", t), x),
+            join(" } else { ", call(cat("Right_", t), y), " }")
         )
     }
     else
     {
-        fail(c, cat("no generator for ", t))
+        call(t, comma(x, y))
+    };
+    support(rest, key, generated(key, "i:Int,seed:Int", t, body))
+}
+
+fn recordGenerator(c: Cursor, t: Text, key: Text, fs: Fields) -> Cursor
+{
+    let body = call(native(t), recordInputs(fs, 0, "seed", ""));
+    support(c, key, generated(key, "i:Int,seed:Int", native(t), body))
+}
+
+fn recordInputs(fs: Fields, i: Int, seed: Text, prior: Text) -> Text
+{
+    if i == Fields_len(fs)
+    {
+        prior
+    }
+    else
+    {
+        recordInputs(
+            fs,
+            i + 1,
+            call("advance", seed),
+            comma(prior, drawCode(Field_ty(Fields_get(fs, i)), seed))
+        )
+    }
+}
+
+fn listGenerator(c: Cursor, t: Text, key: Text) -> Cursor
+{
+    let fill = cat("lawFill_", t);
+    let params = cat("i:Int,seed:Int,n:Int,out:", t);
+    let push = call(cat(t, "_push"), comma("out", drawCode(inner(t), "seed")));
+    let step = call(fill, cat("i+1,advance(seed),n-1,", push));
+    let build = generated(
+        fill,
+        params,
+        t,
+        join("if n==0 { out } else { ", step, " }")
+    );
+    let size = "if i<=3 { i-1 } else { advance(seed)%9 }";
+    let value = call(fill, join("i,seed,", size, join(",", t, "_empty()")));
+    support(c, key, cat(build, generated(key, "i:Int,seed:Int", t, value)))
+}
+
+fn enumGenerator(c: Cursor, t: Text, key: Text, fs: Fields, stem: Text) ->
+    Cursor
+{
+    let count = decimal(Fields_len(fs));
+    let pick = join(
+        join("let k=if i<=", count, " { i-1 } else { seed % "),
+        count,
+        " };"
+    );
+    let code = generated(
+        key,
+        "i:Int,seed:Int",
+        native(t),
+        cat(pick, choice(fs, 0, stem))
+    );
+    support(c, key, code)
+}
+
+fn choice(fs: Fields, i: Int, stem: Text) -> Text
+{
+    let f = Fields_get(fs, i);
+    let value = if Field_ty(f) == ""
+    {
+        ""
+    }
+    else
+    {
+        drawCode(Field_ty(f), "advance(seed)")
+    };
+    let tag = call(cat(stem, Field_name(f)), value);
+    if i + 1 == Fields_len(fs)
+    {
+        tag
+    }
+    else
+    {
+        join(
+            join("if k==", decimal(i), " { "),
+            tag,
+            join(" } else { ", choice(fs, i + 1, stem), " }")
+        )
     }
 }
 
@@ -645,7 +1367,7 @@ fn simpleClaim(x: Term, guard: Text) -> Claim
     Claim(Term_rest(x), Term_code(x), guard)
 }
 
-fn assertion(s: State, n: Text, fs: Fields, q: Claim) -> Program
+fn assertion(s: State, n: Text, fs: Fields, q: Claim) -> Progress
 {
     let many = Fields_len(fs) > 0;
     let rest = if many
@@ -656,6 +1378,13 @@ fn assertion(s: State, n: Text, fs: Fields, q: Claim) -> Program
     {
         Claim_rest(q)
     };
+    finishAssertion(s, n, fs, q, rest)
+}
+
+fn finishAssertion(s: State, n: Text, fs: Fields, q: Claim, rest: Cursor) ->
+    Progress
+{
+    let many = Fields_len(fs) > 0;
     let c = want(want(want(want(rest, "end"), "definition"), "end"), "law");
     let id = decimal(Names_len(State_laws(s)) + 1);
     let key = cat("lawCase", id);
@@ -676,16 +1405,22 @@ fn assertion(s: State, n: Text, fs: Fields, q: Claim) -> Program
     }
 }
 
-fn libraryLaw(c: Cursor, s: State, n: Text, fs: Fields, q: Claim, key: Text) -> Program
+fn libraryLaw(c: Cursor, s: State, n: Text, fs: Fields, q: Claim, key: Text) ->
+    Progress
 {
-    let body = join("if ", Claim_test(q), " { LawHolds() } else { LawFails() }");
+    let body = join("if ", Claim_test(q), " { LawHolds() } else { LawFails()\
+| }");
     let test = if Claim_guard(q) == "true"
     {
         body
     }
     else
     {
-        join(join("if ", Claim_guard(q), " { "), body, " } else { LawDiscarded() }")
+        join(
+            join("if ", Claim_guard(q), " { "),
+            body,
+            " } else { LawDiscarded() }"
+        )
     };
     let code = generated(key, argsText(fs, 0, ""), "LawVerdict", test);
     let count = if Fields_len(fs) > 0
@@ -696,11 +1431,25 @@ fn libraryLaw(c: Cursor, s: State, n: Text, fs: Fields, q: Claim, key: Text) -> 
     {
         State_quantified(s)
     };
-    let more = with_State_laws(with_State_quantified(s, count), Names_push(State_laws(s), n));
-    declarations(c, with_State_generated(more, cat(State_generated(s), code)))
+    let more = with_State_laws(
+        with_State_quantified(s, count),
+        Names_push(State_laws(s), n)
+    );
+    MoreDeclarations(
+        c,
+        with_State_generated(more, cat(State_generated(s), code))
+    )
 }
 
-fn sampledLaw(c: Cursor, s: State, n: Text, fs: Fields, q: Claim, key: Text, id: Text) -> Program
+fn sampledLaw(
+    c: Cursor,
+    s: State,
+    n: Text,
+    fs: Fields,
+    q: Claim,
+    key: Text,
+    id: Text
+) -> Progress
 {
     let many = Fields_len(fs) > 0;
     let code = generated(key, argsText(fs, 0, ""), "Bool", Claim_test(q));
@@ -721,7 +1470,11 @@ fn sampledLaw(c: Cursor, s: State, n: Text, fs: Fields, q: Claim, key: Text, id:
         join("if ", call(key, ""), join(" { 0 } else { ", id, " }"))
     };
     let nextId = decimal(Names_len(State_laws(s)) + 2);
-    let report = join("let r=", test, join("; if r==0 { lawCheck", nextId, "() } else { r }"));
+    let report = join(
+        "let r=",
+        test,
+        join("; if r==0 { lawCheck", nextId, "() } else { r }")
+    );
     let check = generated(cat("lawCheck", id), "", "Int", report);
     let more = with_State_generated(
         with_State_laws(s, Names_push(State_laws(s), n)),
@@ -735,7 +1488,7 @@ fn sampledLaw(c: Cursor, s: State, n: Text, fs: Fields, q: Claim, key: Text, id:
     {
         State_quantified(s)
     };
-    declarations(c, with_State_quantified(more, count))
+    MoreDeclarations(c, with_State_quantified(more, count))
 }
 
 fn trials(s: State, key: Text, fs: Fields, guard: Text) -> Text
@@ -744,11 +1497,22 @@ fn trials(s: State, key: Text, fs: Fields, guard: Text) -> Text
     let limit = decimal(State_count(s) + 8);
     let args = values(fs, 0, "");
     let bindings = samples(fs, 0);
-    let advance = call(fnName, join("i+1,advance(seed),", "seen || ", "eligible"));
+    let advance = call(
+        fnName,
+        join("i+1,advance(seed),", "seen || ", "eligible")
+    );
     let id = decimal(Names_len(State_laws(s)) + 1);
-    let terminal = join(" { if seen || eligible { 0 } else { -", id, " } } else { ");
+    let terminal = join(
+        " { if seen || eligible { 0 } else { -",
+        id,
+        " } } else { "
+    );
     let result = join(
-        join("if eligible && !", call(key, args), join(" { ", id, " } else { if i == ")),
+        join(
+            "if eligible && !",
+            call(key, args),
+            join(" { ", id, " } else { if i == ")
+        ),
         limit,
         join(terminal, advance, " } }")
     );
@@ -811,45 +1575,24 @@ fn optionalDraw(t: Text, seed: Text) -> Text
 fn scalarDraw(t: Text, seed: Text) -> Text
 {
     let draw = join(join("draw(Plan(1,1,", rangeOf(t), "),i,"), seed, ")");
-    if t == "Text"
-    {
-        call("lawText", comma("i", draw))
-    }
-    else
-    {
-        numericDraw(t, draw)
-    }
+    cases(
+        spec_drawKind(t),
+        Tag_DrawText(), call("lawText", comma("i", draw)),
+        Tag_DrawNumber(), draw,
+        Tag_DrawTruth(), cat(draw, " != 0"),
+        Tag_DrawReal(), call("lawReal", comma("i", draw)),
+        Tag_DrawWide(), call("lawWide", comma("i", draw)),
+        Tag_DrawBig(), call("bigSample", comma("i", draw)),
+        Tag_DrawWord(), wordDraw(seed),
+        Tag_DrawData(), call(cat("lawDraw_", t), comma("i", seed))
+    )
 }
 
-fn numericDraw(t: Text, draw: Text) -> Text
+fn wordDraw(seed: Text) -> Text
 {
-    if t == "Bool"
-    {
-        cat(draw, " != 0")
-    }
-    else
-    {
-        if t == "Int64"
-        {
-            call("lawWide", comma("i", draw))
-        }
-        else
-        {
-            realDraw(t, draw)
-        }
-    }
-}
-
-fn realDraw(t: Text, draw: Text) -> Text
-{
-    if t == "Float64"
-    {
-        call("lawReal", comma("i", draw))
-    }
-    else
-    {
-        draw
-    }
+    let low = join("draw(Plan(1,1,0,4294967295),i,", seed, ")");
+    let high = join("draw(Plan(1,1,0,4294967295),i,advance(", seed, "))");
+    call("wordSample", comma("i", comma(low, high)))
 }
 
 fn rangeOf(t: Text) -> Text
@@ -943,12 +1686,19 @@ fn details(s: State) -> Text
 {
     let quantified = State_quantified(s);
     let total = Names_len(State_laws(s));
-    let counts = join(counted(total, " law"), ", ", cat(decimal(quantified), " quantified, "));
-    let externals = cat(counted(Names_len(State_bindings(s)), " external function"), "\n");
+    let counts = join(
+        counted(total, " law"),
+        ", ",
+        cat(decimal(quantified), " quantified, ")
+    );
+    let externals = cat(
+        counted(Names_len(State_bindings(s)), " external function"),
+        "\n"
+    );
     cat(counts, externals)
 }
 
-fn finish(c: Cursor, s: State) -> Program
+fn finish(c: Cursor, s: State) -> Progress
 {
     if next(c) == "unit" && ok(c)
     {
@@ -968,7 +1718,12 @@ fn finish(c: Cursor, s: State) -> Program
             }
             else
             {
-                complete(c, s, State_browser(s) || contains(Cursor_helpers(c), "Float64", 0))
+                complete(
+                    c,
+                    s,
+                    State_browser(s)
+                        || contains(Cursor_helpers(c), "Float64", 0)
+                )
             }
         }
     }
@@ -1005,11 +1760,142 @@ fn collections(xs: Names, i: Int, out: Text) -> Text
     }
 }
 
-fn complete(c: Cursor, s: State, browser: Bool) -> Program
+fn numbers(c: Cursor) -> Text
 {
-    let imports = collections(Cursor_helpers(c), 0, namesText(Scope_imports(State_scope(s)), 0, ""));
+    if contains(Cursor_helpers(c), "exactNumber", 0)
+    {
+        "import LawNumbers (Exact,exact,fromInt,compareExact,plusExact,minusExa\
+|ct,timesExact,indexExact,wordSample,bigSample,remainderExact,clampWord,narrowE\
+|xact,boundedExact,checkedWord)\n"
+    }
+    else
+    {
+        ""
+    }
+}
+
+fn need(s: State, f: Signature) -> State
+{
+    with_State_needed(s, Needs_push(State_needed(s), Need(State_unit(s), f)))
+}
+
+fn scaffold(xs: Needs, helpers: Names, i: Int, out: Scaffold) -> Scaffold
+{
+    if i == Needs_len(xs)
+    {
+        out
+    }
+    else
+    {
+        scaffold(xs, helpers, i + 1, renderNeed(Needs_get(xs, i), helpers, out))
+    }
+}
+
+fn renderNeed(entry: Need, helpers: Names, out: Scaffold) -> Scaffold
+{
+    let unit = Need_owner(entry);
+    let f = Need_signature(entry);
+    if Signature_target(f) == ""
+    {
+        opaqueNeed(unit, f, helpers, out)
+    }
+    else
+    {
+        stub(out, unit, "adapter", f)
+    }
+}
+
+fn inventoryRow(
+    out: Scaffold,
+    unit: Text,
+    category: Text,
+    source: Text,
+    target: Text,
+    shape: Text,
+    code: Text
+) -> Scaffold
+{
+    let id = join(join(unit, "\t", category), "\t", source);
+    let row = join(join(id, "\t", target), "\t", cat(shape, "\n"));
+    Scaffold(cat(Scaffold_code(out), code), cat(Scaffold_table(out), row))
+}
+
+fn opaqueNeed(unit: Text, f: Signature, helpers: Names, out: Scaffold) ->
+    Scaffold
+{
+    let t = Signature_result(f);
+    let n = native(t);
+    let decl = join("struct ", n, join(" { value: Implement_", n, " }\n"));
+    let more = inventoryRow(
+        out,
+        unit,
+        "handle",
+        Signature_name(f),
+        n,
+        "opaque",
+        decl
+    );
+    let equality = Signature(
+        Signature_name(f),
+        twoArgs("a", t, "b", t),
+        "Bool",
+        cat("lawEqual_", t)
+    );
+    let sample = Signature(
+        Signature_name(f),
+        twoArgs("i", "Int32", "seed", "Int32"),
+        t,
+        cat("lawDraw_", t)
+    );
+    let compared = helperStub(helpers, more, unit, "equality", equality);
+    helperStub(helpers, compared, unit, "sample", sample)
+}
+
+fn twoArgs(a: Text, t: Text, b: Text, u: Text) -> Fields
+{
+    Fields_push(Fields_push(Fields_empty(), Field(a, t)), Field(b, u))
+}
+
+fn helperStub(
+    helpers: Names,
+    out: Scaffold,
+    unit: Text,
+    category: Text,
+    f: Signature
+) -> Scaffold
+{
+    if contains(helpers, cat("binding:", Signature_target(f)), 0)
+    {
+        stub(out, unit, category, f)
+    }
+    else
+    {
+        out
+    }
+}
+
+fn stub(out: Scaffold, unit: Text, category: Text, f: Signature) -> Scaffold
+{
+    let n = Signature_target(f);
+    let args = Signature_args(f);
+    let params = argsText(args, 0, "");
+    let result = native(Signature_result(f));
+    let signature = join("(", params, cat(") -> ", result));
+    let body = call(cat("implement_", n), values(args, 0, ""));
+    let code = generated(n, params, result, body);
+    inventoryRow(out, unit, category, Signature_name(f), n, signature, code)
+}
+
+fn complete(c: Cursor, s: State, browser: Bool) -> Progress
+{
+    let imports = collections(
+        Cursor_helpers(c),
+        0,
+        namesText(Scope_imports(State_scope(s)), 0, "")
+    );
     let data = cat(State_data(s), shapes(Cursor_helpers(c), 0));
-    let external = Names_len(State_bindings(s)) > 0 || contains(Cursor_helpers(c), "handles", 0);
+    let external = Names_len(State_bindings(s)) > 0
+        || contains(Cursor_helpers(c), "handles", 0);
     let bindings = if external
     {
         join("import Bindings (", imports, ")\n")
@@ -1021,7 +1907,7 @@ fn complete(c: Cursor, s: State, browser: Bool) -> Program
     let adapter = if external
     {
         join(
-            "module Bindings\n",
+            cat("module Bindings\n", numbers(c)),
             if browser
             {
                 "import Browser (Float64)\n"
@@ -1055,7 +1941,14 @@ fn complete(c: Cursor, s: State, browser: Bool) -> Program
     }
 }
 
-fn runner(c: Cursor, s: State, browser: Bool, bindings: Text, localData: Text, adapter: Text) -> Program
+fn runner(
+    c: Cursor,
+    s: State,
+    browser: Bool,
+    bindings: Text,
+    localData: Text,
+    adapter: Text
+) -> Progress
 {
     let property = if State_quantified(s) > 0
     {
@@ -1066,7 +1959,7 @@ fn runner(c: Cursor, s: State, browser: Bool, bindings: Text, localData: Text, a
         ""
     };
     let preface = join(
-        bindings,
+        cat(numbers(c), bindings),
         property,
         if browser
         {
@@ -1090,7 +1983,12 @@ fn runner(c: Cursor, s: State, browser: Bool, bindings: Text, localData: Text, a
         }
     );
     let run = "lawCheck1()";
-    let done = generated(cat("lawCheck", decimal(Names_len(State_laws(s)) + 1)), "", "Int", "0");
+    let done = generated(
+        cat("lawCheck", decimal(Names_len(State_laws(s)) + 1)),
+        "",
+        "Int",
+        "0"
+    );
     let main = if browser
     {
         browserMain(State_laws(s))
@@ -1117,7 +2015,20 @@ fn runner(c: Cursor, s: State, browser: Bool, bindings: Text, localData: Text, a
         )
     );
     let code = join(join(head, Cursor_code(c), tests), main, "\n");
-    Program("", State_laws(s), State_bindings(s), details(s), code, browser, adapter)
+    let initial = Scaffold("", "unit\tkind\tsource\twavelet\tsignature\n");
+    let view = scaffold(State_needed(s), Cursor_helpers(c), 0, initial);
+    Completed(
+        Program(
+            "",
+            State_laws(s),
+            State_bindings(s),
+            details(s),
+            code,
+            browser,
+            cat(adapter, Scaffold_code(view)),
+            Scaffold_table(view)
+        )
+    )
 }
 
 fn browserHeader() -> Text
@@ -1132,27 +2043,42 @@ fn browserMath() -> Text
 
 fn realSupport() -> Text
 {
-    let same = "fn lawSameReal(a:Float64,b:Float64)->Bool { le(a,b) && le(b,a) }\n";
-    let finite = "fn lawFinite(a:Float64)->Bool { lawSameReal(sub(a,a),f(0)) }\n";
+    let same =
+        "fn lawSameReal(a:Float64,b:Float64)->Bool { le(a,b) && le(b,a) }\n";
+    let finite =
+        "fn lawNaN(a:Float64)->Bool { !lawSameReal(a,a) }\nfn\
+| lawFinite(a:Float64)->Bool { lawSameReal(sub(a,a),f(0)) }\n";
     cat(same, finite)
 }
 
 fn browserFunctions() -> Text
 {
     let real =
-        "fn lawReal(i:Int,x:Int)->Float64 { if i==1 { f(0) } else { if i==2 { f(1) } else { if i==3 { div(f(1),f(2)) } else { if i==4 { f(2) } else { if i==5 { f(-1) } else { div(f(x),f(1073741824)) } } } } } }\n";
+        "fn lawReal(i:Int,x:Int)->Float64 { if i==1 { f(0) } else { if i==2 {\
+| f(1) } else { if i==3 { div(f(1),f(2)) } else { if i==4 { f(2) } else { if\
+| i==5 { f(-1) } else { div(f(x),f(1073741824)) } } } } } }\n";
     cat(realSupport(), real)
 }
 
 fn browserMain(names: Names) -> Text
 {
-    let success = join("\"LawSpec passed ", counted(Names_len(names), " law"), "\"");
+    let success = join(
+        "\"LawSpec passed ",
+        counted(Names_len(names), " law"),
+        "\""
+    );
     let status = join(
         "if result == 0 { ",
         success,
-        " } else { if result<0 { text_concat(\"No eligible inputs for \",lawFailure(-result)) } else { text_concat(\"Failed law \",lawFailure(result)) } }"
+        " } else { if result<0 { text_concat(\"No eligible inputs for\
+| \",lawFailure(-result)) } else { text_concat(\"Failed law \",lawFailure(resul\
+|t)) } }"
     );
-    let verdict = join("let result = verdict(); setText(find(\"app\"),", status, ")");
+    let verdict = join(
+        "let result = verdict(); setText(find(\"app\"),",
+        status,
+        ")"
+    );
     cat(
         generated("lawFailure", "id:Int", "Text", failureNames(names, 0)),
         generated("main", "", "Bool", verdict)
@@ -1203,17 +2129,30 @@ fn failureNames(names: Names, i: Int) -> Text
 fn textSupport(c: Cursor) -> Cursor
 {
     let edge =
-        "if i==1 { \"\" } else { if i==2 { \" \" } else { if i==3 { \"Å水\" } else { if i==4 { \"a\\nb\" } else { ";
-    let generatedText = "text_concat(char_text(char_of(x)),char_text(char_of(158-x))) } } } }";
-    support(c, "lawText", generated("lawText", "i:Int,x:Int", "Text", cat(edge, generatedText)))
+        "if i==1 { \"\" } else { if i==2 { \" \" } else { if i==3 { \"Å水\" }\
+| else { if i==4 { \"a\\nb\" } else { ";
+    let generatedText =
+        "text_concat(char_text(char_of(x)),char_text(char_of(158-x))) } } } }";
+    support(
+        c,
+        "lawText",
+        generated("lawText", "i:Int,x:Int", "Text", cat(edge, generatedText))
+    )
 }
 
 fn wideSupport(c: Cursor) -> Cursor
 {
     let edges =
-        "if i==1 { -9223372036854775807 - 1 } else { if i==2 { 9223372036854775807 } else { ";
-    let value = "if i<=8 { x } else { x * 4294967296 + advance(x % 2147483646 + 2147483647) } } }";
-    support(c, "lawWide", generated("lawWide", "i:Int,x:Int", "Int", cat(edges, value)))
+        "if i==1 { -9223372036854775807 - 1 } else { if i==2 {\
+| 9223372036854775807 } else { ";
+    let value =
+        "if i<=8 { x } else { x * 4294967296 + advance(x % 2147483646 +\
+| 2147483647) } } }";
+    support(
+        c,
+        "lawWide",
+        generated("lawWide", "i:Int,x:Int", "Int", cat(edges, value))
+    )
 }
 
 fn findUnit(units: Units, n: Text, i: Int) -> Int
@@ -1235,11 +2174,17 @@ fn findUnit(units: Units, n: Text, i: Int) -> Int
     }
 }
 
-fn nextUnit(c: Cursor, s: State) -> Program
+fn nextUnit(c: Cursor, s: State) -> Progress
 {
-    let prev = Units_push(State_previous(s), PriorUnit(State_unit(s), State_scope(s)));
+    let prev = Units_push(
+        State_previous(s),
+        PriorUnit(State_unit(s), State_scope(s))
+    );
     let name = unitName(c);
-    let fresh = with_Scope_imports(emptyUnit(), Scope_imports(State_scope(s)));
+    let fresh = with_Scope_imports(
+        with_Scope_history(emptyUnit(), Scope_history(State_scope(s))),
+        Scope_imports(State_scope(s))
+    );
     let more = with_State_previous(with_State_unit(s, name), prev);
     if findUnit(prev, name, 0) >= 0
     {
@@ -1247,11 +2192,11 @@ fn nextUnit(c: Cursor, s: State) -> Program
     }
     else
     {
-        declarations(path(c), with_State_scope(more, fresh))
+        MoreDeclarations(path(c), with_State_scope(more, fresh))
     }
 }
 
-fn resolve(c: Cursor, s: State, n: Text) -> Program
+fn resolve(c: Cursor, s: State, n: Text) -> Progress
 {
     let prev = State_previous(s);
     let i = findUnit(prev, n, 0);
@@ -1265,13 +2210,16 @@ fn resolve(c: Cursor, s: State, n: Text) -> Program
     }
 }
 
-fn selectName(c: Cursor, s: State, from: Scope) -> Program
+fn selectName(c: Cursor, s: State, from: Scope) -> Progress
 {
     let n = next(c);
-    let d = kind(from, n);
+    let d = visible(from, n);
     let f = signature(from, n);
     let scope = State_scope(s);
     if !ok(c) || hasName(scope, n)
+        || (
+        TypeDef_shape(d) == "enum" && conflicts(scope, TypeDef_fields(d), 0)
+    )
     {
         error(c, cat("invalid or duplicate import ", n))
     }
@@ -1283,7 +2231,18 @@ fn selectName(c: Cursor, s: State, from: Scope) -> Program
         }
         else
         {
-            selected(checkedName(c), with_State_scope(s, includeName(scope, d, f)), from)
+            if prefix(Signature_target(f), "bind_")
+            {
+                error(c, "adapters belong to their unit")
+            }
+            else
+            {
+                selected(
+                    checkedName(c),
+                    with_State_scope(s, includeName(scope, d, f)),
+                    from
+                )
+            }
         }
     }
 }
@@ -1308,7 +2267,7 @@ fn includeName(scope: Scope, d: TypeDef, f: Signature) -> Scope
     }
 }
 
-fn selected(c: Cursor, s: State, from: Scope) -> Program
+fn selected(c: Cursor, s: State, from: Scope) -> Progress
 {
     if ok(c) && next(c) == ","
     {
@@ -1316,11 +2275,18 @@ fn selected(c: Cursor, s: State, from: Scope) -> Program
     }
     else
     {
-        declarations(want(c, ")"), s)
+        MoreDeclarations(want(c, ")"), s)
     }
 }
 
-fn library(c: Cursor, s: State, browser: Bool, bindings: Text, data: Text, imports: Text) -> Program
+fn library(
+    c: Cursor,
+    s: State,
+    browser: Bool,
+    bindings: Text,
+    data: Text,
+    imports: Text
+) -> Progress
 {
     let exports = if bindings == ""
     {
@@ -1360,10 +2326,10 @@ fn emitLibrary(
     api: Exports,
     moduleName: Text,
     laws: Int
-) -> Program
+) -> Progress
 {
     let imports = cat(
-        bindings,
+        cat(numbers(c), bindings),
         if browser
         {
             browserMath()
@@ -1395,8 +2361,23 @@ fn emitLibrary(
         },
         Cursor_code(c)
     );
-    let code = join(header, support, cat(State_generated(s), Exports_wrappers(api)));
-    Program("", State_laws(s), State_bindings(s), details(s), code, browser, "")
+    let code = join(
+        header,
+        support,
+        cat(State_generated(s), Exports_wrappers(api))
+    );
+    Completed(
+        Program(
+            "",
+            State_laws(s),
+            State_bindings(s),
+            details(s),
+            code,
+            browser,
+            "",
+            ""
+        )
+    )
 }
 
 fn caseNames(count: Int, i: Int, prior: Text) -> Text
@@ -1440,7 +2421,12 @@ fn wrapper(f: Signature, out: Exports, n: Text) -> Exports
 {
     let fs = numbered(Signature_args(f), 0, Fields_empty());
     let body = call(Signature_target(f), values(fs, 0, ""));
-    let code = generated(n, argsText(fs, 0, ""), native(Signature_result(f)), body);
+    let code = generated(
+        n,
+        argsText(fs, 0, ""),
+        native(Signature_result(f)),
+        body
+    );
     Exports(comma(Exports_names(out), n), cat(Exports_wrappers(out), code))
 }
 
@@ -1452,6 +2438,10 @@ fn numbered(fs: Fields, i: Int, out: Fields) -> Fields
     }
     else
     {
-        numbered(fs, i + 1, Fields_push(out, Field(decimal(i), Field_ty(Fields_get(fs, i)))))
+        numbered(
+            fs,
+            i + 1,
+            Fields_push(out, Field(decimal(i), Field_ty(Fields_get(fs, i))))
+        )
     }
 }

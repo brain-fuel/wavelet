@@ -96,38 +96,59 @@ fn signed(n: Int) -> Bool
     let t = Turtle(name, n, false);
     let d = decode(utf8(encode(t, mustEscape)), combine);
     let result = Decoded_turtle(d);
-    Decoded_problem(d) == "" && Turtle_steps(result) == n && !Turtle_penDown(result)
-        && Turtle_name(result) == name
+    Decoded_problem(d) == "" && Turtle_steps(result) == n
+        && !Turtle_penDown(result) && Turtle_name(result) == name
 }
 
 fn independent() -> Bool
 {
-    let src = utf8("{\"penDown\":true,\"steps\":4.2e1,\"na\\u006de\":\"\\uD83D\\uDC22\"}");
+    let src = utf8(
+        "{\"penDown\":true,\"steps\":4.2e1,\"na\\u006de\":\"\\uD83D\\uDC22\"}"
+    );
     let d = decode(src, combine);
     let turtle = Decoded_turtle(d);
-    Decoded_problem(d) == "" && Turtle_name(turtle) == "🐢" && Turtle_steps(turtle) == 42
-        && Turtle_penDown(turtle) && quoteWith("🐢", all) == "\"\\ud83d\\udc22\""
-        && quote("") == "\"\"" && checkWriter(mustEscape) == "" && checkReader(combine) == ""
-        && checkWriter(plain) != "" && checkWriter(all) != "" && checkReader(decimalFold) != ""
-        && checkReader(nearMiss) != "" && readSample(src, combine) != readSample(src, decimalFold)
-        && roundTrip(src, mustEscape, combine) != roundTrip(src, plain, decimalFold)
-        && writeSample(utf8("42\n1\na\"b"), mustEscape) != writeSample(utf8("42\n1\na\"b"), plain)
+    Decoded_problem(d) == "" && Turtle_name(turtle) == "🐢"
+        && Turtle_steps(turtle) == 42 && Turtle_penDown(turtle)
+        && quoteWith("🐢", all) == "\"\\ud83d\\udc22\"" && quote("") == "\"\""
+        && checkWriter(mustEscape) == "" && checkReader(combine) == ""
+        && checkWriter(plain) != "" && checkWriter(all) != ""
+        && checkReader(decimalFold) != "" && checkReader(nearMiss) != ""
+        && readSample(src, combine) != readSample(src, decimalFold)
+        && roundTrip(src, mustEscape, combine) != roundTrip(
+        src,
+        plain,
+        decimalFold
+    )
+        && writeSample(utf8("42\n1\na\"b"), mustEscape) != writeSample(
+        utf8("42\n1\na\"b"),
+        plain
+    )
 }
 
 fn verifyJourney() -> Bool
 {
-    let ok = feedback("{\"steps\":-3,\"penDown\":false,\"name\":\"Sol \\\"Sun\\\" \\u2600\"}") == "";
+    let ok = feedback(
+        "{\"steps\":-3,\"penDown\":false,\"name\":\"Sol \\\"Sun\\\" \\u2600\"}"
+    ) == "";
     let visible = wire(readSample(utf8(probe(true)), combine));
     let newline = wire(readSample(utf8(probe(false)), combine));
-    ok && prediction(visible) == "" && prediction(newline) != "" && hint("practice-read", 0) == ""
-        && hint("challenge", 0) == "" && hint("practice-read", 2) != hint("practice-read", 1)
-        && hint("challenge", 3) != hint("challenge", 2) && rule("practice-write", "rs") == ""
-        && feedback(starter()) != "" && hint("practice-write", 0) == ""
-        && feedback("{\"name\":\"Sol \\\"Sun\\\" ☀\",\"penDown\":true,\"steps\":-3}") != ""
-        && feedback("{\"name\":\"Sol \\\"Sun\\\" ☀\",\"steps\":\"-3\",\"penDown\":false}") != ""
-        && feedback("{\"name\":\"Sol \\\"Sun\\\" ☂\",\"penDown\":false,\"steps\":-3}") != ""
-        && rule("practice-read", "rs") == "" && rule("write", "lisp") != ""
-        && wire("report\nrow 1\nrow 2") == "row 1\nrow 2" && !passed("round", "Counterexample")
+    ok && prediction(visible) == "" && prediction(newline) != ""
+        && hint("practice-read", 0) == "" && hint("challenge", 0) == ""
+        && hint("practice-read", 2) != hint("practice-read", 1)
+        && hint("challenge", 3) != hint("challenge", 2)
+        && rule("practice-write", "rs") == "" && feedback(starter()) != ""
+        && hint("practice-write", 0) == ""
+        && feedback(
+        "{\"name\":\"Sol \\\"Sun\\\" ☀\",\"penDown\":true,\"steps\":-3}"
+    ) != ""
+        && feedback(
+        "{\"name\":\"Sol \\\"Sun\\\" ☀\",\"steps\":\"-3\",\"penDown\":false}"
+    ) != ""
+        && feedback(
+        "{\"name\":\"Sol \\\"Sun\\\" ☂\",\"penDown\":false,\"steps\":-3}"
+    ) != "" && rule("practice-read", "rs") == "" && rule("write", "lisp") != ""
+        && wire("report\nrow 1\nrow 2") == "row 1\nrow 2"
+        && !passed("round", "Counterexample")
 }
 
 fn postcard(practice: Bool) -> Bool
@@ -144,9 +165,9 @@ fn postcard(practice: Bool) -> Bool
 fn main() -> Int
 {
     let min = -9223372036854775807 - 1;
-    if verifyJourney() && postcard(false) && postcard(true) && malformed() && independent()
-        && signed(0) && signed(-9) && signed(min) && signed(9223372036854775807)
-        && decimal(min) == "-9223372036854775808"
+    if verifyJourney() && postcard(false) && postcard(true) && malformed()
+        && independent() && signed(0) && signed(-9) && signed(min)
+        && signed(9223372036854775807) && decimal(min) == "-9223372036854775808"
     {
         42
     }

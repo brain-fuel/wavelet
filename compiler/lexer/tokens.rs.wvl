@@ -1,8 +1,10 @@
 // Syntax codes are rs 1, py 2, ml 3, logo 4, ex 5 and lisp 6.
 fn comment_start(style: Int, b: Int, next: Int) -> Bool
 {
-    (style == 1 && b == 47 && next == 47) || ((style == 2 || style == 5) && b == 35)
-        || (style == 3 && b == 45 && next == 45) || ((style == 4 || style == 6) && b == 59)
+    (style == 1 && b == 47 && next == 47)
+        || ((style == 2 || style == 5) && b == 35)
+        || (style == 3 && b == 45 && next == 45)
+        || ((style == 4 || style == 6) && b == 59)
 }
 
 fn word_head(b: Int) -> Bool
@@ -65,12 +67,13 @@ fn more_digits(start: Int, i: Int, n: Int) -> Int
 
 fn operator_pair(b: Int, next: Int) -> Bool
 {
-    (b == 45 && next == 62) || ((b == 61 || b == 33 || b == 60 || b == 62) && next == 61)
+    (b == 45 && next == 62)
+        || ((b == 61 || b == 33 || b == 60 || b == 62) && next == 61)
         || (b == 38 && next == 38) || (b == 124 && (next == 124 || next == 62))
 }
 
 fn punctuation(b: Int) -> Bool
 {
-    b == 33 || b == 34 || b == 37 || (b >= 40 && b <= 45) || b == 47 || (b >= 58 && b <= 62)
-        || b == 91 || b == 93 || b == 123 || b == 125
+    b == 33 || b == 34 || b == 37 || (b >= 40 && b <= 45) || b == 47
+        || (b >= 58 && b <= 62) || b == 91 || b == 93 || b == 123 || b == 125
 }

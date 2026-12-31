@@ -155,19 +155,52 @@ fn more(s: Inputs, params: Params, i: Int, param: Param) -> Inputs
 
 fn generate(spec: Spec, blocks: Blocks, params: Params) -> Goals
 {
-    let init = inputs(Inputs(Params_empty(), Table_empty(), Words_empty()), params, 0);
+    let init = inputs(
+        Inputs(Params_empty(), Table_empty(), Words_empty()),
+        params,
+        0
+    );
     let old = Inputs_old(init);
     let c = Context(spec, blocks, old);
-    let path = formulas(Spec_pre(spec), old, Table_empty(), 0, Inputs_facts(init));
+    let path = formulas(
+        Spec_pre(spec),
+        old,
+        Table_empty(),
+        0,
+        Inputs_facts(init)
+    );
     let loc = initial_loc(blocks);
-    let p = prove(Proof("flow", Inputs_symbols(init), Goals_empty()), loc, consistency(), path, "");
-    let out = enter(c, Step(invariants(c, p, loc, path, old), Exits_empty()), 0, old, path);
-    Proof_goals(compare_paths(Step_proof(out), old, Step_exits(out), Spec_depends(spec)))
+    let p = prove(
+        Proof("flow", Inputs_symbols(init), Goals_empty()),
+        loc,
+        consistency(),
+        path,
+        ""
+    );
+    let out = enter(
+        c,
+        Step(invariants(c, p, loc, path, old), Exits_empty()),
+        0,
+        old,
+        path
+    );
+    Proof_goals(
+        compare_paths(Step_proof(out), old, Step_exits(out), Spec_depends(spec))
+    )
 }
 
 fn invariants(c: Context, p: Proof, loc: Text, path: Words, env: Table) -> Proof
 {
-    check_all(p, loc, "invariant", path, Spec_invariants(Context_spec(c)), env, Context_old(c), 0)
+    check_all(
+        p,
+        loc,
+        "invariant",
+        path,
+        Spec_invariants(Context_spec(c)),
+        env,
+        Context_old(c),
+        0
+    )
 }
 
 fn modifies(c: Context, p: Proof, loc: Text, path: Words, key: Text) -> Proof
@@ -189,7 +222,8 @@ fn modifies(c: Context, p: Proof, loc: Text, path: Words, key: Text) -> Proof
     )
 }
 
-fn update(c: Context, p: Proof, loc: Text, path: Words, key: Text, value: Text) -> Proof
+fn update(c: Context, p: Proof, loc: Text, path: Words, key: Text, value: Text)
+    -> Proof
 {
     let permitted = modifies(c, p, loc, path, key);
     prove(permitted, loc, cat("bounds ", key), path, binary(">=", value, "0"))
@@ -272,14 +306,32 @@ fn failure(c: Context, s: Step, f: Frame, ins: Ins) -> Step
     };
     with_Step_proof(
         s,
-        prove(Step_proof(s), Ins_loc(ins), cat("failure ", msg), Frame_path(f), pred)
+        prove(
+            Step_proof(s),
+            Ins_loc(ins),
+            cat("failure ", msg),
+            Frame_path(f),
+            pred
+        )
     )
 }
 
 fn split(c: Context, s: Step, f: Frame, ins: Ins, test: Text) -> Step
 {
-    let yes = enter(c, s, Ins_yes(ins), Frame_env(f), Words_push(Frame_path(f), test));
-    enter(c, yes, Ins_no(ins), Frame_env(f), Words_push(Frame_path(f), unary("not", test)))
+    let yes = enter(
+        c,
+        s,
+        Ins_yes(ins),
+        Frame_env(f),
+        Words_push(Frame_path(f), test)
+    );
+    enter(
+        c,
+        yes,
+        Ins_no(ins),
+        Frame_env(f),
+        Words_push(Frame_path(f), unary("not", test))
+    )
 }
 
 fn account(f: Frame, ins: Ins, i: Int) -> Text
@@ -303,7 +355,13 @@ fn transfer(c: Context, s: Step, f: Frame, ins: Ins) -> Step
     let after = Table_put(Table_put(before, src, debit), dst, credit);
     let next = with_Step_proof(s, invariants(c, q, loc, path, after));
     let yes = enter(c, next, Ins_yes(ins), after, path);
-    enter(c, yes, Ins_no(ins), before, Words_push(Frame_path(f), unary("not", test)))
+    enter(
+        c,
+        yes,
+        Ins_no(ins),
+        before,
+        Words_push(Frame_path(f), unary("not", test))
+    )
 }
 
 fn instruction(c: Context, s: Step, f: Frame, ins: Ins) -> Step
@@ -318,10 +376,22 @@ fn instruction(c: Context, s: Step, f: Frame, ins: Ins) -> Step
     {
         Words_push(Frame_regs(f), owner)
     };
-    let next = Frame(Frame_code(f), Frame_pc(f) + 1, regs, Frame_env(f), Frame_path(f));
+    let next = Frame(
+        Frame_code(f),
+        Frame_pc(f) + 1,
+        regs,
+        Frame_env(f),
+        Frame_path(f)
+    );
     let p = if op == "write"
     {
-        modifies(c, Step_proof(s), Ins_loc(ins), Frame_path(f), cat(owner, ".write"))
+        modifies(
+            c,
+            Step_proof(s),
+            Ins_loc(ins),
+            Frame_path(f),
+            cat(owner, ".write")
+        )
     }
     else
     {
@@ -364,5 +434,9 @@ fn resize(c: Context, s: Step, f: Frame, ins: Ins) -> Step
     };
     let q = update(c, p, loc, path, key, value);
     let env = Table_put(Frame_env(f), key, value);
-    run(c, with_Step_proof(s, invariants(c, q, loc, path, env)), with_Frame_env(f, env))
+    run(
+        c,
+        with_Step_proof(s, invariants(c, q, loc, path, env)),
+        with_Frame_env(f, env)
+    )
 }

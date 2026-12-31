@@ -10,6 +10,8 @@ export
     page,
     browserTest,
     test,
+    property,
+    specTest,
     build,
     manifest
 
@@ -17,7 +19,8 @@ enum Kind
 {
     Page,
     BrowserTest,
-    Test
+    Test,
+    SpecTest
 }
 
 type Sources = Vec<Text>
@@ -50,7 +53,8 @@ fn page(name: Text, entry: Text, files: Sources) -> Target
     Target(name, Page(), entry, files, "")
 }
 
-fn browserTest(name: Text, entry: Text, files: Sources, expected: Text) -> Target
+fn browserTest(name: Text, entry: Text, files: Sources, expected: Text) ->
+    Target
 {
     Target(name, BrowserTest(), entry, files, expected)
 }
@@ -58,6 +62,21 @@ fn browserTest(name: Text, entry: Text, files: Sources, expected: Text) -> Targe
 fn test(name: Text, entry: Text, files: Sources, expected: Text) -> Target
 {
     Target(name, Test(), entry, files, expected)
+}
+
+fn property(name: Text, entry: Text, files: Sources) -> Target
+{
+    test(
+        name,
+        entry,
+        Sources_push(files, "@std/lawspec/property.rs.wvl"),
+        "sampled"
+    )
+}
+
+fn specTest(name: Text, unit: Text, profile: Text, bindings: Sources) -> Target
+{
+    Target(name, SpecTest(), unit, bindings, profile)
 }
 
 fn build(target: Target) -> Targets
@@ -100,7 +119,13 @@ fn inputs(xs: Sources, i: Int) -> Text
 
 fn row(t: Target) -> Text
 {
-    let kind = cases(Target_kind(t), Page(), "page", BrowserTest(), "browser-test", Test(), "test");
+    let kind = cases(
+        Target_kind(t),
+        Page(), "page",
+        BrowserTest(), "browser-test",
+        Test(), "test",
+        SpecTest(), "spec"
+    );
     let head = text_concat(kind, cell(Target_name(t)));
     let args = text_concat(cell(Target_entry(t)), cell(Target_expected(t)));
     text_concat(head, text_concat(args, inputs(Target_files(t), 0)))

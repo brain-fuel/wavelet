@@ -1,0 +1,5 @@
+foreign DeviceLifetime "wavelet:webgl2"
+{
+    fn isLost(Int) -> Bool
+    fn closeGL(Int) -> Bool
+}

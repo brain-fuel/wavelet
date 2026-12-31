@@ -20,17 +20,26 @@ import Syntax (
     Node
 )
 import ResolveScope (
-    Table
+    Table,
+    shape,
+    child
 )
 import ResolveImports (
     Files,
     Source,
-    declarations
+    declarations,
+    unit_name
 )
 import TypeData (
     Names,
     Context,
-    Trace
+    Trace,
+    Args,
+    Ty,
+    NamesByOp,
+    World,
+    Globals,
+    result_type
 )
 import TypeFunction (
     check_function
@@ -54,8 +63,14 @@ import IRValidate (
 import JSCodegen (
     emit
 )
+import WasmProfile (
+    Procedure,
+    Procedures
+)
 
 export
+    Output,
+    collect,
     Runtime,
     Result,
     run,
@@ -85,13 +100,16 @@ struct Output
     js: Text,
     entry: Text,
     found: Bool,
-    error: Text
+    error: Text,
+    collecting: Bool,
+    procedures: Procedures
 }
 
 struct ModuleInput
 {
     src: Source,
-    symbols: Interface
+    symbols: Interface,
+    links: NamesByOp
 }
 
 fn success(text: Text) -> Result
@@ -130,7 +148,12 @@ fn select_build(mode: Text, p: Inputs, lock: Text, rt: Runtime) -> Result
         }
         else
         {
-            resolve_project(mode, p, rt, graph(p, Runtime_plain(rt), Runtime_grants(rt)))
+            resolve_project(
+                mode,
+                p,
+                rt,
+                graph(p, Runtime_plain(rt), Runtime_grants(rt))
+            )
         }
     }
 }
@@ -148,14 +171,31 @@ fn resolve_project(mode: Text, p: Inputs, rt: Runtime, g: Graph) -> Result
             p,
             rt,
             g,
-            interfaces(Graph_files(g), Runtime_standard(rt), Runtime_enabled(rt))
+            interfaces(
+                Graph_files(g),
+                Runtime_standard(rt),
+                Runtime_enabled(rt)
+            )
         )
     }
 }
 
-fn compile_project(mode: Text, p: Inputs, rt: Runtime, g: Graph, project: Project) -> Result
+fn compile_project(
+    mode: Text,
+    p: Inputs,
+    rt: Runtime,
+    g: Graph,
+    project: Project
+) -> Result
 {
-    let initial = Output(Project_js(project), Inputs_entry(p), false, "");
+    let initial = Output(
+        Project_js(project),
+        Inputs_entry(p),
+        false,
+        "",
+        false,
+        Procedures_empty()
+    );
     if Project_error(project) != ""
     {
         failure(Project_error(project))
@@ -190,7 +230,15 @@ fn modules(files: Files, units: Units, i: Int, out: Output) -> Output
             files,
             units,
             i + 1,
-            functions(ModuleInput(Files_get(files, i), Units_get(units, i)), 0, out)
+            functions(
+                moduleInput(
+                    Files_get(files, i),
+                    Units_get(units, i),
+                    Output_collecting(out)
+                ),
+                0,
+                out
+            )
         )
     }
 }
@@ -215,7 +263,12 @@ fn declaration(m: ModuleInput, n: Node, out: Output) -> Output
     }
     else
     {
-        checked(m, n, out, check_function(Interface_world(ModuleInput_symbols(m)), n))
+        checked(
+            m,
+            n,
+            out,
+            check_function(Interface_world(ModuleInput_symbols(m)), n)
+        )
     }
 }
 
@@ -229,7 +282,10 @@ fn checked(m: ModuleInput, n: Node, out: Output, c: Context) -> Output
     let path = Source_path(ModuleInput_src(m));
     if Context_error(c) != ""
     {
-        with_Output_error(out, here(path, Context_line(c), Context_column(c), Context_error(c)))
+        with_Output_error(
+            out,
+            here(path, Context_line(c), Context_column(c), Context_error(c))
+        )
     }
     else
     {
@@ -246,21 +302,35 @@ fn lowered(m: ModuleInput, n: Node, out: Output, block: Block) -> Output
     {
         with_Output_error(
             out,
-            here(Source_path(src), Node_line(n), Node_column(n), "invalid block")
+            here(
+                Source_path(src),
+                Node_line(n),
+                Node_column(n),
+                "invalid block"
+            )
         )
     }
     else
     {
-        Output(
-            join(
-                Output_js(out),
-                "\n",
-                emit(block, Interface_globals(iface), Interface_literals(iface))
-            ),
-            Output_entry(out),
-            found,
-            ""
-        )
+        if Output_collecting(out)
+        {
+            appendBlock(m, n, block, out, found)
+        }
+        else
+        {
+            with_Output_js(
+                with_Output_found(out, found),
+                join(
+                    Output_js(out),
+                    "\n",
+                    emit(
+                        block,
+                        Interface_globals(iface),
+                        Interface_literals(iface)
+                    )
+                )
+            )
+        }
     }
 }
 
@@ -291,7 +361,10 @@ fn finish(mode: Text, rt: Runtime, granted: Bool, out: Output) -> Result
                 }
                 else
                 {
-                    failure("manifest: expected an exported nullary entry or library mode")
+                    failure(
+                        "manifest: expected an exported nullary entry or\
+| library mode"
+                    )
                 }
             }
         }
@@ -318,4 +391,126 @@ fn application(rt: Runtime, granted: Bool, out: Output) -> Text
     };
     let entry = join("\nconst entry=", reference(Output_entry(out)), ";\n");
     join(head, Output_js(out), cat(entry, tail))
+}
+
+// Resolve symbolic calls from the same declarations as the type checker.
+// No target needs to parse the expression strings of another backend.
+fn imported(n: Node, i: Int, links: NamesByOp) -> NamesByOp
+{
+    if i == shape(n)
+    {
+        links
+    }
+    else
+    {
+        addImport(n, i, links)
+    }
+}
+
+fn symbols(src: Source, i: Int, links: NamesByOp) -> NamesByOp
+{
+    if i == declarations(src)
+    {
+        links
+    }
+    else
+    {
+        addSymbol(src, i, links)
+    }
+}
+
+fn moduleInput(src: Source, iface: Interface, collecting: Bool) -> ModuleInput
+{
+    let links = if collecting
+    {
+        symbols(src, 0, NamesByOp_empty())
+    }
+    else
+    {
+        NamesByOp_empty()
+    };
+    ModuleInput(src, iface, links)
+}
+
+fn parameters(args: Args, i: Int, names: Names) -> Names
+{
+    if i == Args_len(args)
+    {
+        names
+    }
+    else
+    {
+        parameters(args, i + 1, Names_push(names, Ty_name(Args_get(args, i))))
+    }
+}
+
+fn collect(files: Files, project: Project, entry: Text) -> Output
+{
+    let start = Output(
+        "",
+        entry,
+        false,
+        Project_error(project),
+        true,
+        Procedures_empty()
+    );
+    if Project_error(project) == ""
+        && Units_len(Project_units(project)) != Files_len(files)
+    {
+        with_Output_error(start, "incomplete interface set")
+    }
+    else
+    {
+        modules(files, Project_units(project), 0, start)
+    }
+}
+
+fn appendBlock(m: ModuleInput, n: Node, block: Block, out: Output, found: Bool)
+    -> Output
+{
+    let src = ModuleInput_src(m);
+    let iface = ModuleInput_symbols(m);
+    let key = Node_value(n);
+    let sig = Globals_get(World_globals(Interface_world(iface)), key);
+    let name = join(unit_name(src), ".", key);
+    let proc = Procedure(
+        block,
+        name,
+        parameters(Ty_args(sig), 0, Names_empty()),
+        Ty_name(result_type(sig)),
+        name == Output_entry(out),
+        ModuleInput_links(m)
+    );
+    with_Output_procedures(
+        with_Output_found(out, found),
+        Procedures_push(Output_procedures(out), proc)
+    )
+}
+
+fn addImport(n: Node, i: Int, links: NamesByOp) -> NamesByOp
+{
+    let key = Node_value(child(n, i));
+    imported(n, i + 1, NamesByOp_put(links, key, join(Node_value(n), ".", key)))
+}
+
+fn addSymbol(src: Source, i: Int, links: NamesByOp) -> NamesByOp
+{
+    let n = item(src, i);
+    let key = Node_value(n);
+    let next = if Node_tag(n) == "import"
+    {
+        imported(n, 0, links)
+    }
+    else
+    {
+        if Node_tag(n) == "fn"
+        {
+            NamesByOp_put(links, key, join(unit_name(src), ".", key))
+        }
+        else
+        {
+            links
+        }
+    };
+    symbols(src, i + 1, next)
 }

@@ -50,7 +50,11 @@ export
 fn vertex() -> Text
 {
     let position = QuadPosition(symbol("point"), literal("0."));
-    shader(false, inputAt(0, Float2(), "point"), assign("gl_Position", position))
+    shader(
+        false,
+        inputAt(0, Float2(), "point"),
+        assign("gl_Position", position)
+    )
 }
 
 fn fragment() -> Text

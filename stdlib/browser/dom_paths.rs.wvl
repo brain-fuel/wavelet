@@ -109,7 +109,15 @@ fn rect(p: Path, x: Float64, y: Float64, w: Float64, h: Float64) -> Bool
     domPathRect(Path_handle(p), x, y, w, h)
 }
 
-fn curve(p: Path, u: Float64, v: Float64, s: Float64, t: Float64, x: Float64, y: Float64) -> Bool
+fn curve(
+    p: Path,
+    u: Float64,
+    v: Float64,
+    s: Float64,
+    t: Float64,
+    x: Float64,
+    y: Float64
+) -> Bool
 {
     domPathCurve(Path_handle(p), u, v, s, t, x, y)
 }
@@ -119,8 +127,15 @@ fn quadratic(p: Path, u: Float64, v: Float64, x: Float64, y: Float64) -> Bool
     domPathQuad(Path_handle(p), u, v, x, y)
 }
 
-fn arc(p: Path, x: Float64, y: Float64, radius: Float64, start: Float64, stop: Float64, ccw: Bool)
-    -> Bool
+fn arc(
+    p: Path,
+    x: Float64,
+    y: Float64,
+    radius: Float64,
+    start: Float64,
+    stop: Float64,
+    ccw: Bool
+) -> Bool
 {
     domPathArc(Path_handle(p), x, y, radius, start, stop, ccw)
 }
@@ -168,12 +183,24 @@ fn dash(c: Canvas, lengths: F64Buffer, phase: Float64) -> Bool
 
 fn lineJoin(c: Canvas, style: Join) -> Bool
 {
-    let value = cases(style, Miter(), "miter", Round(), "round", Bevel(), "bevel");
+    let value = cases(
+        style,
+        Miter(), "miter",
+        Round(), "round",
+        Bevel(), "bevel"
+    );
     domJoin(Canvas_handle(c), value)
 }
 
 // Accept a loaded img or canvas. Use the asset service for ImageBitmaps.
-fn drawImage(c: Canvas, image: Element, x: Float64, y: Float64, w: Float64, h: Float64) -> Bool
+fn drawImage(
+    c: Canvas,
+    image: Element,
+    x: Float64,
+    y: Float64,
+    w: Float64,
+    h: Float64
+) -> Bool
 {
     domImage(Canvas_handle(c), Element_handle(image), x, y, w, h)
 }
@@ -229,7 +256,8 @@ fn sample(image: Element, w: Int, h: Int) -> U8Buffer
 {
     let e = create("canvas");
     let c = canvas(e);
-    let ok = fit(c, f(w), f(h), f(1)) && drawImage(c, image, f(0), f(0), f(w), f(h));
+    let ok = fit(c, f(w), f(h), f(1))
+        && drawImage(c, image, f(0), f(0), f(w), f(h));
     let pixels = if ok
     {
         readRGBA(c, 0, 0, w, h)
@@ -242,7 +270,14 @@ fn sample(image: Element, w: Int, h: Int) -> U8Buffer
     pixels
 }
 
-fn drawRGBA(c: Canvas, w: Int, h: Int, pixels: U8Buffer, width: Float64, height: Float64) -> Bool
+fn drawRGBA(
+    c: Canvas,
+    w: Int,
+    h: Int,
+    pixels: U8Buffer,
+    width: Float64,
+    height: Float64
+) -> Bool
 {
     let e = create("canvas");
     let scratch = canvas(e);

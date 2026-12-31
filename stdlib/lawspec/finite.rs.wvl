@@ -107,7 +107,8 @@ fn bad(reason: Text) -> Report
 
 fn valid(d: Domain) -> Bool
 {
-    Domain_low(d) >= -2147483648 && Domain_high(d) <= 2147483647 && Domain_low(d) <= Domain_high(d)
+    Domain_low(d) >= -2147483648 && Domain_high(d) <= 2147483647
+        && Domain_low(d) <= Domain_high(d)
 }
 
 fn count(d: Domain) -> Int
@@ -162,7 +163,14 @@ fn finish(s: State, n: Int) -> Report
             }
         }
     };
-    Report(result, State_checked(s), State_accepted(s), coverage, n, State_skipped(s))
+    Report(
+        result,
+        State_checked(s),
+        State_accepted(s),
+        coverage,
+        n,
+        State_skipped(s)
+    )
 }
 
 fn compare(s: State, x: Int, a: Int, b: Int) -> State
@@ -249,7 +257,15 @@ fn run(d: Domain, budget: Int, generate: Generator, probe: Probe) -> Report
         }
         else
         {
-            finish(visit(Trial(d, generate, probe), start, 0, min(maximum(), budget)), count(d))
+            finish(
+                visit(
+                    Trial(d, generate, probe),
+                    start,
+                    0,
+                    min(maximum(), budget)
+                ),
+                count(d)
+            )
         }
     }
 }
@@ -281,7 +297,8 @@ fn compose(f: Function, g: Function, x: Int) -> Int
     f(g(x))
 }
 
-fn inspect(condition: Predicate, model: Function, actual: Function, x: Int) -> Observation
+fn inspect(condition: Predicate, model: Function, actual: Function, x: Int) ->
+    Observation
 {
     if condition(x)
     {
@@ -305,7 +322,8 @@ fn check(
     run(d, budget, generate, inspect(condition, model, actual))
 }
 
-fn equivalent(d: Domain, budget: Int, model: Function, actual: Function) -> Report
+fn equivalent(d: Domain, budget: Int, model: Function, actual: Function) ->
+    Report
 {
     enumerate(d, budget, inspect(always, model, actual))
 }
@@ -320,13 +338,19 @@ fn involution(d: Domain, budget: Int, f: Function) -> Report
     equivalent(d, budget, identity, compose(f, f))
 }
 
-fn leftInverse(d: Domain, budget: Int, decode: Function, encode: Function) -> Report
+fn leftInverse(d: Domain, budget: Int, decode: Function, encode: Function) ->
+    Report
 {
     equivalent(d, budget, identity, compose(decode, encode))
 }
 
-fn leftInverseWhen(d: Domain, budget: Int, condition: Predicate, decode: Function, encode: Function)
-    -> Report
+fn leftInverseWhen(
+    d: Domain,
+    budget: Int,
+    condition: Predicate,
+    decode: Function,
+    encode: Function
+) -> Report
 {
     enumerate(d, budget, inspect(condition, identity, compose(decode, encode)))
 }
@@ -372,7 +396,8 @@ law(f: Binary, arity: Int, d: Domain, n: Int, i: Int) -> Observation
     }
 }
 
-fn witness(d: Domain, n: Int, arity: Int, i: Int, expected: Int, actual: Int) -> Verdict
+fn witness(d: Domain, n: Int, arity: Int, i: Int, expected: Int, actual: Int) ->
+    Verdict
 {
     let a = at(d, i % n);
     let b = at(d,(i / n) % n);

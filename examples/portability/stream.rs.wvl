@@ -11,7 +11,8 @@ fn radix(count: Int) -> Int
     }
 }
 
-fn drain(bytes: Int, size: Int, limit: Int, following: Int, fail: Int) -> Int needs { Console }
+fn drain(bytes: Int, size: Int, limit: Int, following: Int, fail: Int) -> Int
+    needs { Console }
 {
     let take = if size < limit
     {
@@ -70,7 +71,8 @@ fn flush(fail: Int) -> Int needs { Console }
     }
 }
 
-fn main(bytes: Int, size: Int, first: Int, second: Int, fail: Int) -> Int needs { Console }
+fn main(bytes: Int, size: Int, first: Int, second: Int, fail: Int) -> Int needs
+    { Console }
     requires
     {
         size >= 0 && size <= 7 && first >= 0 && second >= 0 && bytes >= 0

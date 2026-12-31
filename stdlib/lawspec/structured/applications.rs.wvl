@@ -1,0 +1,206 @@
+module LawApplications
+
+import LawReader (
+    Function,
+    Functions,
+    Law,
+    Examples,
+    Expr,
+    Equation,
+    arity,
+    equation
+)
+import LawUnit (
+    Cursor,
+    Scope,
+    Signature,
+    Field,
+    Fields,
+    signature,
+    next,
+    take,
+    ok,
+    fail,
+    checkedName
+)
+import LawEmit (
+    call,
+    local,
+    compareCode,
+    equality
+)
+import FormatTokens (
+    cat
+)
+
+export
+    Application,
+    applyNamed
+
+struct Application
+{
+    rest: Cursor,
+    input: Text,
+    test: Text,
+    guard: Text
+}
+
+struct Arguments
+{
+    rest: Cursor,
+    functions: Functions
+}
+
+fn applyNamed(u: Scope, c: Cursor, k: Text) -> Application
+{
+    let count = arity(k);
+    let args = readArgs(u, c, count, Functions_empty());
+    if !ok(Arguments_rest(args))
+    {
+        Application(Arguments_rest(args), "", "", "")
+    }
+    else
+    {
+        checked(u, Arguments_rest(args), k, count, Arguments_functions(args))
+    }
+}
+
+fn readArgs(u: Scope, c: Cursor, count: Int, fs: Functions) -> Arguments
+{
+    if !ok(c) || count == Functions_len(fs)
+    {
+        Arguments(c, fs)
+    }
+    else
+    {
+        readUnary(u, c, count, fs, signature(u, next(c)))
+    }
+}
+
+fn readUnary(u: Scope, c: Cursor, count: Int, fs: Functions, sig: Signature) ->
+    Arguments
+{
+    let args = Signature_args(sig);
+    if Fields_len(args) != 1
+    {
+        Arguments(fail(c, cat("expected unary function, found ", next(c))), fs)
+    }
+    else
+    {
+        readArgs(
+            u,
+            checkedName(c),
+            count,
+            Functions_push(
+                fs,
+                Function(
+                    next(c),
+                    "x",
+                    Field_ty(Fields_get(args, 0)),
+                    Signature_result(sig),
+                    Var("x")
+                )
+            )
+        )
+    }
+}
+
+fn arg(fs: Functions, i: Int) -> Text
+{
+    if i < 0 || i >= Functions_len(fs)
+    {
+        ""
+    }
+    else
+    {
+        Function_name(Functions_get(fs, i))
+    }
+}
+
+fn checked(u: Scope, c: Cursor, k: Text, count: Int, fs: Functions) ->
+    Application
+{
+    let first = arg(
+        fs,
+        if count == 3
+        {
+            1
+        }
+        else
+        {
+            0
+        }
+    );
+    let second = if count >= 2
+    {
+        arg(fs, count - 1)
+    }
+    else
+    {
+        ""
+    };
+    let predicate = if count == 3
+    {
+        arg(fs, 0)
+    }
+    else
+    {
+        ""
+    };
+    let e = equation(fs, Law("", k, first, second, Examples_empty(),\
+| predicate));
+    if Equation_error(e) != ""
+    {
+        Application(fail(c, Equation_error(e)), "", "", "")
+    }
+    else
+    {
+        lower(u, c, e, Signature_result(signature(u, first)))
+    }
+}
+
+fn lower(u: Scope, c: Cursor, e: Equation, output: Text) -> Application
+{
+    let left = Equation_expected(e);
+    let right = Equation_actual(e);
+    let t = cases(
+        left,
+        Var(_), Equation_input(e),
+        Boolean(_), "Bool",
+        _, output
+    );
+    let l = render(u, left);
+    let r = render(u, right);
+    let guard = render(u, Equation_guard(e));
+    if l == "" || r == "" || guard == ""
+    {
+        Application(fail(c, "unsupported named equation"), "", "", "")
+    }
+    else
+    {
+        Application(
+            equality(c, u, t),
+            Equation_input(e),
+            compareCode(t, l, r),
+            guard
+        )
+    }
+}
+
+fn render(u: Scope, e: Expr) -> Text
+{
+    cases(
+        e,
+        Var(x), local(x),
+        Boolean(v), if v
+        {
+            "true"
+        }
+        else
+        {
+            "false"
+        },
+        Call(n, x), call(Signature_target(signature(u, n)), render(u, x)),
+        _, ""
+    )
+}

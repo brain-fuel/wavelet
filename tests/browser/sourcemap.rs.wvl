@@ -12,12 +12,20 @@ export
 
 fn main() -> Int
 {
-    let defs = definitions("module Test\n// fn ignored()\n  fn ok() -> Text { \"fn ignored()\" }");
+    let defs = definitions(
+        "module Test\n// fn ignored()\n  fn ok() -> Text { \"fn ignored()\" }"
+    );
     let pos = Locations_get(defs, 0);
     let found = Locations_len(defs) == 1 && Location_name(pos) == "Test.ok";
     let offset = Location_line(pos) == 2 && Location_column(pos) == 2;
     let signed = segment(0, 0, 0) == "AAAA" && segment(1, 16, -1) == "ACgBD";
-    if found && offset && signed
+    let bindings = definitions(
+        "foreign Check \"wavelet:dom\" {\n  fn domFind(Text) -> Int\n}"
+    );
+    let host = Locations_get(bindings, 0);
+    let source = Location_name(host) == "Check.domFind"
+        && Location_line(host) == 1 && Location_column(host) == 2;
+    if found && offset && signed && source
     {
         42
     }

@@ -159,7 +159,11 @@ fn collection(c: Cursor, out: Node) -> Parse
     {
         fail(c, "collection type")
     };
-    let args = names(expect(start, "<"), "arg", attach(out, leaf(c, "collection")));
+    let args = names(
+        expect(start, "<"),
+        "arg",
+        attach(out, leaf(c, "collection"))
+    );
     Parse(expect(rest(args), ">"), node(args))
 }
 
@@ -194,8 +198,8 @@ fn alias(c: Cursor, out: Node) -> Parse
 fn is_header(c: Cursor) -> Bool
 {
     let tag = here(c);
-    tag == "module" || tag == "import" || tag == "export" || tag == "struct" || tag == "enum"
-        || tag == "type" || tag == "grants"
+    tag == "module" || tag == "import" || tag == "export" || tag == "struct"
+        || tag == "enum" || tag == "type" || tag == "grants"
 }
 
 fn parse_header(c: Cursor) -> Parse

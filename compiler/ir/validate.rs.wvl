@@ -59,9 +59,11 @@ fn check_scalar(code: Ops, op: Op, tag: Text, count: Int) -> Bool
     {
         "Int"
     };
-    if tag == "inc" || tag == "dec" || tag == "zero" || tag == "nonzero" || tag == "neg"
+    if tag == "inc" || tag == "dec" || tag == "zero" || tag == "nonzero"
+        || tag == "neg"
     {
-        count == 1 && equal(arg_type(code, op, 0), named("Int")) && equal(Op_ty(op), named(ret))
+        count == 1 && equal(arg_type(code, op, 0), named("Int"))
+            && equal(Op_ty(op), named(ret))
     }
     else
     {
@@ -83,10 +85,12 @@ fn check_scalar(code: Ops, op: Op, tag: Text, count: Int) -> Bool
                 }
                 else
                 {
-                    if tag == "const.Int" || tag == "const.Bool" || tag == "const.Char"
-                        || tag == "const.Text" || tag == "const.Bytes"
+                    if tag == "const.Int" || tag == "const.Bool"
+                        || tag == "const.Char" || tag == "const.Text"
+                        || tag == "const.Bytes"
                     {
-                        count == 0 && tag == text_concat("const.", Ty_name(Op_ty(op)))
+                        count == 0
+                            && tag == text_concat("const.", Ty_name(Op_ty(op)))
                     }
                     else
                     {
@@ -107,9 +111,11 @@ fn check_scalar(code: Ops, op: Op, tag: Text, count: Int) -> Bool
 
 fn binary(code: Ops, op: Op, tag: Text, t: Ty) -> Bool
 {
-    let arithmetic = tag == "+" || tag == "-" || tag == "*" || tag == "/" || tag == "%";
+    let arithmetic = tag == "+" || tag == "-" || tag == "*" || tag == "/"
+        || tag == "%";
     let order = tag == ">" || tag == "<" || tag == ">=" || tag == "<=";
-    let equality = tag == text_concat("==", Ty_name(t)) || tag == text_concat("!=", Ty_name(t));
+    let equality = tag == text_concat("==", Ty_name(t))
+        || tag == text_concat("!=", Ty_name(t));
     let ret = if arithmetic
     {
         "Int"
@@ -126,7 +132,8 @@ fn check_op(code: Ops, op: Op, tag: Text, count: Int) -> Bool
 {
     if tag == "if"
     {
-        count == 3 && equal(arg_type(code, op, 0), named("Bool")) && arms(code, op, 1)
+        count == 3 && equal(arg_type(code, op, 0), named("Bool"))
+            && arms(code, op, 1)
     }
     else
     {
@@ -138,7 +145,8 @@ fn check_op(code: Ops, op: Op, tag: Text, count: Int) -> Bool
         {
             if tag == "switch"
             {
-                count > 1 && Tests_len(Op_tests(op)) == count - 1 && arms(code, op, 1)
+                count > 1 && Tests_len(Op_tests(op)) == count - 1
+                    && arms(code, op, 1)
             }
             else
             {
@@ -172,17 +180,19 @@ fn check_op(code: Ops, op: Op, tag: Text, count: Int) -> Bool
 fn good(code: Ops, op: Op, i: Int) -> Bool
 {
     let inputs = Op_inputs(op);
-    (Op_code(op) == "switch" || Tests_len(Op_tests(op)) == 0) && Op_first(op) >= 0
-        && edges(code, inputs, 0, Op_first(op), i)
+    (Op_code(op) == "switch" || Tests_len(Op_tests(op)) == 0)
+        && Op_first(op) >= 0 && edges(code, inputs, 0, Op_first(op), i)
         && check_op(code, op, Op_code(op), Regs_len(inputs))
 }
 
 fn instructions(code: Ops, i: Int) -> Bool
 {
-    i == Ops_len(code) || (good(code, Ops_get(code, i), i) && instructions(code, i + 1))
+    i == Ops_len(code)
+        || (good(code, Ops_get(code, i), i) && instructions(code, i + 1))
 }
 
-fn root(code: Ops, roots: Roots, pos: Int, start: Int, body: Bool, item: Root) -> Bool
+fn root(code: Ops, roots: Roots, pos: Int, start: Int, body: Bool, item: Root)
+    -> Bool
 {
     let r = Root_register(item);
     let key = Root_action(item);
@@ -195,7 +205,8 @@ fn root(code: Ops, roots: Roots, pos: Int, start: Int, body: Bool, item: Root) -
     {
         key == "requires" || key == "let" || key == "body"
     };
-    valid && r >= start && r < Ops_len(code) && Op_first(Ops_get(code, r)) == start
+    valid && r >= start && r < Ops_len(code)
+        && Op_first(Ops_get(code, r)) == start
         && (!contract || equal(Op_ty(Ops_get(code, r)), named("Bool")))
         && sequence(code, roots, pos + 1, r + 1, body || key == "body")
 }
@@ -214,5 +225,6 @@ fn sequence(code: Ops, roots: Roots, pos: Int, start: Int, body: Bool) -> Bool
 
 fn validate(b: Block) -> Bool
 {
-    instructions(Block_code(b), 0) && sequence(Block_code(b), Block_roots(b), 0, 0, false)
+    instructions(Block_code(b), 0)
+        && sequence(Block_code(b), Block_roots(b), 0, 0, false)
 }

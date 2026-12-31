@@ -14,7 +14,9 @@ fn decode_text(frame: Bytes) -> Text
     }
     requires
     {
-        unpack_uint(byte_slice(frame, 0, 4), 4, true) == to_uint(byte_len(frame) - 4)
+        unpack_uint(byte_slice(frame, 0, 4), 4, true) == to_uint(
+            byte_len(frame) - 4
+        )
     }
 {
     decode_utf8(byte_slice(frame, 4, byte_len(frame)))
