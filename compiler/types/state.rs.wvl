@@ -38,6 +38,7 @@ export
     formal,
     summary,
     grantType,
+    closureGrant,
     recordResult,
     bad,
     fail_at,
@@ -720,7 +721,361 @@ fn exportOrigin(keys: Names, i: Int, out: NameSet, k: Text) -> NameSet
     )
 }
 
+// A factory can hand back a private operation which is not in the
+// caller's globals. Carry its resolved module key, never a local name.
+// &Unit.operation, &Unit.operation?i and &Unit.operation=literal denote
+// no capture, one scalar formal or one constant. Everything following
+// '=' belongs to the literal. An opaque return is explicitly marked &!.
+fn closureGrant(t: Ty) -> Bool
+{
+    let effects = Ty_needs(t);
+    Ty_kind(t) == "fn"
+        && (
+        contains(effects, "Streams", 0) || contains(effects, "Files", 0)
+            || contains(effects, "Process", 0)
+    )
+}
+
+fn closureSummary(c: Context, refs: GrantTargets) -> Text
+{
+    if GrantTargets_len(refs) == 1
+    {
+        closureKey(c, GrantTargets_get(refs, 0))
+    }
+    else
+    {
+        "&!"
+    }
+}
+
+fn closureKey(c: Context, ref: GrantTarget) -> Text
+{
+    let k = GrantTarget_key(ref);
+    let links = Calls_links(Context_calls(c));
+    let values = GrantTarget_bound(ref);
+    let globals = World_globals(Context_world(c));
+    if starts(k, "&")
+    {
+        // A forwarding wrapper rebinds the same captured scalar relative
+        // to its own formals. The bare marker awaits a later survey.
+        if Captures_len(values) == 1
+        {
+            closureValue(c, k, Captures_get(values, 0))
+        }
+        else
+        {
+            k
+        }
+    }
+    else
+    {
+        if NamesByOp_has(links, k) && Globals_has(globals, k)
+        {
+            closurePrefix(
+                c,
+                text_concat("&", NamesByOp_get(links, k)),
+                values,
+                Ty_args(Globals_get(globals, k))
+            )
+        }
+        else
+        {
+            closureBuiltin(k)
+        }
+    }
+}
+
+fn closureBuiltin(k: Text) -> Text
+{
+    if k == "close_reader" || k == "close_writer" || k == "revoke_reader"
+        || k == "revoke_writer" || k == "revoke_directory" || k == "revoke_tool"
+    {
+        text_concat("&:", k)
+    }
+    else
+    {
+        "&!"
+    }
+}
+
+fn closurePrefix(c: Context, key: Text, values: Captures, args: Args) -> Text
+{
+    if Captures_len(values) == 0
+    {
+        key
+    }
+    else
+    {
+        if Captures_len(values) == 1 && Args_len(args) > 0
+            && scalarCapture(Ty_name(Args_get(args, 0)))
+        {
+            closureValue(c, key, Captures_get(values, 0))
+        }
+        else
+        {
+            "&!"
+        }
+    }
+}
+
+fn scalarCapture(k: Text) -> Bool
+{
+    k == "Text" || k == "Int" || k == "Bool"
+}
+
+fn closureValue(c: Context, key: Text, value: BoundValue) -> Text
+{
+    let k = BoundValue_value(value);
+    let names = Context_literalNames(c);
+    if BoundValue_tag(value) == "literal" || NamesByOp_has(names, k)
+    {
+        text_concat(
+            text_concat(key, "="),
+            if BoundValue_tag(value) == "literal"
+            {
+                k
+            }
+            else
+            {
+                NamesByOp_get(names, k)
+            }
+        )
+    }
+    else
+    {
+        closurePosition(
+            key,
+            forwarded(c, Node("var", k, 0, 0, Children_empty()), named("Text"))
+        )
+    }
+}
+
+fn closurePosition(key: Text, pos: Text) -> Text
+{
+    if pos == ""
+    {
+        "&!"
+    }
+    else
+    {
+        text_concat(key, pos)
+    }
+}
+
+fn closureRecord(xs: NameIter) -> Text
+{
+    if NameIter_done(xs)
+    {
+        ""
+    }
+    else
+    {
+        if starts(NameIter_item(xs), "&")
+        {
+            NameIter_item(xs)
+        }
+        else
+        {
+            closureRecord(NameIter_next(xs))
+        }
+    }
+}
+
+fn instantiate(c: Context, n: Node, ref: GrantTarget, offset: Int) ->
+    GrantTarget
+{
+    let calls = Context_calls(c);
+    let links = Calls_links(calls);
+    let k = GrantTarget_key(ref);
+    if NamesByOp_has(links, k)
+    {
+        instantiateAt(
+            c,
+            combined(n, ref, offset),
+            Calls_endings(calls),
+            NamesByOp_get(links, k)
+        )
+    }
+    else
+    {
+        target("")
+    }
+}
+
+fn instantiateAt(c: Context, n: Node, ends: Endings, key: Text) -> GrantTarget
+{
+    let fact = if Endings_has(ends, key)
+    {
+        closureRecord(NameIter_begin(Endings_get(ends, key)))
+    }
+    else
+    {
+        ""
+    };
+    if fact == "" && Calls_survey(Context_calls(c))
+    {
+        // A forward declaration has not been surveyed yet. Applying the
+        // unknown fallback now would permanently revoke unrelated grants.
+        target("&")
+    }
+    else
+    {
+        if fact == "" || fact == "&!"
+        {
+            target("")
+        }
+        else
+        {
+            decodeClosure(n, fact, 1)
+        }
+    }
+}
+
+fn decodeClosure(n: Node, s: Text, i: Int) -> GrantTarget
+{
+    if i == text_len(s)
+    {
+        target(s)
+    }
+    else
+    {
+        if char_code(text_at(s, i)) == 61
+        {
+            closedOver(
+                text_slice(s, 0, i),
+                BoundValue("literal", text_slice(s, i + 1, text_len(s)))
+            )
+        }
+        else
+        {
+            if char_code(text_at(s, i)) == 63
+            {
+                closureArgument(
+                    n,
+                    text_slice(s, 0, i),
+                    Slots_get(callbackSlots(s, i + 1, 0, Slots_empty()), 0)
+                )
+            }
+            else
+            {
+                decodeClosure(n, s, i + 1)
+            }
+        }
+    }
+}
+
+fn closureArgument(n: Node, key: Text, index: Int) -> GrantTarget
+{
+    if index < Children_len(Node_children(n))
+    {
+        scalarArgument(key, operand(n, index))
+    }
+    else
+    {
+        target("")
+    }
+}
+
+fn scalarArgument(key: Text, arg: Node) -> GrantTarget
+{
+    if Node_tag(arg) == "literal" || Node_tag(arg) == "var"
+    {
+        closedOver(key, BoundValue(Node_tag(arg), Node_value(arg)))
+    }
+    else
+    {
+        target("")
+    }
+}
+
+fn closedOver(key: Text, v: BoundValue) -> GrantTarget
+{
+    GrantTarget(key, Captures_push(Captures_empty(), v))
+}
+
+// Restore the hidden scalar slot so callback and grant positions in
+// the original declaration still index the matching checked operands.
+// The hidden slot cannot carry ownership or be invoked as a callback.
+fn closureArgs(ref: GrantTarget, args: Args) -> Args
+{
+    if Captures_len(GrantTarget_bound(ref)) == 0
+    {
+        args
+    }
+    else
+    {
+        appendArgs(Args_push(Args_empty(), named("@scalar")), args, 0)
+    }
+}
+
+fn appendArgs(out: Args, args: Args, i: Int) -> Args
+{
+    if i == Args_len(args)
+    {
+        out
+    }
+    else
+    {
+        appendArgs(Args_push(out, Args_get(args, i)), args, i + 1)
+    }
+}
+
+fn closureName(k: Text) -> Text
+{
+    text_slice(k, 1, text_len(k))
+}
+
+fn closureCall(c: Context, n: Node, f: Ty, ref: GrantTarget) -> Context
+{
+    let key = closureName(GrantTarget_key(ref));
+    if starts(key, ":") && Args_len(Ty_args(f)) == 1
+    {
+        unaryGrant(
+            c,
+            n,
+            closureName(key),
+            Args_get(Ty_args(f), 0),
+            result_type(f),
+            0
+        )
+    }
+    else
+    {
+        applyResolved(
+            c,
+            n,
+            closureArgs(ref, Ty_args(f)),
+            0,
+            resolved(c, n, 0, key)
+        )
+    }
+}
+
 fn recordResult(c: Context, n: Node, t: Ty) -> Context
+{
+    if !bad(c) && Calls_survey(Context_calls(c)) && closureGrant(t)
+    {
+        recordClosure(c, closureSummary(c, targets(c, n, GrantTargets_empty())))
+    }
+    else
+    {
+        recordHandle(c, n, t)
+    }
+}
+
+fn recordClosure(c: Context, fact: Text) -> Context
+{
+    if fact == "&"
+    {
+        c
+    }
+    else
+    {
+        with_Context_requested(c, NameSet_insert(Context_requested(c), fact))
+    }
+}
+
+fn recordHandle(c: Context, n: Node, t: Ty) -> Context
 {
     if !bad(c) && Calls_survey(Context_calls(c)) && grantType(t)
     {
@@ -868,6 +1223,26 @@ fn grantCall(c: Context, n: Node, t: Ty, out: Names, k: Text, offset: Int) ->
 }
 
 fn resultTarget(
+    c: Context,
+    n: Node,
+    t: Ty,
+    out: Names,
+    ref: GrantTarget,
+    offset: Int
+) -> Names
+{
+    let key = GrantTarget_key(ref);
+    if starts(key, "&")
+    {
+        returned(c, combined(n, ref, offset), t, out, 0, closureName(key))
+    }
+    else
+    {
+        localResult(c, n, t, out, ref, offset)
+    }
+}
+
+fn localResult(
     c: Context,
     n: Node,
     t: Ty,
@@ -1164,7 +1539,8 @@ fn targets(c: Context, n: Node, out: GrantTargets) -> GrantTargets
 fn partialTargets(c: Context, n: Node, out: GrantTargets, k: Text) ->
     GrantTargets
 {
-    let bindOp = k == "bind" && Children_len(Node_children(n)) == 2;
+    let bindOp = (k == "bind" || k == "invoke")
+        && Children_len(Node_children(n)) == 2;
     let choices = if bindOp
     {
         targets(c, operand(n, 0), GrantTargets_empty())
@@ -1234,7 +1610,17 @@ fn partialTarget(c: Context, n: Node, ref: GrantTarget, offset: Int) ->
     }
     else
     {
-        target("")
+        if Globals_has(functions, k)
+            && Ty_kind(Globals_get(functions, k)) == "fn"
+            && count == Args_len(Ty_args(Globals_get(functions, k)))
+            && closureGrant(result_type(Globals_get(functions, k)))
+        {
+            instantiate(c, n, ref, offset)
+        }
+        else
+        {
+            target("")
+        }
     }
 }
 
@@ -1586,6 +1972,19 @@ fn callbackCall(c: Context, n: Node, f: Ty, k: Text, offset: Int) -> Context
 fn callTarget(c: Context, n: Node, f: Ty, ref: GrantTarget, offset: Int) ->
     Context
 {
+    if starts(GrantTarget_key(ref), "&")
+    {
+        closureCall(c, combined(n, ref, offset), f, ref)
+    }
+    else
+    {
+        localTarget(c, n, f, ref, offset)
+    }
+}
+
+fn localTarget(c: Context, n: Node, f: Ty, ref: GrantTarget, offset: Int) ->
+    Context
+{
     let k = GrantTarget_key(ref);
     if Captures_len(GrantTarget_bound(ref)) == 0
     {
@@ -1721,14 +2120,9 @@ fn formal(c: Context, n: Node, t: Ty, i: Int) -> Context
     let k = Ty_name(t);
     let allowed = Context_allowed(c);
     let bound = callbackFormal(define(c, n, Node_value(n), t), n, t, i);
-    if grantType(t)
+    if grantType(t) || (Calls_survey(Context_calls(c)) && scalarCapture(k))
         || (
-        (
-            k == "Text"
-                || (
-                Calls_survey(Context_calls(c)) && (k == "Bool" || k == "Int")
-            )
-        )
+        k == "Text"
             && (
             contains(allowed, "Files", 0) || contains(allowed, "Process", 0)
                 || contains(allowed, "Streams", 0)

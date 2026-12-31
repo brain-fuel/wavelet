@@ -22,7 +22,20 @@ export
     revokeNamed,
     factory,
     longer,
+    makeCancel,
+    makePrivate,
+    makeClose,
+    makeRevoke,
+    makeRead,
+    makeOpen,
+    measureBy,
+    makeChoice,
+    wrapped,
+    primitiveClose,
+    primitiveBan,
     tagged
+
+type OpenNamed = fn(Int) -> Reader needs Streams
 
 type Tagged = fn(Int, Reader) -> Unit needs Streams
 
@@ -153,4 +166,81 @@ fn longer(n: Int, name: Text, r: Reader) -> Unit needs { Streams }
 fn factory(name: Text, n: Int) -> Reader needs { Streams }
 {
     reader(name)
+}
+
+// The target is private. A consumer with the same local name must
+// still see the operation from this module.
+fn actNamed(key: Text, r: Reader) -> Unit needs { Streams }
+{
+    cancel(key)
+}
+
+fn makeCancel(key: Text) -> Action
+{
+    bind(actNamed, key)
+}
+
+fn makePrivate() -> Action
+{
+    let label = "two";
+    let f = actNamed(label);
+    f
+}
+
+fn makeClose(n: Int) -> Action
+{
+    partial(n)
+}
+
+fn makeRevoke(n: Int) -> Action
+{
+    bind(revoke, n)
+}
+
+fn makeRead() -> Action
+{
+    observe
+}
+
+fn makeOpen(key: Text) -> OpenNamed
+{
+    factory(key)
+}
+
+fn measureBy(n: Int) -> Measure
+{
+    peek(n)
+}
+
+fn makeChoice(flag: Bool) -> Action
+{
+    if flag
+    {
+        finish
+    }
+    else
+    {
+        ban
+    }
+}
+
+// A wrapper presents the name at index one and calls a later declaration.
+fn wrapped(n: Int, key: Text) -> Action
+{
+    forwardCancel(key)
+}
+
+fn forwardCancel(key: Text) -> Action
+{
+    makeCancel(key)
+}
+
+fn primitiveClose() -> Action
+{
+    close_reader
+}
+
+fn primitiveBan() -> Action
+{
+    revoke_reader
 }

@@ -23,7 +23,9 @@ grants
 import Actions (
     dispatch, relay, run, swap, observe, finish, ban, closeLast, elsewhere,
     examine, sendName, cancel, chain, partial, mapped, tagged,
-    peek, revoke, revokeNamed, factory, longer
+    peek, revoke, revokeNamed, factory, longer,
+    makeCancel, makePrivate, makeClose, makeRevoke, makeRead, makeOpen, measureBy,
+    makeChoice, wrapped, primitiveClose, primitiveBan
 )
 export main
 ${5:-}
@@ -127,6 +129,38 @@ probe partial-acquire-revoked "$stale" \
     'invoke(bind(factory,"two"),1); let x=revoke_reader(c)' 'byte_len(read_all_bytes(done))'
 probe partial-choice 'inconsistent resource lifetime' \
     'dispatch(if true {bind(partial,1)} else {bind(revoke,2)},a)' "$b"
+
+# Factories carry their own module identity and the actual bound scalar.
+probe factory-deferred 2 'makeCancel("two")' "$c"
+probe factory-close 1 'makeClose(1); let x=done(a)' "$b"
+probe factory-close-self "$stale" 'dispatch(makeClose(1),a)' "$a"
+probe factory-revoke "$stale" 'dispatch(makeRevoke(1),a)' "$b"
+probe factory-revoke-other 2 'dispatch(makeRevoke(1),a)' "$c"
+probe factory-read 0 'dispatch(makeRead(),a)' "$a"
+probe factory-measure 1 'run(a,measureBy(2))' "done + $a"
+probe factory-name "$stale" 'makeCancel("two"); let x=invoke(done,a)' "$c"
+probe factory-other 1 'dispatch(makeCancel("two"),a)' "$a"
+probe factory-alias "$stale" '"two"; let x=dispatch(makeCancel(done),a)' "$c"
+probe factory-private "$stale" 'dispatch(makePrivate(),a)' "$c"
+probe factory-private-other 1 'dispatch(makePrivate(),a)' "$a"
+probe factory-precondition 'reacquisition of revoked grant' \
+    'cancel("two"); let x=dispatch(makePrivate(),a)' "$b"
+probe factory-shadow "$stale" 'dispatch(makeCancel("two"),a)' "$c" '
+fn actNamed(id:Text, r:Reader) -> Unit needs { Streams } {close_reader(r)}'
+probe factory-open 2 'invoke(makeOpen("two"),1)' 'byte_len(read_all_bytes(done))'
+probe factory-expired "$stale" 'invoke(makeOpen("two"),1); let x=revoke_reader(c)' \
+    'byte_len(read_all_bytes(done))'
+probe factory-unknown "$stale" 'dispatch(makeChoice(true),a)' "$b"
+probe factory-dynamic "$stale" 'dispatch(makeClose(1+2),a)' "$b"
+probe factory-invoke "$stale" 'dispatch(invoke(makeCancel,"two"),a)' "$c"
+probe factory-invoke-other 1 'dispatch(invoke(makeCancel,"two"),a)' "$a"
+probe factory-wrapper "$stale" 'dispatch(wrapped(0,"two"),a)' "$c"
+probe factory-wrapper-other 1 'dispatch(wrapped(0,"two"),a)' "$a"
+probe factory-builtin 1 'dispatch(primitiveClose(),a)' "$b"
+probe factory-builtin-self "$stale" 'dispatch(primitiveClose(),a)' "$a"
+probe factory-builtin-ban "$stale" 'dispatch(primitiveBan(),a)' "$b"
+probe factory-distinct 1 \
+    'makeCancel("two"); let x=makeCancel("one"); let z=invoke(done,a)' "$b"
 
 # Mutable captures remain forbidden. Unknown closures are conservative.
 probe partial-mutable 'escaping borrow or mutable capture' 'bind(closeLast,a)' "$b"
