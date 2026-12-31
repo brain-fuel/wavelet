@@ -30,6 +30,13 @@ value each run once, in source order. The last `42` is the result.
 A second entry divides by zero in the receiver. The compiler must
 preserve this fault and skip the replacement's `66` marker.
 
+The [scope trace](scope.rs.wvl) runs the actual `Scope` declaration
+and `sameScope` function extracted from [ResourcePool](../../../stdlib/resources/pool.rs.wvl).
+It imports the existing protocol for identity comparisons. It checks
+replay against replay, both mixed orders, identical and distinct live
+keys, linear consumption, borrowed input and a scope stored in a record.
+A computed subject prints `17` once before the final `42`.
+
 From the checkout, run the suite with a compiler rebuilt from this tree.
 Omit the target names to include all nine targets. The native targets
 require the [platform tools](../../../docs/targets.md).
@@ -64,7 +71,7 @@ Entry points require an ordinary supported result and no parameters.
 
 A struct with exactly one field can cross checked helper boundaries
 as a value, a linear owner or a borrowed input when following its
-single-field wrappers ends at an `Int` or `ResourceId`. The compiler
+single-field wrappers ends at an `Int`, `ResourceId` or scope. The compiler
 resolves forward and imported types until no new wrappers qualify.
 Cyclic types and multi-field records have no scalar representation.
 
@@ -82,13 +89,29 @@ Keeping the receiver as an ordinary call argument preserves effects
 and faults. The compiler shares at most one helper per scalar type.
 User-written functions keep their usual call targets.
 
-The script requires all four traces to return 42 on each target. It checks
+An enum with one empty constructor and another carrying exactly one
+plain `ResourceId` is a supported scope. Binary targets reserve zero
+for the empty case. Fresh identities start at one and trap before
+wraparound. Hosted targets use typed nulls, a distinct atom or a
+reserved symbol that fresh identity allocation cannot return.
+The marker is private to the code generator and cannot pass a checked
+call expecting a raw identity.
+
+A portable `cases` must name both constructors explicitly, in either
+order. A payload binder can read the live key in its own arm when the
+subject is a local, including a read or consumption of that local.
+A computed subject can use a wildcard payload. Assign the subject
+to a local before matching to extract its live key. Other forms fail
+closed on scalar targets. The existing checker enforces exhaustive
+coverage, arm-local bindings, ownership and entry restrictions.
+
+The script requires all five traces to return 42 on each target. It checks
 that compilation fails for escaped borrows, invalid reads, duplicate
 use, abandoned values, mismatched paths, raw values in place of owners,
 wrong payload types, nested owners, direct comparisons, missing effects,
 and invalid entry interfaces. It checks for a diagnostic and the absence
 of an output file. The eight scalar backends must also reject helper
-signatures involving cyclic and multi-field structs, enum payloads or
+signatures involving cyclic and multi-field structs, other enums or
 one-use closures.
 
 This is static ownership of checked Wavelet bindings. A raw integer or

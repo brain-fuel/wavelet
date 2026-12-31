@@ -153,6 +153,52 @@ type Owner=linear Pair
 fn take(p:Owner)->Int {Pair_key(consume(p))}
 fn main()->Int {take(linear(Pair(42,1)))}'
 
+# Exercise the actual definitions without importing the unrelated
+# queue, closures or multi-field pool state into a scalar build.
+pool="$base/../../../stdlib/resources/pool.rs.wvl"
+{
+    echo 'module PoolScope'
+    echo 'import PoolProtocol (sameIdentity)'
+    echo 'export Scope, sameScope'
+    sed -n '/^enum Scope$/,/^}$/p; /^fn sameScope(/,/^}$/p' "$pool"
+} > "$work/actual.rs.wvl"
+
+enumScope='enum Scope{Replay, Live(token:ResourceId)}'
+fixture forged "$enumScope
+fn main()->Int{let s=Live(42);42}"
+fixture naked "$enumScope
+fn plain(k:ResourceId)->Int{42}
+fn main()->Int{plain(Replay())}"
+fixture missingReplay "$enumScope
+fn test(s:Scope)->Int{cases(s,Live(_),42)}
+fn main()->Int{test(Replay())}"
+fixture repeatedLive "$enumScope
+fn test(s:Scope)->Int{cases(s,Live(_),42,Live(_),0,Replay(),0)}
+fn main()->Int{test(Replay())}"
+fixture leaks "$enumScope
+fn test(s:Scope,k:ResourceId)->Bool{cases(s,Live(token),true,Replay(),k==token)}
+fn main()->Int{42}"
+fixture reuseScope "$enumScope
+fn main()->Int{let s=linear(Replay());let a=consume(s);let b=consume(s);42}"
+fixture scopeEntry "$enumScope
+fn main()->Scope{Replay()}"
+fixture optionalOptional "$enumScope
+enum Maybe{Missing,Present(s:Scope)}
+fn probe(x:Maybe)->Int {42}
+fn main()->Int{probe(Present(Replay()))}"
+fixture wrongPayload 'enum Maybe{Missing,Present(value:Int)}
+fn probe(x:Maybe)->Int {42}
+fn main()->Int{probe(Present(1))}'
+fixture unsupportedCase "$enumScope
+fn probe(x:Scope)->Int{cases(x,Live(_),1,_,2)}
+fn main()->Int{probe(Replay())}"
+fixture computedBinder "$enumScope
+fn probe(x:Scope)->Scope{x}
+fn main()->Int needs {State}{
+    let k=fresh_resource();
+    cases(probe(Live(k)),Live(id),if id==k{42}else{0},Replay(),0)
+}"
+
 reject() {
     local id=$1 expected=$2
     if "$compiler" build --target "$target" --entry Reject.main \
@@ -200,6 +246,18 @@ for target do
         cat "$work/out" "$work/err" >&2
         exit 1
     fi
+    "$compiler" run --target "$target" --entry ScopeTrace.main \
+        "$base/../../../stdlib/resources/pool_protocol.rs.wvl" \
+        "$work/actual.rs.wvl" "$base/scope.rs.wvl" >"$work/out"
+    printf '17\n42\n' >"$work/expected"
+    diff -u "$work/expected" "$work/out"
+    reject forged 'expected ResourceId'
+    reject naked 'expected ResourceId'
+    reject missingReplay 'non-exhaustive case analysis'
+    reject repeatedLive 'unreachable arm'
+    reject leaks 'unknown value'
+    reject reuseScope 'duplicate linear use'
+    reject scopeEntry 'expected an exported nullary entry'
     for id in duplicate moved twice sameCall ownerUse updateMoved; do
         reject "$id" 'duplicate linear use'
     done
@@ -239,9 +297,13 @@ for target do
         reject "$id" 'expected an exported nullary entry'
     done
     if [[ "$target" != js ]]; then
+        reject optionalOptional 'unsupported signature'
+        reject wrongPayload 'unsupported signature'
+        reject unsupportedCase 'unsupported operation switch'
+        reject computedBinder 'unsupported operation switch'
         for id in borrowed once record nestedStruct cyclic variant; do
             reject "$id" 'unsupported signature'
         done
     fi
-    echo "$target linear transfer, scalar views, record updates and rejection checks passed"
+    echo "$target linear transfer, scalar views, records, scopes and rejection checks passed"
 done

@@ -196,7 +196,8 @@ fn instruction(p: Procedure, table: FlagsByName, op: Op, mode: Support) -> Text
                 || (value == "print" && Regs_len(Op_inputs(op)) == 1)
                 || (
                 Support_identities(mode) && k == "call0"
-                    && value == "fresh_resource" && Ty_name(ty) == "ResourceId"
+                    && (value == "fresh_resource" || value == "@replay")
+                    && Ty_name(ty) == "ResourceId"
                     && Regs_len(Op_inputs(op)) == 0
             )
                 || (

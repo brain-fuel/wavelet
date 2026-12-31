@@ -1,0 +1,58 @@
+module ScopeTrace
+
+import PoolScope (
+    Scope,
+    sameScope
+)
+
+export
+    main
+
+struct Box
+{
+    value: Scope
+}
+
+type Handle = linear Scope
+type View = borrow Scope
+
+fn claim(holder: Handle, key: ResourceId) -> Bool
+{
+    cases(consume(holder), Live(token), token == key, Replay(), false)
+}
+
+fn check(scope: View, key: ResourceId) -> Bool
+{
+    cases(read(scope), Replay(), false, Live(token), key == token)
+}
+
+fn fresh() -> Scope needs { Console, State }
+{
+    let effect = print(17);
+    Live(fresh_resource())
+}
+
+fn main() -> Int needs { Console, State }
+{
+    let x = fresh_resource();
+    let y = fresh_resource();
+    let first = Live(x);
+    let second = Live(y);
+    let plain = Replay();
+    let empty = Box(plain);
+    let copy = with_Box_value(empty, first);
+    let selected = cases(fresh(), Replay(), false, Live(_), true);
+    if selected && sameScope(plain, Replay()) && !sameScope(first, plain)
+        && !sameScope(plain, first) && !sameScope(first, second)
+        && sameScope(first, Live(x)) && !claim(linear(plain), x)
+        && claim(linear(first), x) && !check(borrow(second), x)
+        && check(borrow(first), x) && sameScope(Box_value(copy), first)
+        && sameScope(Box_value(empty), plain)
+    {
+        42
+    }
+    else
+    {
+        0
+    }
+}

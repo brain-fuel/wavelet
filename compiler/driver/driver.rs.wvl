@@ -509,12 +509,60 @@ fn scalarRecord(src: Source, w: World, n: Node, r: Records) -> Records
                 Records_getters(r),
                 path,
                 join(key, "_", Node_value(child(n, 0)))
-            )
+            ),
+            Records_scopes(r)
         )
     }
     else
     {
         r
+    }
+}
+
+// An optional identity can reserve a private empty marker. Require a
+// direct ResourceId field, never a wrapper that may itself be empty.
+fn scalarScope(src: Source, w: World, n: Node, r: Records) -> Records
+{
+    let path = join(unit_name(src), ".", Node_value(n));
+    let a = Globals_get(World_globals(w), Node_value(child(n, 0)));
+    let b = Globals_get(World_globals(w), Node_value(child(n, 1)));
+    if Ty_name(result_type(a)) == path && Ty_name(result_type(b)) == path
+        && (optionalIdentity(a, b) || optionalIdentity(b, a))
+    {
+        Records(
+            NamesByOp_put(Records_carriers(r), path, "ResourceId"),
+            Records_getters(r),
+            NameSet_insert(Records_scopes(r), path)
+        )
+    }
+    else
+    {
+        r
+    }
+}
+
+fn optionalIdentity(empty: Ty, full: Ty) -> Bool
+{
+    Args_len(Ty_args(empty)) == 0 && Args_len(Ty_args(full)) == 1
+        && scalarPayload(Args_get(Ty_args(full), 0)) == "ResourceId"
+}
+
+fn scalarDeclaration(src: Source, w: World, n: Node, r: Records) -> Records
+{
+    if Node_tag(n) == "struct" && shape(n) == 1
+    {
+        scalarRecord(src, w, n, r)
+    }
+    else
+    {
+        if Node_tag(n) == "enum" && shape(n) == 2
+        {
+            scalarScope(src, w, n, r)
+        }
+        else
+        {
+            r
+        }
     }
 }
 
@@ -526,19 +574,7 @@ fn localRecords(src: Source, w: World, i: Int, r: Records) -> Records
     }
     else
     {
-        localRecords(
-            src,
-            w,
-            i + 1,
-            if Node_tag(item(src, i)) == "struct" && shape(item(src, i)) == 1
-            {
-                scalarRecord(src, w, item(src, i), r)
-            }
-            else
-            {
-                r
-            }
-        )
+        localRecords(src, w, i + 1, scalarDeclaration(src, w, item(src, i), r))
     }
 }
 

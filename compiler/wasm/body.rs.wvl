@@ -111,13 +111,20 @@ fn runtime_call(out: Buffer, frame: Frame, key: Text) -> Buffer needs { State }
     let label = linked(Frame_procedure(frame), key);
     if label == ""
     {
-        if key == "fresh_resource"
+        if key == "@replay"
         {
-            fresh(out, Frame_base(frame))
+            constant(out, 0)
         }
         else
         {
-            builtin(out, Frame_procedure(frame), key)
+            if key == "fresh_resource"
+            {
+                fresh(out, Frame_base(frame))
+            }
+            else
+            {
+                builtin(out, Frame_procedure(frame), key)
+            }
         }
     }
     else

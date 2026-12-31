@@ -360,7 +360,8 @@ fn identities(t: Text) -> Text
             "type w_resource struct{ _ byte }\nfunc w_fresh_resource()\
 | *w_resource { return new(w_resource) }\n",
             "w_fresh_resource() -> erlang:make_ref().\n",
-            "function w_fresh_resource():symbol { return Symbol(); }\n"
+            "const w_replay:symbol=Symbol();\nfunction w_fresh_resource():symbo\
+|l { return Symbol(); }\n"
         )
     }
 }

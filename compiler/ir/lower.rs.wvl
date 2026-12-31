@@ -47,7 +47,8 @@ export
 struct Records
 {
     carriers: NamesByOp,
-    getters: NamesByOp
+    getters: NamesByOp,
+    scopes: NameSet
 }
 
 struct Plan
@@ -56,12 +57,13 @@ struct Plan
     types: Args,
     optimize: Bool,
     records: Records,
-    links: NamesByOp
+    links: NamesByOp,
+    aliases: NamesByOp
 }
 
 fn noRecords() -> Records
 {
-    Records(NamesByOp_empty(), NamesByOp_empty())
+    Records(NamesByOp_empty(), NamesByOp_empty(), NameSet_empty())
 }
 
 fn recordValue(records: Records, t: Ty) -> Ty
@@ -250,20 +252,53 @@ fn advance(s: State, k: Int) -> State
     with_State_cursor(s, State_cursor(s) + k)
 }
 
+fn variable(env: Plan, k: Text) -> Text
+{
+    let aliases = Plan_aliases(env);
+    if NamesByOp_has(aliases, k)
+    {
+        NamesByOp_get(aliases, k)
+    }
+    else
+    {
+        k
+    }
+}
+
+fn operationName(env: Plan, n: Node, raw: Ty) -> Text
+{
+    let key = Node_value(n);
+    if Node_tag(n) == "var"
+    {
+        variable(env, key)
+    }
+    else
+    {
+        if Node_tag(n) == "call" && arity(n) == 0
+            && NameSet_has(Records_scopes(Plan_records(env)), Ty_name(raw))
+            && NameSet_has(World_constructors(Plan_world(env)), key)
+        {
+            "@replay"
+        }
+        else
+        {
+            key
+        }
+    }
+}
+
 fn emit(env: Plan, n: Node, first: Int, step: Step) -> State
 {
     let s = Step_state(step);
     let w = Plan_world(env);
-    let t = recordValue(
-        Plan_records(env),
-        erased(Args_get(Plan_types(env), State_cursor(s)))
-    );
+    let raw = erased(Args_get(Plan_types(env), State_cursor(s)));
+    let t = recordValue(Plan_records(env), raw);
     let code = State_code(s);
     let args = Step_inputs(step);
     let op = opcode(w, n, Node_tag(n), t, code, args);
     let item = Op(
         op,
-        Node_value(n),
+        operationName(env, n, raw),
         args,
         Step_tests(step),
         t,
@@ -348,7 +383,130 @@ fn unary(env: Plan, n: Node, first: Int, s: State, replacement: Text) -> State
     }
 }
 
+// Bind the payload only inside its matching arm. Reusing a checked
+// local cannot repeat evaluation or expose the private empty marker.
+// For a computed subject without a payload binder evaluate it once.
+fn sourceLocal(env: Plan, n: Node) -> Text
+{
+    if Node_tag(n) == "var"
+    {
+        variable(env, Node_value(n))
+    }
+    else
+    {
+        if Node_tag(n) == "call" && arity(n) == 1
+            && wrapper(Plan_world(env), Node_value(n))
+        {
+            sourceLocal(env, operand_at(n, 0))
+        }
+        else
+        {
+            ""
+        }
+    }
+}
+
+fn scopePattern(env: Plan, pat: Node, subject: Node) -> Bool
+{
+    let globals = World_globals(Plan_world(env));
+    Node_tag(pat) == "call" && Globals_has(globals, Node_value(pat))
+        && NameSet_has(
+        Records_scopes(Plan_records(env)),
+        Ty_name(result_type(Globals_get(globals, Node_value(pat))))
+    )
+        && (
+        arity(pat) == 0 || Node_value(operand_at(pat, 0)) == "_"
+            || sourceLocal(env, subject) != ""
+    )
+}
+
+fn scopeCase(env: Plan, n: Node) -> Bool
+{
+    arity(n) == 5 && is_switch(Plan_world(env), n)
+        && scopePattern(env, operand_at(n, 1), operand_at(n, 0))
+        && scopePattern(env, operand_at(n, 3), operand_at(n, 0))
+}
+
+fn armPlan(env: Plan, n: Node, i: Int) -> Plan
+{
+    let pat = operand_at(n, i);
+    if arity(pat) == 1 && Node_value(operand_at(pat, 0)) != "_"
+    {
+        with_Plan_aliases(
+            env,
+            NamesByOp_put(
+                Plan_aliases(env),
+                Node_value(operand_at(pat, 0)),
+                sourceLocal(env, operand_at(n, 0))
+            )
+        )
+    }
+    else
+    {
+        env
+    }
+}
+
+fn scopeTest(n: Node, first: Int, s: State) -> State
+{
+    let marker = Op(
+        "call0",
+        "@replay",
+        Regs_empty(),
+        Tests_empty(),
+        named("ResourceId"),
+        size(s),
+        Node_line(n),
+        Node_column(n)
+    );
+    let args = Regs_push(append_arg(s, Regs_empty()), size(s));
+    let kind = if arity(operand_at(n, 1)) == 0
+    {
+        "==ResourceId"
+    }
+    else
+    {
+        "!=ResourceId"
+    };
+    let test = Op(
+        kind,
+        "",
+        args,
+        Tests_empty(),
+        named("Bool"),
+        first,
+        Node_line(n),
+        Node_column(n)
+    );
+    with_State_code(s, Ops_push(Ops_push(State_code(s), marker), test))
+}
+
+fn lowerScope(env: Plan, n: Node, s: State) -> State
+{
+    let value = lower_expr(env, operand_at(n, 0), s);
+    let test = scopeTest(n, size(s), value);
+    let left = lower_expr(armPlan(env, n, 1), operand_at(n, 2), test);
+    let right = lower_expr(armPlan(env, n, 3), operand_at(n, 4), left);
+    let args = append_arg(
+        right,
+        append_arg(left, append_arg(test, Regs_empty()))
+    );
+    emit(env, with_Node_tag(n, "if"), size(s), Step(right, args, Tests_empty()))
+}
+
 fn lower_expr(env: Plan, n: Node, s: State) -> State
+{
+    if scopeCase(env, n)
+    {
+        lowerScope(env, n, s)
+    }
+    else
+    {
+        ordinary(env, n, s)
+    }
+}
+
+fn ordinary(env: Plan, n: Node, s: State) -> State
 {
     let replacement = if Plan_optimize(env)
     {
@@ -452,7 +610,8 @@ fn lowerRecords(
         Environment_types(source),
         Environment_optimize(source),
         records,
-        links
+        links,
+        NamesByOp_empty()
     );
     let initial = State(Ops_empty(), 0, Roots_empty());
     let pre = phase(env, n, "requires", 0, initial);
