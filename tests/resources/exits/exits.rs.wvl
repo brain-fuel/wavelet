@@ -1,0 +1,100 @@
+module Exits
+grants
+
+export
+    main,
+    child,
+    post,
+    decode,
+    rejected,
+    revoked,
+    overlap
+
+// Ownership crosses a return. Closing this stream in the helper would
+// invalidate a caller's legitimate read.
+fn handoff() -> Reader needs { Streams }
+{
+    reader("input")
+}
+
+fn main() -> Int needs { Files, Streams }
+{
+    let input = handoff();
+    let tree = directory("tree");
+    let source = open_source(tree, "part");
+    let out = writer("out");
+    let first = write_all(out, read_all_bytes(source));
+    let release = close_reader(source);
+    first + write_all(out, read_all_bytes(input))
+}
+
+// A nonzero child exit is data. A missing executable throws at launch.
+fn child() -> Int needs { Process, Streams }
+{
+    let input = handoff();
+    let move = tool("move");
+    let result = launch(move, arguments(), read_all_bytes(input));
+    child_status(result)
+}
+
+fn verify(n: Int) -> Int
+    ensures
+    {
+        result == 0
+    }
+{
+    n
+}
+
+fn post() -> Int needs { Streams }
+{
+    let input = handoff();
+    let out = writer("out");
+    verify(write_all(out, read_all_bytes(input)))
+}
+
+// Short-circuit at EOF or throw on invalid bytes while a handle is live.
+fn decode() -> Int needs { Streams }
+{
+    let payload = read_all_bytes(handoff());
+    if byte_len(payload) == 0
+    {
+        0
+    }
+    else
+    {
+        text_len(decode_utf8(payload))
+    }
+}
+
+fn rejected() -> Int needs { Files, Streams }
+{
+    let input = handoff();
+    let tree = directory("tree");
+    let source = open_source(tree, "part");
+    let missing = open_source(tree, "../input");
+    byte_len(read_all_bytes(missing))
+}
+
+fn revoked() -> Int needs { Files, Streams }
+{
+    let input = handoff();
+    let tree = directory("tree");
+    let first = open_source(tree, "part");
+    let second = open_source(tree, "next");
+    let stop = revoke_directory(tree);
+    byte_len(read_all_bytes(input))
+}
+
+fn forbidden(a: Reader, b: Reader) -> Int needs { Streams }
+{
+    let out = writer("out");
+    write_all(out, read_all_bytes(a)) + write_all(out, read_all_bytes(b))
+}
+
+fn overlap() -> Int needs { Streams }
+{
+    let a = handoff();
+    let b = reader(text_concat("in", "put"));
+    forbidden(a, b)
+}
