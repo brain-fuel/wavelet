@@ -1,0 +1,61 @@
+module TaskChecks
+
+import ResourcePool (
+    Owner,
+    Lease,
+    Task,
+    Dispatch,
+    openQueue,
+    submit,
+    settle,
+    complete,
+    claimTask,
+    inspectQueue,
+    finishQueue,
+    stopQueue
+)
+
+export
+    main
+
+fn worker(t: Lease, o: Owner, task: Task) -> Int needs { State }
+{
+    let busy = submit(o, 2);
+    let ignored = settle(busy, t, true);
+    let next = complete(ignored, task, true);
+    inspectQueue(next, recipient)
+}
+
+fn failed(o: Owner, task: Task) -> Int needs { State }
+{
+    let waiting = submit(o, 3);
+    let closed = finishQueue(complete(waiting, task, false));
+    if Dispatch_stopped(closed) && Dispatch_status(closed) == "retired"
+        && Dispatch_held(closed) == 0 && Dispatch_waiting(closed) == 0
+    {
+        42
+    }
+    else
+    {
+        0
+    }
+}
+
+fn recipient(o: Owner, event: Dispatch) -> Int needs { State }
+    requires
+    {
+        Dispatch_id(event) == 2 && Dispatch_status(event) == "granted"
+    }
+{
+    claimTask(o, failed)
+}
+
+fn start(o: Owner, event: Dispatch) -> Int needs { State }
+{
+    claimTask(o, worker(Dispatch_ticket(event)))
+}
+
+fn main() -> Int needs { State }
+{
+    inspectQueue(submit(openQueue(1, 1, 1), 1), start)
+}

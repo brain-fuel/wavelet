@@ -1,0 +1,29 @@
+module Bindings
+
+import PoolProtocol (
+    receiptDecision,
+    canComplete,
+    handoffDecision,
+    granted
+)
+
+export
+    bind_canSettle,
+    bind_mayReuse
+
+fn bind_canSettle(
+    same: Bool,
+    stamp: Int,
+    generation: Int,
+    assigned: Bool,
+    worker: Bool
+) -> Bool
+{
+    let decision = receiptDecision(same, 1, 0, stamp, generation, true);
+    canComplete(decision, assigned, worker)
+}
+
+fn bind_mayReuse(generation: Int, clean: Bool, stopped: Bool) -> Bool
+{
+    handoffDecision(generation, !clean, stopped, 1) == granted()
+}

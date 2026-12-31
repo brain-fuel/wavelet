@@ -4,6 +4,11 @@ import PoolProtocol (
     sameIdentity,
     checkoutDecision,
     handoffDecision,
+    freshRequest,
+    keepWaiting,
+    canComplete,
+    retirementStamp,
+    retiredCount,
     receiptDecision,
     shutdownDecision,
     remaining,
@@ -134,10 +139,22 @@ fn handoff() -> Bool
         && handoffDecision(1, false, false, 0) == returned()
 }
 
+fn recovery() -> Bool
+{
+    let final = 9223372036854775807;
+    freshRequest(3, 4) && !freshRequest(3, 3) && !freshRequest(final, 1)
+        && !keepWaiting(2, 2) && keepWaiting(3, 2)
+        && canComplete(returned(), true, true)
+        && !canComplete(returned(), true, false)
+        && !canComplete(stale(), true, true) && retiredCount(0, 1) == 1
+        && retiredCount(1, final) == 1
+        && checkoutDecision(2, 0, 1, false, 1, retirementStamp()) == exhausted()
+}
+
 fn main() -> Int needs { State }
 {
     if schedule(fresh_resource(), fresh_resource()) && limits() && boundary()
-        && handoff()
+        && handoff() && recovery()
     {
         42
     }

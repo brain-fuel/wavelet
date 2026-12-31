@@ -44,6 +44,17 @@ reject() {
     fi
     grep -Fq "$2" log || { cat log >&2; exit 1; }
 }
+# Ensure the new obligations reject weakened task and admission checks.
+sed 's/assigned == task/true/' "$src" > loose.rs.wvl
+"$wvl" web PoolProtocol loose.rs.wvl -o loose.mjs
+reject loose.mjs 'counterexample: only matching ownership completes'
+sed 's/request > latest/request >= latest/' "$src" > duplicate.rs.wvl
+"$wvl" web PoolProtocol duplicate.rs.wvl -o duplicate.mjs
+reject duplicate.mjs 'counterexample: admission preserves withdrawal'
+sed 's/nextRetired(afterReturn, returned(), 9223372036854775807)/afterReturn/' \
+    "$src" > missing.rs.wvl
+"$wvl" web PoolProtocol missing.rs.wvl -o missing.mjs
+reject missing.mjs 'counterexample: quarantine preserves slot counts'
 # Exercise failure modes independently of the pool's expected answer.
 sed '/^    requires$/,/^    }$/d' "$src" > unconstrained.rs.wvl
 "$wvl" web PoolProtocol unconstrained.rs.wvl -o unconstrained.mjs

@@ -14,7 +14,10 @@ function reference(node) {
     assert(match, 'foreign function')
     return match[1]
 }
-const contracts = {handoffDecision: 1, remaining: 1, nextStamp: 2, nextHeld: 1, nextRetired: 1}
+const contracts = {
+    handoffDecision: 1, remaining: 1, nextStamp: 2, nextHeld: 1,
+    nextRetired: 1, retiredCount: 1
+}
 for (const stmt of tree.body) {
     const e = stmt.expression
     if (e?.type !== 'AssignmentExpression' || e.left.object?.name !== 'M') continue
@@ -121,9 +124,11 @@ const header = `
 (declare-const replay Bool)
 (declare-const returning Bool)
 (declare-const retire Bool)
+(declare-const assigned Bool)
+(declare-const task Bool)
 (declare-const waiting Int)
 (assert ${inRange('waiting')})
-${['c','h','r','i','n','g'].map(k => '(declare-const ' + k + ' Int)\n(assert ' + inRange(k) + ')').join('\n')}
+${['c','h','r','i','n','g','candidate','withdrawn','latest'].map(k => '(declare-const ' + k + ' Int)\n(assert ' + inRange(k) + ')').join('\n')}
 (assert (and (>= h 0) (>= r 0) (<= (+ h r) c)))
 (assert (>= n (- ${max})))
 `
@@ -144,7 +149,7 @@ function prove(name, assumptions, goal) {
     const script = premise + '(check-sat)\n' + negation + '(check-sat)\n'
     const answers = solve(script)
     if (answers === 'sat\nsat') {
-        const model = solve(script + '(get-value (c h r i n g stopped replay returning a b))\n')
+        const model = solve(script + '(get-value (c h r i n g stopped replay returning a b candidate withdrawn latest))\n')
         assert(model.startsWith('sat\nsat\n(('))
         console.error('counterexample: ' + name + ' ' + model.slice(8).replace(/\s+/g,' '))
         process.exit(1)
@@ -214,5 +219,83 @@ prove('atomic return and reissue',
     const old = f('receiptDecision','true','c','i',stamp,'g','true')
     return `(and (= ${give} ${f('granted')}) (= ${held} h)
       (= ${stamp} (+ n 1)) (= ${old} ${f('stale')}))`
+})
+// The representation invariant splits out one arbitrary slot. A step
+// changes only that slot, so the counts for all other slots must be
+// identical before and after. This avoids enumerating pool capacities.
+const heldAt = n => `(ite (> ${n} 0) 1 0)`
+const retiredAt = n => `(ite (= ${n} (- ${max})) 1 0)`
+const elsewhere = (n, h, r) => [
+    `(- ${h} ${heldAt(n)})`, `(- ${r} ${retiredAt(n)})`
+]
+function invariant(n, h, r) {
+    const [otherHeld, otherRetired] = elsewhere(n,h,r)
+    return `(and (<= 0 ${otherHeld}) (<= 0 ${otherRetired})
+        (< (+ ${otherHeld} ${otherRetired}) c)
+        (<= (- ${max}) ${n} ${max}) (<= 0 ${h}) (<= 0 ${r})
+        (<= (+ ${h} ${r}) c))`
+}
+const before = invariant('n','h','r')
+function preserves(n,h,r) {
+    const [a,b] = elsewhere('n','h','r')
+    const [x,y] = elsewhere(n,h,r)
+    return `(and ${invariant(n,h,r)} (= ${a} ${x}) (= ${b} ${y}))`
+}
+prove('empty slot base','(> c 0)', () => invariant('0','0','0'))
+prove('admission preserves slot counts',`(and ${valid} ${before})`, () => {
+    const d = request()
+    const n = f('nextStamp','n',d)
+    return preserves(n, f('nextHeld','h',d), f('nextRetired','r',d,n))
+})
+const ready = `(and ${queue} ${before})`
+const returnState = () => {
+    const d = receipt('a','true')
+    return [f('nextStamp','n',d), f('nextHeld','h',d),
+        f('nextRetired','r',d,'n')]
+}
+prove('return preserves slot counts',ready,() => preserves(...returnState()))
+prove('reissue preserves slot counts',
+    `(and ${ready} (< n ${max}) (not retire) (not stopped) (> waiting 0))`, () => {
+    const [stamp,held,retired] = returnState()
+    const d = handoff()
+    const n = f('nextStamp',stamp,d)
+    return preserves(n,f('nextHeld',held,d),f('nextRetired',retired,d,n))
+})
+prove('quarantine preserves slot counts',
+    `(and ${ready} (or retire (= n ${max})))`, () => {
+    const [,h,r] = returnState()
+    const n = f('retirementStamp')
+    const count = f('retiredCount',r,'n')
+    return `(and (= ${handoff()} ${f('exhausted')})
+        (= ${count} (+ r 1)) ${preserves(n,h,count)})`
+})
+prove('only matching ownership completes','true', () => {
+    const d = receipt('b','true')
+    const may = f('canComplete',d,'assigned','task')
+    return `(= ${may} (and (= a b) ${valid} (> g 0) (= n g) (= assigned task)))`
+})
+// Once an ID is withdrawn, the queue of remaining IDs excludes it
+// and its high water mark dominates it. Test an arbitrary candidate
+// rather than a fixed-length vector. Push and filter are the only ways
+// to construct a nonempty queue in ResourcePool.
+const removed = '(and (> withdrawn 0) (<= withdrawn latest))'
+prove('withdrawal removes exactly the selected id', removed, () =>
+    `(= ${f('keepWaiting','candidate','withdrawn')} (distinct candidate withdrawn))`)
+prove('admission preserves withdrawal', removed, () => {
+    const accept = f('freshRequest','latest','candidate')
+    const high = `(ite ${accept} candidate latest)`
+    return `(and (= ${accept} (> candidate latest)) (>= ${high} withdrawn)
+        (=> ${accept} (distinct candidate withdrawn)))`
+})
+// A later waiter cannot lose its place to any newly admitted id.
+// Project an ordered queue to its head and any one of its successors.
+prove('handoff preserves a successor ahead of a new arrival',
+    '(and (< 0 i candidate) (<= candidate latest) (> withdrawn latest))', () => {
+    const old = f('keepWaiting','i','i')
+    const survives = f('keepWaiting','candidate','i')
+    const admit = f('freshRequest','latest','withdrawn')
+    const repeated = f('freshRequest','withdrawn','i')
+    return `(and (not ${old}) ${survives} ${admit} (not ${repeated})
+        (< candidate withdrawn))`
 })
 assert.deepEqual(used, new Set(defs.keys()), 'unverified function')

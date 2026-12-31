@@ -1,0 +1,40 @@
+unit resources.completion
+
+canSettle of type Bool -> Int32 -> Int32 -> Bool -> Bool -> Bool
+mayReuse of type Int32 -> Bool -> Bool -> Bool
+
+law "|Only the holder of the completion obligation can return a slot| is
+  definition:
+    for all (key of type UInt16) (assigned of type Bool) =>
+      let n = Int32 key + 1 in
+        canSettle true n n assigned assigned and not (canSettle true n n
+          assigned (not assigned))
+      end let
+    end for all
+  end definition
+end law
+
+law "|A matching worker cannot complete a foreign or stale lease| is
+  definition:
+    for all (key of type UInt16) (assigned of type Bool) =>
+      let n = Int32 key + 1 in
+        not (canSettle false n n assigned assigned) and not (canSettle true (n +
+          1) n assigned assigned) and not (canSettle true (0 - n) n assigned
+          assigned)
+      end let
+    end for all
+  end definition
+end law
+
+law "|Only acknowledged cleanup may hand a slot to a pending request| is
+  definition:
+    for all (key of type UInt16) =>
+      let n = Int32 key + 1 in
+        mayReuse n true false and not (mayReuse n false false) and not (mayReuse
+          n true true) and not (mayReuse n false true)
+      end let
+    end for all
+  end definition
+end law
+
+end unit

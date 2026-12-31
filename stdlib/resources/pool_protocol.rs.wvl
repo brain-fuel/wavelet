@@ -4,6 +4,11 @@ export
     sameIdentity,
     checkoutDecision,
     handoffDecision,
+    freshRequest,
+    keepWaiting,
+    canComplete,
+    retirementStamp,
+    retiredCount,
     receiptDecision,
     shutdownDecision,
     remaining,
@@ -300,5 +305,44 @@ fn handoffDecision(generation: Int, retire: Bool, stopped: Bool, waiting: Int)
         {
             granted()
         }
+    }
+}
+
+// Request numbers are unique within an opening. A cancelled waiter
+// cannot be resubmitted with the same request number.
+fn freshRequest(latest: Int, request: Int) -> Bool
+{
+    request > latest
+}
+
+fn keepWaiting(candidate: Int, withdrawn: Int) -> Bool
+{
+    candidate != withdrawn
+}
+
+fn canComplete(code: Int, assigned: Bool, task: Bool) -> Bool
+{
+    code == returned() && assigned == task
+}
+
+fn retirementStamp() -> Int
+{
+    -9223372036854775807
+}
+
+// The ordinary return already counted an exhausted final generation.
+fn retiredCount(afterReturn: Int, generation: Int) -> Int
+    requires
+    {
+        afterReturn >= 0 && generation > 0
+    }
+{
+    if generation == 9223372036854775807
+    {
+        afterReturn
+    }
+    else
+    {
+        nextRetired(afterReturn, returned(), 9223372036854775807)
     }
 }

@@ -4,6 +4,11 @@ import PoolProtocol (
     sameIdentity,
     checkoutDecision,
     handoffDecision,
+    freshRequest,
+    keepWaiting,
+    canComplete,
+    retirementStamp,
+    retiredCount,
     receiptDecision,
     shutdownDecision,
     nextHeld,
@@ -36,6 +41,10 @@ export
     modelQueue,
     Dispatch,
     Listener,
+    Task,
+    Worker,
+    claimTask,
+    complete,
     submit,
     cancel,
     settle,
@@ -88,6 +97,8 @@ struct Report
 }
 
 type Requests = Vec<Int>
+type Claims = Map<Int,
+    Int>
 
 // Negative limit denotes manual slot selection. A queued pool uses
 // positive, increasing request numbers, unique for the pool lifetime.
@@ -96,7 +107,8 @@ struct Queue
     limit: Int,
     latest: Int,
     current: Int,
-    pending: Requests
+    pending: Requests,
+    claims: Claims
 }
 
 struct Dispatch
@@ -127,6 +139,13 @@ enum Access
 }
 
 type Owner = once fn(Access) -> State
+
+// The task owns completion for a particular pool, slot and generation.
+// Only this module can invoke its private one-use continuation.
+type Task = once fn(Access) -> Proof
+
+type Work = linear Proof
+type Worker = fn(Owner, Task) -> Int needs State
 
 type Token = linear State
 type Listener = fn(Owner, Dispatch) -> Int needs State
@@ -223,7 +242,7 @@ fn initial(id: Key, capacity: Int, limit: Int) -> Owner
             capacity,
             0,
             Stamps_empty(),
-            Queue(limit, 0, 0, Requests_empty()),
+            Queue(limit, 0, 0, Requests_empty(), Claims_empty()),
             Report("ready", 0, false, blank())
         )
     )
@@ -510,7 +529,10 @@ fn pending(s: State) -> Requests
 fn event(s: State, id: Int, xs: Requests) -> State
 {
     let q = State_queue(s);
-    with_State_queue(s, Queue(Queue_limit(q), Queue_latest(q), id, xs))
+    with_State_queue(
+        s,
+        Queue(Queue_limit(q), Queue_latest(q), id, xs, Queue_claims(q))
+    )
 }
 
 fn available(s: State, i: Int) -> Int
@@ -581,7 +603,7 @@ fn submit(owner: Owner, id: Int) -> Owner
     }
     else
     {
-        if id <= Queue_latest(State_queue(s))
+        if !freshRequest(Queue_latest(State_queue(s)), id)
         {
             note(next, "invalid")
         }
@@ -607,7 +629,7 @@ fn without(xs: Requests, id: Int, i: Int, kept: Requests) -> Requests
 fn copyNext(xs: Requests, id: Int, i: Int, kept: Requests) -> Requests
 {
     let v = Requests_get(xs, i);
-    let next = if v == id
+    let next = if !keepWaiting(v, id)
     {
         kept
     }
@@ -664,17 +686,8 @@ fn stopQueue(owner: Owner) -> Owner
 // generation cannot retire the current holder.
 fn quarantine(s: State, ticket: Lease) -> Owner
 {
-    let last = 9223372036854775807;
-    let xs = Stamps_put(State_stamps(s), slotOf(ticket), -last);
-    // changed already counted retirement at the last generation.
-    let count = if generation(ticket) == last
-    {
-        State_retired(s)
-    }
-    else
-    {
-        nextRetired(State_retired(s), returned(), last)
-    };
+    let xs = Stamps_put(State_stamps(s), slotOf(ticket), retirementStamp());
+    let count = retiredCount(State_retired(s), generation(ticket));
     let state = with_State_retired(with_State_stamps(s, xs), count);
     if count == State_capacity(s)
     {
@@ -721,18 +734,70 @@ fn handoff(s: State, slot: Int, xs: Requests) -> Owner
     assign(event(s, id, rest), slot)
 }
 
+fn claimed(s: State, t: Lease) -> Bool
+{
+    let xs = Queue_claims(State_queue(s));
+    let slot = slotOf(t);
+    Claims_has(xs, slot) && Claims_get(xs, slot) == generation(t)
+}
+
+fn unlockTask(w: Work, key: Access) -> Proof
+{
+    consume(w)
+}
+
+fn delegate(s: State, next: Worker) -> Int needs { State }
+    requires
+    {
+        Report_status(State_last(s)) == "granted"
+    }
+{
+    let t = Report_ticket(State_last(s));
+    let q = State_queue(s);
+    let claims = Claims_put(Queue_claims(q), slotOf(t), generation(t));
+    let state = with_State_queue(s, with_Queue_claims(q, claims));
+    let task = bind(unlockTask, linear(t(Resume())));
+    next(note(state, "assigned"), task)
+}
+
+fn claimTask(owner: Owner, next: Worker) -> Int needs { State }
+{
+    delegate(queued(invoke(owner, Resume())), next)
+}
+
+// A clean acknowledgement permits reuse. Any unknown or failed cleanup
+// permanently quarantines this generation. The slot stamp also rejects
+// duplicate completions from a host outside Wavelet's linear checker.
+fn complete(owner: Owner, task: Task, clean: Bool) -> Owner
+{
+    let proof = invoke(task, Resume());
+    resolve(owner, reveal(proof), !clean, true)
+}
+
 fn settle(owner: Owner, t: Lease, retire: Bool) -> Owner
+{
+    resolve(owner, t, retire, false)
+}
+
+fn resolve(owner: Owner, t: Lease, retire: Bool, task: Bool) -> Owner
 {
     let prior = queued(invoke(owner, Resume()));
     let s = event(prior, 0, pending(prior));
     let code = validate(s, t, stamp(s, slotOf(t)), true);
-    if code == returned()
+    if canComplete(code, claimed(s, t), task)
     {
         give(s, t, retire)
     }
     else
     {
-        note(s, refusal(code))
+        if code == returned()
+        {
+            note(s, "assigned")
+        }
+        else
+        {
+            note(s, refusal(code))
+        }
     }
 }
 
