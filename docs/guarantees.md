@@ -10,7 +10,7 @@ parts currently enforced from the remaining work.
 | Area | Passing checks | Remaining boundary |
 | --- | --- | --- |
 | Linear use | The checker rejects duplicate use, abandonment, inconsistent branches and short-circuit consumption. A one-use function can carry private state. | An explicit linear wrapper around an ordinary value alone cannot prevent copying that value before wrapping or after extraction. |
-| Affine use | Direct aliases of mutable handles and grants are rejected. Binding a returned handle retires possible source names through calls and conditional results. Read-only borrows can be copied. | No general zero-or-one-use type. The transfer check is local to a let binding. It cannot guarantee that two arguments to a call are distinct. There is no general proof of exclusivity across tasks. |
+| Affine use | Direct aliases of mutable handles and grants are rejected. Binding a returned handle retires possible source names through calls and conditional results. Read-only borrows can be copied. | No general zero-or-one-use type. Argument checks reject overlapping local sources. They cannot establish distinct underlying host identities. There is no general proof of exclusivity across tasks. |
 | Authority | Effects are declared on functions. Grant checks cover named reads, exclusive creation, argument lists and revocation. The [inventory](resources.md) tracks host operations. | Effects such as State identify a class of operations. They do not identify the particular resource instance. Raw host imports remain a trust boundary. |
 | Flow | The internal checker validates stack indices, equal branch exits, exclusive arena loans, matching owners and release. | The installed structured runner does not elaborate arbitrary source-level flow declarations. General lenses over paths, joins, suspension and cancellation are open. |
 | Refinements | Contracts check preconditions and postconditions at runtime. Structured LawSpec checks narrowing at declared integer boundaries. | General predicate types, subtyping by implication and static discharge of arbitrary caller obligations are open. |
@@ -51,8 +51,13 @@ these rules.
 
 This check conservatively treats same-type arguments as potential sources,
 including arguments to a function which actually returns a fresh handle.
-It does not infer a callee's implementation, track aliasing of distinct
-arguments, or account for host resources returned under a different type.
+The same analysis rejects [two arguments](../tests/resources/aliases/arguments.rs.wvl)
+that may refer to one mutable handle, even when a helper or a conditional
+selects the handle. Candidates within a single argument can overlap. Two
+distinct handles and a scalar read from either are [allowed](../tests/resources/aliases/distinct.rs.wvl).
+This rule can reject correlated branches that never overlap at runtime.
+It does not infer a callee's implementation or identify the same underlying
+host resource returned by separate acquisitions or under different types.
 An explicit ownership signature and identity tracked across calls are still
 needed.
 

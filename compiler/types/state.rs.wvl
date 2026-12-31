@@ -18,6 +18,7 @@ import TypeData (
     Value,
     named,
     linear_ty,
+    result_type,
     equal,
     contains,
     same_pool
@@ -37,6 +38,7 @@ export
     contract,
     resume,
     unchanged,
+    origins,
     invalid,
     operand
 
@@ -281,4 +283,66 @@ fn unchanged(c: Context, n: Node, pool: NameSet, message: Text) -> Context
 fn operand(n: Node, index: Int) -> Node
 {
     Children_get(Node_children(n), index)
+}
+
+// An argument evaluated for a scalar observation cannot supply the
+// returned handle. Special forms without a declaration are conservative.
+fn may_return(c: Context, k: Text, t: Ty) -> Bool
+{
+    let local = Context_locals(c);
+    let globals = World_globals(Context_world(c));
+    let table = if Globals_has(local, k)
+    {
+        local
+    }
+    else
+    {
+        globals
+    };
+    !Globals_has(table, k) || Ty_kind(Globals_get(table, k)) != "fn"
+        || equal(result_type(Globals_get(table, k)), t)
+}
+
+// Collect candidate identities without consuming the handles. Both
+// assignment and argument checking need the same conservative answer.
+// The same name can occur in multiple arms of a single expression.
+fn origins(c: Context, n: Node, t: Ty, names: Names) -> Names
+{
+    let k = Node_value(n);
+    let locals = Context_locals(c);
+    if Node_tag(n) == "var" && Globals_has(locals, k)
+        && equal(Globals_get(locals, k), t)
+    {
+        Names_push(names, k)
+    }
+    else
+    {
+        if Node_tag(n) == "if"
+        {
+            origins(c, operand(n, 2), t, origins(c, operand(n, 1), t, names))
+        }
+        else
+        {
+            if Node_tag(n) == "call" && may_return(c, k, t)
+            {
+                sources(c, n, t, names, 0)
+            }
+            else
+            {
+                names
+            }
+        }
+    }
+}
+
+fn sources(c: Context, n: Node, t: Ty, names: Names, i: Int) -> Names
+{
+    if i == Children_len(Node_children(n))
+    {
+        names
+    }
+    else
+    {
+        sources(c, n, t, origins(c, operand(n, i), t, names), i + 1)
+    }
 }

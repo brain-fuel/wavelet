@@ -1,0 +1,32 @@
+module Distinct
+
+export
+    main
+
+fn forward(s: Stack) -> Stack
+{
+    s
+}
+
+fn take(a: Stack, b: Stack, n: Int) -> Int needs { State }
+{
+    stack_pop(a) + stack_pop(b) + n
+}
+
+fn main() -> Int needs { State }
+{
+    let a = stack_push(stack_push(stack_new(), 20), 1);
+    let b = stack_push(stack_new(), 21);
+    take(
+        if true
+        {
+            forward(a)
+        }
+        else
+        {
+            a
+        },
+        b,
+        stack_pop(a)
+    )
+}

@@ -1,0 +1,16 @@
+module ArgumentBoundary
+
+export
+    main
+
+fn twoHandles(a: Stack, b: Stack) -> Int needs { State }
+{
+    let filled = stack_push(a, 42);
+    stack_pop(b)
+}
+
+fn main() -> Int needs { State }
+{
+    let s = stack_new();
+    twoHandles(s, s)
+}

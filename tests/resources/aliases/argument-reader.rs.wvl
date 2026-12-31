@@ -1,0 +1,36 @@
+module ReaderArguments
+grants
+
+export
+    main
+
+fn pass(r: Reader) -> Reader
+{
+    r
+}
+
+fn usePair(a: Reader, b: Reader) -> Int needs { Streams }
+{
+    let done = close_reader(a);
+    byte_len(read_all_bytes(b))
+}
+
+fn probe(first: Reader, other: Reader, pick: Bool) -> Int needs { Streams }
+{
+    usePair(
+        pass(first),
+        if pick
+        {
+            other
+        }
+        else
+        {
+            pass(first)
+        }
+    )
+}
+
+fn main() -> Int
+{
+    42
+}

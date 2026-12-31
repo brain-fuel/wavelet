@@ -16,7 +16,6 @@ import TypeData (
     named,
     borrowed,
     transient,
-    equal,
     linear_ty,
     result_type
 )
@@ -28,6 +27,7 @@ import TypeState (
     define,
     contract,
     unchanged,
+    origins,
     operand
 )
 import TypeExpr (
@@ -123,65 +123,26 @@ fn clauses(c: Context, n: Node, result: Ty, phase: Text, i: Int) -> Context
     }
 }
 
-// An argument evaluated for a scalar observation cannot supply the
-// returned handle. Special forms without a declaration are conservative.
-fn may_return(c: Context, k: Text, t: Ty) -> Bool
+fn retire(c: Context, names: Names, i: Int) -> Context
 {
-    let local = Context_locals(c);
-    let globals = World_globals(Context_world(c));
-    let table = if Globals_has(local, k)
-    {
-        local
-    }
-    else
-    {
-        globals
-    };
-    !Globals_has(table, k) || Ty_kind(Globals_get(table, k)) != "fn"
-        || equal(result_type(Globals_get(table, k)), t)
-}
-
-// A new handle can be the very same object as one of the arguments.
-// Invalidate all possible sources of the returned handle, keeping each
-// old name in scope so it cannot be rebound or resolved as a global.
-fn transfer(c: Context, node: Node, t: Ty) -> Context
-{
-    let name = Node_value(node);
-    let locals = Context_locals(c);
-    if Node_tag(node) == "var" && Globals_has(locals, name)
-        && equal(Globals_get(locals, name), t)
-    {
-        with_Context_locals(c, Globals_put(locals, name, named("@moved")))
-    }
-    else
-    {
-        if Node_tag(node) == "if"
-        {
-            transfer(transfer(c, operand(node, 1), t), operand(node, 2), t)
-        }
-        else
-        {
-            if Node_tag(node) == "call" && may_return(c, name, t)
-            {
-                sources(c, node, t, 0)
-            }
-            else
-            {
-                c
-            }
-        }
-    }
-}
-
-fn sources(c: Context, node: Node, t: Ty, i: Int) -> Context
-{
-    if i == size(node)
+    if i == Names_len(names)
     {
         c
     }
     else
     {
-        sources(transfer(c, operand(node, i), t), node, t, i + 1)
+        retire(
+            with_Context_locals(
+                c,
+                Globals_put(
+                    Context_locals(c),
+                    Names_get(names, i),
+                    named("@moved")
+                )
+            ),
+            names,
+            i + 1
+        )
     }
 }
 
@@ -195,7 +156,7 @@ fn assignment(item: Node, v: Value) -> Context
     let source = operand(item, 0);
     let after = if !bad(c) && transient(t) && !borrowed(t)
     {
-        transfer(c, source, t)
+        retire(c, origins(c, source, t, Names_empty()), 0)
     }
     else
     {

@@ -18,6 +18,8 @@ import TypeData (
     named,
     linear_ty,
     transient,
+    borrowed,
+    contains,
     fn_ty,
     result_type,
     same_args
@@ -31,6 +33,7 @@ import TypeState (
     operand,
     capture,
     allow,
+    origins,
     lookup
 )
 
@@ -59,14 +62,67 @@ fn suffix(args: Args, i: Int, result: Args) -> Args
     }
 }
 
+// Compare this argument only with earlier arguments. Two branches of a
+// single conditional may both select the same handle.
+fn conflicts(names: Names, start: Int, i: Int) -> Bool
+{
+    i < start
+        && (
+        contains(names, Names_get(names, i), start)
+            || conflicts(names, start, i + 1)
+    )
+}
+
+fn distinct(c: Context, n: Node, params: Args, seen: Names, i: Int) -> Context
+{
+    if i == Args_len(params) || bad(c)
+    {
+        c
+    }
+    else
+    {
+        inspect_arg(c, n, params, seen, i, Args_get(params, i))
+    }
+}
+
+fn inspect_arg(c: Context, n: Node, params: Args, seen: Names, i: Int, t: Ty) ->
+    Context
+{
+    let item = operand(n, i);
+    let all = if transient(t) && !borrowed(t)
+    {
+        origins(c, item, t, seen)
+    }
+    else
+    {
+        seen
+    };
+    if Names_len(all) > Names_len(seen) && conflicts(all, Names_len(seen), 0)
+    {
+        fail_at(c, item, "overlapping resource arguments")
+    }
+    else
+    {
+        distinct(c, n, params, all, i + 1)
+    }
+}
+
 // A full invocation checks latent effects. A partial records a new function
 // value, preserving those effects and closing over the consumed arguments.
 fn finish(c: Context, n: Node, f: Ty, i: Int, once: Bool, escapes: Bool) ->
     Value
 {
+    let checked = if escapes && i > 1 && i == Args_len(Ty_args(f))
+    {
+        distinct(c, n, Ty_args(f), Names_empty(), 0)
+    }
+    else
+    {
+        c
+    };
     if i == Args_len(Ty_args(f))
     {
-        Value(allow(c, n, Ty_needs(f), 0), result_type(f))
+        Value(allow(checked, n, Ty_needs(f), 0), result_type(f))
     }
     else
     {

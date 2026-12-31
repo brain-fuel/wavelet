@@ -1,0 +1,17 @@
+module Shared
+
+export
+    main
+
+type View = borrow Int
+
+fn sum(a: View, b: View) -> Int
+{
+    read(a) + read(b)
+}
+
+fn main() -> Int
+{
+    let shared = borrow(21);
+    sum(shared, shared)
+}

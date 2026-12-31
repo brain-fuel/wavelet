@@ -19,6 +19,19 @@ rejected() {
         exit 1
     fi
 }
+overlapping() {
+    if [ -n "${WVL_BEFORE_ARGUMENTS:-}" ]; then
+        test "$("$WVL_BEFORE_ARGUMENTS" run "$1")" = 42
+    fi
+    if "$wvl" run "$1" >"$work/out" 2>&1; then
+        echo "accepted overlapping arguments in $1" >&2
+        exit 1
+    fi
+    grep -Fq 'overlapping resource arguments' "$work/out" || {
+        cat "$work/out" >&2
+        exit 1
+    }
+}
 test "$("$wvl" run "$base/allowed.rs.wvl")" = 42
 test "$("$wvl" run "$base/conditional.rs.wvl")" = 42
 rejected "$base/stack.rs.wvl" Stack
@@ -47,6 +60,19 @@ fn main() -> Int
 }
 WVL
     rejected "$work/parameter.rs.wvl" "$name"
+    cat > "$work/overlap.rs.wvl" <<WVL
+module Overlap
+grants
+export main
+fn pass(r: $resource) -> $resource { r }
+fn pair(a: $resource, b: $resource) -> Int { 42 }
+fn inspect(r: $resource, other: $resource) -> Int { pair(r, pass(r)) }
+fn main() -> Int { 42 }
+WVL
+    sed 's/pass(r))/pass(other))/' \
+        "$work/overlap.rs.wvl" > "$work/distinct.rs.wvl"
+    test "$("$wvl" run "$work/distinct.rs.wvl")" = 42
+    overlapping "$work/overlap.rs.wvl"
 done
 test "$("$wvl" run "$base/transfer.rs.wvl")" = 42
 transferred() {
@@ -65,4 +91,8 @@ transferred() {
 transferred indirect s
 transferred from-branch b
 transferred from-reader r
-echo 'Resource alias and transfer checks passed.'
+test "$("$wvl" run "$base/distinct.rs.wvl")" = 42
+test "$("$wvl" run "$base/shared.rs.wvl")" = 42
+overlapping "$base/arguments.rs.wvl"
+overlapping "$base/argument-reader.rs.wvl"
+echo 'Resource alias, transfer and argument checks passed.'
