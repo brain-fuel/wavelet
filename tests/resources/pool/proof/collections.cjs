@@ -40,24 +40,42 @@ assert(append || push === '(xs,v)=>Object.freeze([v,...xs])', 'unsupported vecto
 // verify which key gets updated and which array gets passed to recursion.
 function tree(n) {
     if (n.type === 'Identifier') return n.name
-    if (n.type === 'Literal') return String(n.value)
+    if (n.type === 'Literal') {
+        assert(['boolean','bigint'].includes(typeof n.value))
+        return String(n.value)
+    }
     if (n.type === 'UnaryExpression') return [n.operator,tree(n.argument)]
     if (n.type === 'BinaryExpression') return [n.operator,tree(n.left),tree(n.right)]
     if (n.type === 'ConditionalExpression')
         return ['if',tree(n.test),tree(n.consequent),tree(n.alternate)]
     assert.equal(n.type,'CallExpression')
     const args = n.arguments
+    if (n.callee.type === 'MemberExpression') {
+        assert.equal(code(n.callee),'String.fromCodePoint')
+        assert(args.every(a => a.type === 'Literal' && Number.isInteger(a.value)))
+        return ['label', String.fromCodePoint(...args.map(a => a.value))]
+    }
+    if (n.callee.name === 'v_owner') return ['v_owner',...args.map(tree)]
+    if (n.callee.name === 'BigInt') {
+        assert(args.length === 1 && args[0].type === 'Literal' &&
+            typeof args[0].value === 'string' && /^\d+$/.test(args[0].value))
+        return ['BigInt',args[0].value]
+    }
     if (n.callee.name === 'applyWavelet') {
         assert.equal(args.length,2)
         assert.equal(args[1].type,'ArrayExpression')
         const name = key(args[0])
-        if (name === 'ResourcePool.Claim') {
-            assert.equal(code(fn('Claim')), '(...xs)=>Object.freeze([0,...xs])')
-            assert.equal(args[1].elements.length,3)
+        const arity = new Map([
+            ['ResourcePool.Claim',3],['ResourcePool.Queue',5],
+            ['ResourcePool.Report',4],['ResourcePool.State',6],['ResourcePool.Resume',0]
+        ])
+        if (arity.has(name)) {
+            assert.equal(code(defs.get(name)), '(...xs)=>Object.freeze([0,...xs])')
+            assert.equal(args[1].elements.length,arity.get(name))
         } else assert.equal(defs.get(name).params.length,args[1].elements.length)
         return [name.replace(/^ResourcePool\./,''),...args[1].elements.map(tree)]
     }
-    assert(['BigInt','word'].includes(n.callee.name) && args.length === 1)
+    assert(n.callee.name === 'word' && args.length === 1)
     return [n.callee.name,tree(args[0])]
 }
 function local(name, variable = '$result') {
@@ -73,6 +91,67 @@ function match(name, variable, expected) {
     assert.deepEqual(tree(local(name,variable)),expected,name + ' ' + variable)
 }
 const zero = ['BigInt','0']
+// Connect the scalar dispatch induction to the branches and operands
+// in the web module. Reject changes to these shapes pending review.
+const remaining = ['PoolProtocol.remaining',['State_capacity','v_s'],
+    ['Report_held','v_r'],['State_retired','v_s'],['Report_stopped','v_r']]
+const granted = ['PoolProtocol.granted']
+const returned = ['PoolProtocol.returned']
+const pending = ['pending','v_s']
+const length = ['Requests_len','v_xs']
+const capacity = ['State_capacity','v_s']
+const resume = ['queued',['v_owner',['Resume']]]
+const label = text => ['label',text]
+match('event','v_q',['State_queue','v_s'])
+match('event','$result',['with_State_queue','v_s',['Queue',
+    ['Queue_limit','v_q'],['Queue_latest','v_q'],'v_id','v_xs',['Queue_claims','v_q']]])
+match('submit','v_s',resume)
+match('submit','v_next',['event','v_s','v_id',pending])
+match('submit','$result',['if',['Report_stopped',['State_last','v_s']],
+    ['note','v_next',label('closed')],
+    ['if',['!',['PoolProtocol.freshRequest',['Queue_latest',['State_queue','v_s']],'v_id']],
+        ['note','v_next',label('invalid')],['admit','v_next','v_id']]])
+match('admit','v_q',['State_queue','v_s'])
+match('admit','v_xs',pending)
+match('admit','v_next',['with_State_queue','v_s',['with_Queue_latest','v_q','v_id']])
+match('admit','v_r',['State_last','v_s'])
+match('admit','v_free',remaining)
+match('admit','v_code',['PoolProtocol.admissionDecision','v_free',length,['Queue_limit','v_q']])
+match('admit','$result',['if',['===','v_code',granted],
+    ['assign','v_next',['available','v_next',zero]],
+    ['if',['===','v_code',['PoolProtocol.queueFull']],
+        ['note','v_next',label('full')],
+        ['note',['event','v_next','v_id',['Requests_push','v_xs','v_id']],label('queued')]]])
+match('cancel','v_s',resume)
+match('cancel','v_xs',pending)
+match('cancel','$result',['note',['event','v_s','v_id','v_kept'],'v_status'])
+match('stopped','v_next',['event','v_s',zero,['Requests_empty']])
+match('stopped','$result',['seal',['with_State_last','v_next',
+    ['Report','v_status','v_held','true',['blank']]]])
+match('stopQueue','$result',['stopped','v_s',['if',['===','v_code',['PoolProtocol.draining']],
+    label('draining'),label('closed')]])
+match('give','v_n',['generation','v_t'])
+match('give','v_xs',pending)
+match('give','v_code',['PoolProtocol.handoffDecision','v_n','v_retire',
+    ['Report_stopped',['State_last','v_s']],length])
+match('give','v_released',['changed','v_s','v_t',returned,
+    ['PoolProtocol.nextStamp','v_n',returned]])
+match('give','$result',['if',['===','v_code',['PoolProtocol.exhausted']],
+    ['quarantine','v_released','v_t'],['if',['===','v_code',granted],
+        ['handoff','v_released',['slotOf','v_t'],'v_xs'],['seal','v_released']]])
+match('quarantine','v_count',['PoolProtocol.retiredCount',['State_retired','v_s'],
+    ['generation','v_ticket']])
+match('quarantine','v_state',['with_State_retired',['with_State_stamps','v_s','v_xs'],'v_count'])
+match('quarantine','$result',['if',['===','v_count',capacity],
+    ['stopped','v_state',label('retired')],['note','v_state',label('retired')]])
+match('changed','v_result',['Report','v_status',['PoolProtocol.nextHeld',
+    ['Report_held','v_r'],'v_code'],['Report_stopped','v_r'],'v_t'])
+match('changed','v_retired',['PoolProtocol.nextRetired',['State_retired','v_s'],
+    'v_code',['generation','v_t']])
+match('changed','$result',['State',['State_id','v_s'],capacity,'v_retired',
+    'v_updated',['State_queue','v_s'],'v_result'])
+match('assign','$result',['seal',['changed','v_s','v_ticket',granted,'v_value']])
+
 const start = ['without','v_xs','v_id',zero,['Requests_empty']]
 match('changed','v_updated',
     ['Stamps_put',['State_stamps','v_s'],['slotOf','v_t'],'v_value'])

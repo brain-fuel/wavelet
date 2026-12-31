@@ -68,7 +68,7 @@ These conclusions assume the supervisor uses the current owner, pushes at
 the tail, filters in order and selects the head, as exercised by the
 [queue tests](../../queue/README.md).
 
-The 31 scalar checks include monotone deadline samples, irreversible
+The first 31 scalar checks include monotone deadline samples, irreversible
 expiry and the requirement for a timely clean acknowledgement.
 [Collection checks](collections.cjs) add seven obligations. The checker
 recognizes selected map writes, vector operations, queue filtering and
@@ -77,7 +77,21 @@ as arrays and checks the updated key, preservation of other keys, the
 empty prefix, length and termination, stable order, selection of the
 head and the rank change for a surviving waiter. The queue argument
 assumes unique request numbers, a bounded queue and a successful handoff.
-A rank decrease on handoff gives no bound on time until handoff.
+Eight further checks compose the scalar decisions for admission,
+cancellation, shutdown and validated completion. The induction starts
+with an empty queue. It preserves the queue limit, emptiness on shutdown
+and saturation whenever anyone is waiting. For an arbitrary surviving
+waiter, the number of predecessors plus the number of unretired slots
+decreases on each accepted completion. The maximum initial value is 511.
+This measures completions, with no assumption about the time between them.
+
+The collection checker matches the web module's calls and branches for
+admission, removal, handoff and retirement to the scalar decisions. The
+argument uses the slot count relation above and assumes a valid slot is
+found when capacity is free. It assumes a current serialized owner,
+correct host delivery, a validated receipt and stable queue operations.
+Failed attempts do not count as completions. The [boundary test](../../queue/progress.mjs)
+exercises the maximum through the compiled public API.
 
 These are conditional claims about the recognized code fragments. They do not
 verify map or vector implementations, scheduling code or all possible
@@ -92,7 +106,8 @@ It requires a satisfiable stale-receipt violation and replays that witness
 on both the original and mutated web modules. Further mutations bypass
 task assignment, reuse a request number and omit a retirement increment.
 The checker must find a violation for each. Other controls change the
-deadline guard, reverse queue order or mutate the original map in place. It also tests rejection of
+deadline guard, reverse queue order, mutate the original map, admit a
+request past capacity or lose the request number on a full refusal. It also tests rejection of
 missing preconditions, an unsupported operation and a solver reporting
 `unknown`. Timeouts, solver errors and inconsistent premises fail the run.
 

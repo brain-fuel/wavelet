@@ -50,15 +50,31 @@ cannot confirm a clean connection. Never retry an uncertain commit.
 ## Evidence and limits
 
 The property suite installs its npm test dependencies in a temporary
-directory. It runs all six laws through Hegel with seed 42 and a count of
+directory. It runs all eight laws through Hegel with seed 42 and a count of
 512. The direct queue check also runs seeds 42 and 7331 and requires the
-two deliberately broken implementations to fail.
+three deliberately broken implementations to fail.
 
-Six [LawSpec properties](queue.lawspec) replay the real queue functions
+Eight [LawSpec properties](queue.lawspec) replay the real queue functions
 through [bindings](bindings.rs.wvl). A replay uses a logical identity
 and permits inspection of an unfinished trace. Its receipts cannot
-operate on a live opening. Reversing waiter order and disabling cancellation
-must each fail a specific law.
+operate on a live opening. Reversing waiter order, disabling cancellation
+or restoring a refused request number must each fail a specific law.
+
+## How long can a request wait?
+
+Let `p` be the number of waiters ahead of the request, and `u` the number
+of slots that have not retired. A waiter that stays queued sees its
+`p + u` decrease on each accepted completion. Either a slot retires or the
+first waiter takes the returned slot. Cancellation ahead can only help.
+New arrivals append or are refused. The dispatcher checks remaining
+capacity before scanning slots, so a saturated pool skips that scan.
+
+Within `p + u` accepted completions the request receives a grant or the
+queue closes, unless the request is itself cancelled. [The boundary
+test](progress.mjs) puts the last waiter behind 255 others with 256 slots.
+It forces 255 retirements, interleaves new arrivals and stale receipts,
+and observes the grant on completion 511. A stalled holder can prevent
+completions indefinitely. See the [proof assumptions](../pool/proof/README.md).
 
 [Schedule checks](schedules.mjs) start two holders and one waiter, then
 enumerate every length-five suffix over seven commands. An independent

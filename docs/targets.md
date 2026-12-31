@@ -46,13 +46,13 @@ be returned, stored or captured. The underlying scalar can be copied
 after reading. Entry points refuse borrowed and linear interfaces. The [transfer tests](../tests/resources/portable/README.md)
 include positive traces and invalid builds.
 
-All nine targets accept a nominal record containing a single plain Int
-or ResourceId in a helper signature. The entire record can be a value,
-a linear owner or a borrowed input. Direct construction and field reads
-lower to the scalar payload after type checking. Generated record updates,
-nested records and multiple fields remain outside this portable subset.
-General linear closures, maps
-and the full pool still require richer targets.
+All nine targets accept nested single-field records ending in an Int or
+ResourceId. The entire record can be a value, a linear owner or a borrowed
+input. Nominal checking precedes erasure. Generated field updates evaluate
+the receiver before the replacement, even when the receiver traps. The
+tests check the order of observable effects on each backend. Multiple
+fields, cyclic wrappers, general linear closures, maps and the full pool
+remain outside this portable subset.
 
 The current source extends the beta.7 profile. **Every target** supports Char literals, scalar equality, function parameters, internal return values, `char_code` and checked `char_of`. **JS, TS, Go, BEAM, JVM and CLR** additionally support Text, the text operations below and printing Char as an entry result.
 

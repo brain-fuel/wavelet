@@ -44,13 +44,14 @@ bash tests/resources/race/check.sh "$WVL"
 bash tests/resources/tasks/check.sh "$WVL"
 bash tests/resources/failure/check.sh "$WVL"
 bash tests/resources/deadlines/check.sh "$WVL"
+bash tests/resources/restart/check.sh "$WVL"
 bash tests/resources/portable/check.sh "$WVL"
 bash tests/property/check.sh "$WVL"
 ```
 
 An optional [pool proof](../tests/resources/pool/proof/README.md) checks
-31 scalar claims and seven map and queue obligations over the generated
-web code with Z3. It uses
+39 scalar and dispatcher claims and seven collection obligations over
+the generated web code with Z3. It uses
 npm to install Acorn in a temporary directory and replays a solver witness
 against a weakened guard. Its premises include valid capacity counts.
 It does not establish reachability, fairness or backend equivalence.
@@ -133,8 +134,11 @@ The [recovery test](../tests/resources/failure/run.mjs) retires an uncertain
 slot after an unexpected worker exit. The [deadline test](../tests/resources/deadlines/run.mjs)
 stops and joins a stalled child before settling its task. The supervisor
 checks time again on completion so a delayed timer cannot authorize reuse.
-A surviving supervisor and a reliable clock are still required. Recovering
-after loss of the supervisor needs durable evidence of the write outcome.
+The [restart test](../tests/resources/restart/README.md) replaces a killed
+supervisor. A generation stored with the SQLite intents fences an older
+worker. The replacement checks receipts before applying any missing
+writes. This test assumes a trusted adapter and ordered takeover of one
+database. It offers no guarantee for external effects or leader election.
 
 ## Dependency order for the remaining work
 

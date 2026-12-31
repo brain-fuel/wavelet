@@ -60,6 +60,15 @@ sed 's/deadline > 0/deadline > 1/g' "$src" > late.rs.wvl
 reject late.mjs 'counterexample: only clean on-time completion'
 "$wvl" web ResourcePool "$src" "$root/stdlib/resources/pool.rs.wvl" -o queue.mjs
 node collections.cjs queue.mjs
+sed 's/if free > 0 /if free >= 0 /' "$src" > oversubscribe.rs.wvl
+"$wvl" web PoolProtocol oversubscribe.rs.wvl -o oversubscribe.mjs
+reject oversubscribe.mjs 'counterexample: arrival preserves saturation'
+# Preserve the scalar decisions but discard the updated high water mark.
+sed 's/note(next, "full")/note(s, "full")/' \
+    "$root/stdlib/resources/pool.rs.wvl" > replay.rs.wvl
+"$wvl" web ResourcePool "$src" replay.rs.wvl -o replay.mjs
+if node collections.cjs replay.mjs >log 2>&1; then exit 1; fi
+grep -Fq 'admit $result' log || { cat log >&2; exit 1; }
 collection_mutant() {
     sed "$1" queue.mjs > broken.mjs
     if node collections.cjs broken.mjs >log 2>&1; then

@@ -90,6 +90,13 @@ are visible to the checker.
   and revoke a private grant in just one arm. That grant is then considered
   revoked after the join, so neither acquisition nor use is safe there.
 
+The compiler resolves literal aliases, nested builtin `text_concat` calls,
+literal Boolean branches and alternatives that all produce the same
+constant. It compares decoded scalar sequences, so two spellings of an
+escaped name can identify the same grant. Constant concatenation stops
+when the combined internal representation exceeds 4096 characters.
+Runtime input and unresolved names still require dynamic checks.
+
 For computed names, functions in the JavaScript grants profile compare the
 actual rights at entry. Two arguments cannot share a revocable grant. Passing
 a directory and its child together also fails. Separate source cursors can
@@ -155,7 +162,7 @@ A factory may return a known operation, including a private operation
 from another module. For a single known target the checker follows
 forwarding helpers, explicit invocations and one bound Text, Int or Bool
 argument. A revocation takes effect on invocation. A returned reader
-keeps its known authority name. Multiple captures, computed prefixes
+keeps its known authority name. Multiple captures, unresolved prefixes
 and ambiguous targets fall back to the unknown case.
 
 An unknown callback may invalidate a matching grant argument if its
