@@ -153,7 +153,7 @@ fn comment(style: Int, a: Int, b: Int) -> Bool
 {
     (style == 1 && a == 47 && b == 47)
         || ((style == 2 || style == 5) && a == 35)
-        || (style == 3 && a == 45 && b == 45)
+        || ((style == 3 || style == 7) && a == 45 && b == 45)
         || ((style == 4 || style == 6) && a == 59)
 }
 

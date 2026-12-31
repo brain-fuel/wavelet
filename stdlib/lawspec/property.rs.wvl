@@ -1,5 +1,11 @@
 module LawProperty
 
+import LawSampling (
+    nextSeed,
+    bound,
+    drawRange
+)
+
 export
     Test,
     Decision,
@@ -20,6 +26,7 @@ export
     sampled,
     diagnostic,
     advance,
+    clamp,
     draw
 
 // ref:DEC-wavelet-lawspec
@@ -213,87 +220,17 @@ fn defaults(seed: Int, count: Int) -> Plan
 
 fn advance(seed: Int) -> Int
 {
-    (seed * 48271) % 2147483647
+    nextSeed(seed)
 }
 
 fn clamp(p: Plan, x: Int) -> Int
 {
-    if x < Plan_low(p)
-    {
-        Plan_low(p)
-    }
-    else
-    {
-        if x > Plan_high(p)
-        {
-            Plan_high(p)
-        }
-        else
-        {
-            x
-        }
-    }
-}
-
-fn boundary(p: Plan, i: Int) -> Int
-{
-    if i == 1
-    {
-        Plan_low(p)
-    }
-    else
-    {
-        if i == 2
-        {
-            Plan_high(p)
-        }
-        else
-        {
-            if i <= 5
-            {
-                i - 4
-            }
-            else
-            {
-                if i == 6
-                {
-                    Plan_low(p) + 1
-                }
-                else
-                {
-                    if i == 7
-                    {
-                        Plan_high(p) - 1
-                    }
-                    else
-                    {
-                        2
-                    }
-                }
-            }
-        }
-    }
+    bound(Plan_low(p), Plan_high(p), x)
 }
 
 fn draw(p: Plan, i: Int, seed: Int) -> Int
 {
-    let raw = if advance(seed) % 2 == 0
-    {
-        seed
-    }
-    else
-    {
-        -seed
-    };
-    let span = Plan_high(p) - Plan_low(p) + 1;
-    if i <= 8
-    {
-        clamp(p, boundary(p, i))
-    }
-    else
-    {
-        Plan_low(p) + ((raw - Plan_low(p)) % span + span) % span
-    }
+    drawRange(Plan_low(p), Plan_high(p), i, seed)
 }
 
 fn survives(judge: Judge, x: Int) -> Bool

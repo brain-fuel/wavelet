@@ -15,6 +15,7 @@ export
     Token,
     Tokens,
     pieceAt,
+    appendToken,
     tokens,
     raw,
     row,
@@ -182,7 +183,7 @@ fn comment(ts: Tokens, i: Int) -> Bool
 fn remark(d: Text, a: Int, b: Int) -> Bool
 {
     (d == "rs" && a == 47 && b == 47) || ((d == "py" || d == "ex") && a == 35)
-        || (d == "ml" && a == 45 && b == 45)
+        || ((d == "ml" || d == "law") && a == 45 && b == 45)
         || ((d == "logo" || d == "lisp") && a == 59)
 }
 

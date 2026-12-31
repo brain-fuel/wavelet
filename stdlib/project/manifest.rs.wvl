@@ -69,7 +69,10 @@ fn property(name: Text, entry: Text, files: Sources) -> Target
     test(
         name,
         entry,
-        Sources_push(files, "@std/lawspec/property.rs.wvl"),
+        Sources_push(
+            Sources_push(files, "@std/lawspec/sampling.rs.wvl"),
+            "@std/lawspec/property.rs.wvl"
+        ),
         "sampled"
     )
 }

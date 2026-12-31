@@ -1241,7 +1241,7 @@ fn pairGenerator(u: Scope, c: Cursor, t: Text, key: Text) -> Cursor
     let b = secondType(t);
     let rest = generator(u, generator(u, support(c, t, ""), a), b);
     let x = drawCode(a, "seed");
-    let y = drawCode(b, "advance(seed)");
+    let y = drawCode(b, "nextSeed(seed)");
     let body = if prefix(t, "Either_")
     {
         join(
@@ -1274,7 +1274,7 @@ fn recordInputs(fs: Fields, i: Int, seed: Text, prior: Text) -> Text
         recordInputs(
             fs,
             i + 1,
-            call("advance", seed),
+            call("nextSeed", seed),
             comma(prior, drawCode(Field_ty(Fields_get(fs, i)), seed))
         )
     }
@@ -1285,14 +1285,14 @@ fn listGenerator(c: Cursor, t: Text, key: Text) -> Cursor
     let fill = cat("lawFill_", t);
     let params = cat("i:Int,seed:Int,n:Int,out:", t);
     let push = call(cat(t, "_push"), comma("out", drawCode(inner(t), "seed")));
-    let step = call(fill, cat("i+1,advance(seed),n-1,", push));
+    let step = call(fill, cat("i+1,nextSeed(seed),n-1,", push));
     let build = generated(
         fill,
         params,
         t,
         join("if n==0 { out } else { ", step, " }")
     );
-    let size = "if i<=3 { i-1 } else { advance(seed)%9 }";
+    let size = "if i<=3 { i-1 } else { nextSeed(seed)%9 }";
     let value = call(fill, join("i,seed,", size, join(",", t, "_empty()")));
     support(c, key, cat(build, generated(key, "i:Int,seed:Int", t, value)))
 }
@@ -1324,7 +1324,7 @@ fn choice(fs: Fields, i: Int, stem: Text) -> Text
     }
     else
     {
-        drawCode(Field_ty(f), "advance(seed)")
+        drawCode(Field_ty(f), "nextSeed(seed)")
     };
     let tag = call(cat(stem, Field_name(f)), value);
     if i + 1 == Fields_len(fs)
@@ -1503,7 +1503,7 @@ fn trials(s: State, key: Text, fs: Fields, guard: Text) -> Text
     let bindings = samples(fs, 0);
     let advance = call(
         fnName,
-        join("i+1,advance(seed),", "seen || ", "eligible")
+        join("i+1,nextSeed(seed),", "seen || ", "eligible")
     );
     let id = decimal(Names_len(State_laws(s)) + 1);
     let terminal = join(
@@ -1545,7 +1545,7 @@ fn sample(fs: Fields, i: Int, field: Field) -> Text
     }
     else
     {
-        call("advance", cat("seed", decimal(i - 1)))
+        call("nextSeed", cat("seed", decimal(i - 1)))
     };
     let init = join(join("let ", seed, " = "), prior, ";\n");
     let value = join(
@@ -1571,14 +1571,14 @@ fn drawCode(t: Text, seed: Text) -> Text
 fn optionalDraw(t: Text, seed: Text) -> Text
 {
     let empty = call(cat("Absent_", t), "");
-    let present = call(cat("Present_", t), drawCode(t, call("advance", seed)));
+    let present = call(cat("Present_", t), drawCode(t, call("nextSeed", seed)));
     let condition = join("if i == 8 || (i > 8 && ", seed, " % 4 == 0) { ");
     join(condition, empty, join(" } else { ", present, " }"))
 }
 
 fn scalarDraw(t: Text, seed: Text) -> Text
 {
-    let draw = join(join("draw(Plan(1,1,", rangeOf(t), "),i,"), seed, ")");
+    let draw = join(join("drawRange(", rangeOf(t), ",i,"), seed, ")");
     cases(
         spec_drawKind(t),
         Tag_DrawText(), call("lawText", comma("i", draw)),
@@ -1594,8 +1594,8 @@ fn scalarDraw(t: Text, seed: Text) -> Text
 
 fn wordDraw(seed: Text) -> Text
 {
-    let low = join("draw(Plan(1,1,0,4294967295),i,", seed, ")");
-    let high = join("draw(Plan(1,1,0,4294967295),i,advance(", seed, "))");
+    let low = join("drawRange(0,4294967295,i,", seed, ")");
+    let high = join("drawRange(0,4294967295,i,nextSeed(", seed, "))");
     call("wordSample", comma("i", comma(low, high)))
 }
 
@@ -1956,7 +1956,7 @@ fn runner(
 {
     let property = if State_quantified(s) > 0
     {
-        "import LawProperty (Plan,draw,advance)\n"
+        "import LawSampling (drawRange,nextSeed)\n"
     }
     else
     {
@@ -2150,7 +2150,7 @@ fn wideSupport(c: Cursor) -> Cursor
         "if i==1 { -9223372036854775807 - 1 } else { if i==2 {\
 | 9223372036854775807 } else { ";
     let value =
-        "if i<=8 { x } else { x * 4294967296 + advance(x % 2147483646 +\
+        "if i<=8 { x } else { x * 4294967296 + nextSeed(x % 2147483646 +\
 | 2147483647) } } }";
     support(
         c,

@@ -1,0 +1,93 @@
+module LawSampling
+
+export
+    nextSeed,
+    bound,
+    drawRange
+
+// The same directed cases and seeded stream serve generated programs and
+// first-class properties. Callers supply validated bounds and seed.
+fn nextSeed(seed: Int) -> Int
+{
+    (seed * 48271) % 2147483647
+}
+
+fn bound(low: Int, high: Int, x: Int) -> Int
+{
+    if x < low
+    {
+        low
+    }
+    else
+    {
+        if x > high
+        {
+            high
+        }
+        else
+        {
+            x
+        }
+    }
+}
+
+fn boundary(low: Int, high: Int, i: Int) -> Int
+{
+    if i == 1
+    {
+        low
+    }
+    else
+    {
+        if i == 2
+        {
+            high
+        }
+        else
+        {
+            if i <= 5
+            {
+                i - 4
+            }
+            else
+            {
+                if i == 6
+                {
+                    low + 1
+                }
+                else
+                {
+                    if i == 7
+                    {
+                        high - 1
+                    }
+                    else
+                    {
+                        2
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn drawRange(low: Int, high: Int, i: Int, seed: Int) -> Int
+{
+    let raw = if nextSeed(seed) % 2 == 0
+    {
+        seed
+    }
+    else
+    {
+        -seed
+    };
+    let span = high - low + 1;
+    if i <= 8
+    {
+        bound(low, high, boundary(low, high, i))
+    }
+    else
+    {
+        low + ((raw - low) % span + span) % span
+    }
+}

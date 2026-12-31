@@ -124,7 +124,14 @@ fn style(path: Text) -> Int
                     }
                     else
                     {
-                        6
+                        if d == "law"
+                        {
+                            7
+                        }
+                        else
+                        {
+                            6
+                        }
                     }
                 }
             }
