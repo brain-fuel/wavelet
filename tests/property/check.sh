@@ -57,6 +57,14 @@ test "$(grep -c '^Hegel passed' report)" = 10
 test "$(grep -c '/ row ' report)" = 5
 grep -F 'row 5: 65534, 3, 65535, true' report
 echo 'Hegel passed five receipt laws and five table rows'
+cp -R "$base/tests/resources/outbox" outbox
+spec hegel outbox/outbox.lawspec --bindings outbox/bindings.rs.wvl \
+    --bindings "$base/stdlib/resources/receipts.rs.wvl" \
+    --bindings "$base/stdlib/resources/outbox.rs.wvl" \
+    --seed 42 --count 512 >report
+test "$(grep -c '^Hegel passed' report)" = 11
+test "$(grep -c '/ row ' report)" = 7
+echo 'Hegel passed four outbox laws and seven table rows'
 cp -R "$base/tests/resources/tasks" tasks
 spec hegel tasks/completion.lawspec --bindings tasks/bindings.rs.wvl \
     --bindings "$base/stdlib/resources/pool_protocol.rs.wvl" \

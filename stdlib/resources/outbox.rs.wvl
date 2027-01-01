@@ -1,0 +1,39 @@
+module Outbox
+
+export
+    mayApply,
+    mayReplay,
+    matchesReceipt
+
+// Read prior by (stream, id) under the same lock as the effect.
+// Zero means absent. The destination must enforce positive amounts.
+fn eligible(stream: Int, id: Int, amount: Int, retired: Int) -> Bool
+{
+    stream > 0 && retired >= 0 && id > retired && amount > 0
+}
+
+fn mayApply(stream: Int, id: Int, amount: Int, retired: Int, prior: Int) -> Bool
+{
+    eligible(stream, id, amount, retired) && prior == 0
+}
+
+fn mayReplay(stream: Int, id: Int, amount: Int, retired: Int, prior: Int) ->
+    Bool
+{
+    eligible(stream, id, amount, retired) && prior == amount
+}
+
+// The supervisor generation fences the sender only. A new supervisor
+// resends the original immutable operation under the very same key.
+fn matchesReceipt(
+    stream: Int,
+    id: Int,
+    amount: Int,
+    confirmedStream: Int,
+    confirmedId: Int,
+    confirmedAmount: Int
+) -> Bool
+{
+    eligible(stream, id, amount, 0) && stream == confirmedStream
+        && id == confirmedId && amount == confirmedAmount
+}

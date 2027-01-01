@@ -1,0 +1,31 @@
+module Bindings
+
+import ReceiptWindow (
+    currentGeneration
+)
+import Outbox (
+    mayApply,
+    mayReplay,
+    matchesReceipt
+)
+
+export
+    bind_create,
+    bind_again,
+    bind_ack
+
+fn bind_create(s: Int, i: Int, a: Int, b: Int, p: Int) -> Bool
+{
+    mayApply(s, i, a, b, p)
+}
+
+fn bind_again(s: Int, i: Int, a: Int, b: Int, p: Int) -> Bool
+{
+    mayReplay(s, i, a, b, p)
+}
+
+fn bind_ack(g: Int, h: Int, s: Int, i: Int, a: Int, x: Int, y: Int, z: Int) ->
+    Bool
+{
+    currentGeneration(g, h) && matchesReceipt(s, i, a, x, y, z)
+}

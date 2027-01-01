@@ -1,0 +1,63 @@
+unit transfer.outbox
+
+create of type Int64 -> Int64 -> Int64 -> Int64 -> Int64 -> Bool
+again of type Int64 -> Int64 -> Int64 -> Int64 -> Int64 -> Bool
+ack of type Int64 -> Int64 -> Int64 -> Int64 -> Int64 -> Int64 -> Int64 -> Int64
+  -> Bool
+
+law "|Only a new key above its stream cutoff creates an effect| is
+  definition:
+    for all (stream of type Int64) (id of type Int64) (amount of type Int64) (
+        base of type Int64) (prior of type Int64) =>
+      create stream id amount base prior = (stream > 0 and amount > 0 and base
+        >= 0 and id > base and prior = 0)
+    end for all
+  end definition
+  expect create stream id amount base prior = allowed
+  in table (stream, id, amount, base, prior, allowed):
+    row 3, 4, 7, 3, 0, true
+    row 3, 4, 7, 3, 7, false
+    row 3, 4, 7, 4, 0, false
+    row 3, 4, 7, 3, 8, false
+  end table
+end law
+
+law "|Retry returns the matching receipt without a second effect| is
+  definition:
+    for all (s of type Int64) (id of type Int64) (a of type Int64) (base of type
+        Int64) (old of type Int64) =>
+      again s id a base old = (s > 0 and a > 0 and base >= 0 and id > base and a
+        = old) and not (again s id a base old and create s id a base old)
+    end for all
+  end definition
+  expect again s id a base old = confirmed
+  in table (s, id, a, base, old, confirmed):
+    row 3, 4, 7, 3, 7, true
+    row 3, 4, 7, 3, 8, false
+    row 3, 4, 7, 4, 7, false
+  end table
+end law
+
+law "|A receipt matches the exact sender generation stream key and payload| is
+  definition:
+    for all (g of type Int64) (s of type Int64) (i of type Int64) (a of type
+        Int64) =>
+      ack g g s i a s i a = (g > 0 and s > 0 and i > 0 and a > 0)
+    end for all
+  end definition
+end law
+
+law "|No cross stream or stale acknowledgement| is
+  definition:
+    for all (n of type UInt16) =>
+      let t = prelude.Int64 n + 1 in
+        let u = t + 1 in
+          ack t t t t t t t t and not (ack t u t t t t t t) and not (ack t t t t
+            t u t t) and not (ack t t t t t t u t) and not (ack t t t t t t t u)
+        end let
+      end let
+    end for all
+  end definition
+end law
+
+end unit

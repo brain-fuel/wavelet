@@ -1,0 +1,32 @@
+module OutboxTrace
+
+import ReceiptWindow (
+    currentGeneration
+)
+import Outbox (
+    mayApply,
+    mayReplay,
+    matchesReceipt
+)
+
+export
+    main
+
+fn main() -> Int
+{
+    let last = 9223372036854775807;
+    if mayApply(1, last, 20, last - 1, 0) && !mayApply(1, last, 20, last, 0)
+        && mayReplay(1, last, 20, last - 1, 20)
+        && !mayReplay(1, last, 21, 0, 20) && !mayApply(1, last, 20, 0, 20)
+        && !mayApply(1, 2, 0, 0, 0) && matchesReceipt(1, last, 20, 1, last, 20)
+        && !currentGeneration(4, 5) && !matchesReceipt(1, last, 20, 2, last, 20)
+        && !matchesReceipt(1, last, 20, 1, last, 21)
+        && !matchesReceipt(1, last, 20, 1, 1, 20)
+    {
+        42
+    }
+    else
+    {
+        0
+    }
+}

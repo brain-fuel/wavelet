@@ -215,6 +215,11 @@ for target do
         "$base/../restart/trace.rs.wvl")
     test "$answer" = 42
     echo "$target receipt window boundaries passed"
+    answer=$("$compiler" run --target "$target" --entry OutboxTrace.main \
+        "$base/../../../stdlib/resources/"{receipts,outbox}.rs.wvl \
+        "$base/../outbox/trace.rs.wvl")
+    test "$answer" = 42
+    echo "$target outbox decisions passed"
     answer=$("$compiler" run --target "$target" --entry MoveTrace.main \
         "$base/transfer.rs.wvl" "$base/main.rs.wvl")
     if [[ "$answer" != 42 ]]; then
