@@ -597,7 +597,16 @@ fn workerSource() -> Text
 // Emit a thread entry for a compiled Wavelet module exporting run(input).
 fn workerEntry() -> Text
 {
-    let head = "import {parentPort, workerData} from 'node:worker_threads'\n";
-    let imports = line(head, "import {run} from './task.mjs'");
-    line(imports, "parentPort.postMessage({result:await run(workerData)})")
+    let s0 = line(
+        "",
+        "import {parentPort, workerData, MessagePort} from 'node:worker_threads\
+|'"
+    );
+    let s1 = line(s0, "import {run} from './task.mjs'");
+    let s2 = line(
+        s1,
+        "const input = workerData?.sourcePort instanceof MessagePort"
+    );
+    let s3 = line(s2, "  ? workerData.input : workerData");
+    line(s3, "parentPort.postMessage({result:await run(input)})")
 }

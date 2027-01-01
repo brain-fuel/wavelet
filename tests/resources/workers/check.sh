@@ -75,3 +75,18 @@ assert(q.snapshot().stopped)
 await q.close()
 console.log('Compiled Wavelet worker tasks, checked overflow and retirement passed')
 JS
+
+# A host-supplied file snapshot is a named input for a compiled Wavelet task.
+data=stdlib/node/worker_data.rs.wvl
+"$wvl" format --check "$data" "$d/read.rs.wvl"
+mkdir -p "$tmp/read" "$tmp/node_modules/wavelet-node"
+cp "$tmp/source.mjs" "$tmp/node_modules/wavelet-node/worker-data.mjs"
+cp "$tmp/task-entry.mjs" "$tmp/read/"
+if "$wvl" web ReadSource "$d/read.rs.wvl" -o "$tmp/invalid.mjs" >"$tmp/log" 2>&1; then
+    echo 'Unexpected implicit worker authority' >&2
+    exit 1
+fi
+test ! -e "$tmp/invalid.mjs"
+grep -Fq 'unknown module' "$tmp/log" || { cat "$tmp/log" >&2; exit 1; }
+"$wvl" web ReadSource "$data" "$d/read.rs.wvl" -o "$tmp/read/task.mjs"
+node "$d/compiled.mjs" "$tmp/workers.mjs"

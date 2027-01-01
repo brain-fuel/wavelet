@@ -75,6 +75,66 @@ rejects pending work. Calling `close()` also rejects waiting work and
 waits for the active workers to exit. Repeated calls return the same
 promise.
 
+## Grant one task a named text snapshot
+
+The supervisor chooses a trusted local file or existing text. It creates a
+revocable token and maps a name to that token in the options of one call.
+The [task](../tests/resources/workers/read.rs.wvl) imports
+[WorkerData](../stdlib/node/worker_data.rs.wvl) and calls
+`read(name, fallback)`. The name only selects an entry in the task's map.
+The adapter never opens a path supplied by the task.
+
+Build the host as above, then compile the example beside its own entry.
+
+```sh
+mkdir -p "$out/read" "$out/node_modules/wavelet-node"
+wvl exec NodeWorkers.workerSource stdlib/node/workers.rs.wvl \
+    > "$out/node_modules/wavelet-node/worker-data.mjs"
+wvl exec NodeWorkers.workerEntry stdlib/node/workers.rs.wvl \
+    > "$out/read/task-entry.mjs"
+wvl web ReadSource stdlib/node/worker_data.rs.wvl \
+    tests/resources/workers/read.rs.wvl -o "$out/read/task.mjs"
+```
+
+Run this example in `$out/main.mjs`. It grants the task access to a copy
+of the small generated entry script. The second call receives the fallback.
+
+```js
+import {readFile} from 'node:fs/promises'
+import {createSource, runWorker} from './workers.mjs'
+
+const entry = new URL('./read/task-entry.mjs', import.meta.url)
+const token = createSource(await readFile(entry, 'utf8'))
+const sources = new Map([['script', token]])
+console.log(await runWorker(entry, 'script', {sources}))
+console.log(await runWorker(entry, 'script'))
+token.revoke()
+```
+
+Both `runWorker(entry, input, {sources})` and `queue.submit(input, {sources})`
+copy the map on submission. A name contains 1–128 ASCII letters, digits,
+periods, underscores or hyphens. One token holds up to 65,536 UTF-8 bytes
+of well-formed text. An empty string is a valid result. A forged token or
+a token already revoked at submission causes rejection. Revoking a token
+denies subsequent reads across **all** queued and running tasks sharing it.
+Use separate tokens when revocation must be independent. Already released
+bytes and copies made by a worker remain available to their recipients.
+
+Each granted thread receives its own message port. The generated entry
+unwraps `workerData.input` for the task. Without a source map it receives
+the ordinary payload. The worker's synchronous read waits for at most 30
+seconds per request. Missing, revoked, refused or unanswered reads return
+the caller's fallback. Use a task deadline to bound the whole task.
+
+The supervisor retains the route, token table and bytes. When serving each
+request it checks that the token still exists, the job is active and the
+opening, slot, generation and clock satisfy the
+[Wavelet policy](../stdlib/resources/worker_grants.rs.wvl).
+Cancellation, failure, acknowledgement or expiry ends access. The parent
+closes the channel at exit. The slot remains held through the join.
+A trusted worker must keep its port private. The host mediates only this
+data channel. Node still permits file access and other ambient operations.
+
 ## Cancellation and deadlines
 
 Both `runWorker(entry, payload, options)` and `queue.submit(payload, options)`
@@ -125,6 +185,10 @@ The first suite runs real threads, including a worker that replies and
 then stalls, concurrent openings with identical labels and cancellation
 before and after grant. Mutations must detect premature completion,
 return of a failed slot and unnecessary retirement after cancellation
-before startup. The second suite checks the same compiled
+before startup. The first suite also runs the [grant laws](../tests/resources/workers/grants.lawspec)
+with checked bindings and the compiled reader. For race tests, it delays
+a real request listener in a private copy of the supervisor. Mutations that
+ignore generation, acknowledgement, cancellation or expiry must fail.
+The second suite checks the same compiled
 delivery policy with Z3 and exercises a separate test supervisor with
 simulated notices. See the [assumptions](../tests/resources/pool/proof/README.md).

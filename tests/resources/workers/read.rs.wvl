@@ -1,0 +1,13 @@
+module ReadSource
+
+import WorkerData (
+    read
+)
+
+export
+    run
+
+fn run(name: Text) -> Text
+{
+    text_concat("reply:", read(name, "(unavailable)"))
+}

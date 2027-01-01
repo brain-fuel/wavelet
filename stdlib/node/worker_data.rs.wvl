@@ -1,0 +1,4 @@
+foreign WorkerData "wavelet-node/worker-data.mjs"
+{
+    fn read(Text, Text) -> Text
+}
