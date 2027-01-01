@@ -21,6 +21,12 @@ export
 type Values = Map<Text,
     Int>
 
+struct Interval
+{
+    lo: Int,
+    hi: Int
+}
+
 struct Witness
 {
     env: Values,
@@ -50,6 +56,98 @@ fn flag(b: Bool) -> Int
     }
 }
 
+// Use a strict subrange of signed Int. Even the product of two
+// admitted values fits in a machine word. An out-of-fragment answer
+// propagates as a refusal, including through unused let bindings.
+fn limit() -> Int
+{
+    1000000000
+}
+
+fn outside() -> Int
+{
+    limit() + 1
+}
+
+fn bounded(n: Int) -> Int
+{
+    if n < -limit() || n > limit()
+    {
+        outside()
+    }
+    else
+    {
+        n
+    }
+}
+
+fn digits(s: Text, i: Int, n: Int) -> Int
+{
+    if n > limit()
+    {
+        outside()
+    }
+    else
+    {
+        if i == text_len(s)
+        {
+            n
+        }
+        else
+        {
+            digit(s, i, n, char_code(text_at(s, i)) - 48)
+        }
+    }
+}
+
+fn digit(s: Text, i: Int, n: Int, d: Int) -> Int
+{
+    if d < 0 || d > 9
+    {
+        outside()
+    }
+    else
+    {
+        digits(s, i + 1, n * 10 + d)
+    }
+}
+
+fn number(s: Text) -> Int
+{
+    if text_len(s) == 0 || text_len(s) > 10
+    {
+        outside()
+    }
+    else
+    {
+        digits(s, 0, 0)
+    }
+}
+
+fn decimal(n: Int) -> Text
+{
+    if n < 0
+    {
+        text_concat("-", decimal(-n))
+    }
+    else
+    {
+        if n < 10
+        {
+            char_text(char_of(n + 48))
+        }
+        else
+        {
+            text_concat(decimal(n / 10), decimal(n % 10))
+        }
+    }
+}
+
+fn scalar(s: Text) -> Bool
+{
+    s == "Bool" || s == "Int"
+}
+
 fn literal(s: Text) -> Bool
 {
     s == "true" || s == "false" || s == "True" || s == "False"
@@ -60,7 +158,7 @@ fn valid(n: Node) -> Bool
     let k = Node_tag(n);
     if k == "literal"
     {
-        literal(Node_value(n))
+        literal(Node_value(n)) || number(Node_value(n)) != outside()
     }
     else
     {
@@ -72,7 +170,9 @@ fn valid(n: Node) -> Bool
         {
             (
                 k == "and" || k == "or" || k == "not" || k == "if" || k == "=="
-                    || k == "!="
+                    || k == "!=" || k == "neg" || k == "+" || k == "-"
+                    || k == "*" || k == "<" || k == "<=" || k == ">"
+                    || k == ">="
             ) && arguments(n, 0)
         }
     }
@@ -88,13 +188,13 @@ fn allowed(n: Node) -> Bool
     let k = Node_tag(n);
     if k == "field"
     {
-        Node_value(operand(n, 0)) == "Bool"
+        scalar(Node_value(operand(n, 0)))
     }
     else
     {
         if k == "result"
         {
-            Node_value(n) == "Bool"
+            scalar(Node_value(n))
         }
         else
         {
@@ -117,13 +217,27 @@ fn value(n: Node, env: Values) -> Int
     let name = Node_value(n);
     if k == "var"
     {
-        Values_get(env, name)
+        if Values_has(env, name)
+        {
+            Values_get(env, name)
+        }
+        else
+        {
+            outside()
+        }
     }
     else
     {
         if k == "literal"
         {
-            flag(name == "true" || name == "True")
+            if literal(name)
+            {
+                flag(name == "true" || name == "True")
+            }
+            else
+            {
+                number(name)
+            }
         }
         else
         {
@@ -134,66 +248,142 @@ fn value(n: Node, env: Values) -> Int
 
 fn operation(k: Text, n: Node, env: Values, a: Int) -> Int
 {
-    if k == "not"
+    if a == outside()
     {
-        flag(a == 0)
+        outside()
     }
     else
     {
-        if k == "if"
+        if k == "not"
         {
-            value(
-                operand(
-                    n,
-                    if a == 1
-                    {
-                        1
-                    }
-                    else
-                    {
-                        2
-                    }
-                ),
-                env
-            )
+            flag(a == 0)
         }
         else
         {
-            if k == "and"
+            if k == "neg"
             {
-                flag(a == 1 && value(operand(n, 1), env) == 1)
+                -a
             }
             else
             {
-                if k == "or"
+                if k == "if"
                 {
-                    flag(a == 1 || value(operand(n, 1), env) == 1)
+                    value(
+                        operand(
+                            n,
+                            if a == 1
+                            {
+                                1
+                            }
+                            else
+                            {
+                                2
+                            }
+                        ),
+                        env
+                    )
                 }
                 else
                 {
-                    flag((a == value(operand(n, 1), env)) == (k == "=="))
+                    if (k == "and" && a == 0) || (k == "or" && a == 1)
+                    {
+                        a
+                    }
+                    else
+                    {
+                        binary(k, a, value(operand(n, 1), env))
+                    }
                 }
             }
         }
     }
 }
 
-fn holds(n: Node, i: Int, env: Values, tag: Text) -> Bool
+fn binary(k: Text, a: Int, b: Int) -> Int
 {
-    i == size(n)
-        || (
-        (
-            Node_tag(operand(n, i)) != tag
-                || value(operand(operand(n, i), 0), env) == 1
-        ) && holds(n, i + 1, env, tag)
+    if b == outside()
+    {
+        outside()
+    }
+    else
+    {
+        if k == "and" || k == "or"
+        {
+            b
+        }
+        else
+        {
+            if k == "+"
+            {
+                bounded(a + b)
+            }
+            else
+            {
+                if k == "-"
+                {
+                    bounded(a - b)
+                }
+                else
+                {
+                    if k == "*"
+                    {
+                        bounded(a * b)
+                    }
+                    else
+                    {
+                        compare(k, a, b)
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn compare(k: Text, a: Int, b: Int) -> Int
+{
+    flag(
+        (k == "==" && a == b) || (k == "!=" && a != b) || (k == "<" && a < b)
+            || (k == "<=" && a <= b) || (k == ">" && a > b)
+            || (k == ">=" && a >= b)
     )
 }
 
-fn evaluate(n: Node, i: Int, env: Values) -> Values
+fn holds(n: Node, i: Int, env: Values, tag: Text) -> Int
 {
     if i == size(n)
     {
-        env
+        1
+    }
+    else
+    {
+        if Node_tag(operand(n, i)) == tag
+        {
+            more(n, i, env, tag, value(operand(operand(n, i), 0), env))
+        }
+        else
+        {
+            holds(n, i + 1, env, tag)
+        }
+    }
+}
+
+fn more(n: Node, i: Int, env: Values, tag: Text, r: Int) -> Int
+{
+    if r == 1
+    {
+        holds(n, i + 1, env, tag)
+    }
+    else
+    {
+        r
+    }
+}
+
+fn evaluate(n: Node, i: Int, env: Values) -> Int
+{
+    if i == size(n)
+    {
+        holds(n, 0, env, "proves")
     }
     else
     {
@@ -201,26 +391,24 @@ fn evaluate(n: Node, i: Int, env: Values) -> Values
     }
 }
 
-fn bindPart(n: Node, i: Int, env: Values, part: Node) -> Values
+fn bindPart(n: Node, i: Int, env: Values, part: Node) -> Int
 {
     let tag = Node_tag(part);
     if tag == "let" || tag == "body"
     {
-        evaluate(
+        bindValue(
             n,
-            i + 1,
-            Values_put(
-                env,
-                if tag == "let"
-                {
-                    Node_value(part)
-                }
-                else
-                {
-                    "result"
-                },
-                value(operand(part, 0), env)
-            )
+            i,
+            env,
+            if tag == "let"
+            {
+                Node_value(part)
+            }
+            else
+            {
+                "result"
+            },
+            value(operand(part, 0), env)
         )
     }
     else
@@ -229,27 +417,169 @@ fn bindPart(n: Node, i: Int, env: Values, part: Node) -> Values
     }
 }
 
+fn bindValue(n: Node, i: Int, env: Values, name: Text, v: Int) -> Int
+{
+    if v == outside()
+    {
+        outside()
+    }
+    else
+    {
+        evaluate(n, i + 1, Values_put(env, name, v))
+    }
+}
+
 fn decide(n: Node, w: Witness) -> Verdict
 {
     let env = Witness_env(w);
-    if !holds(n, 0, env, "requires")
+    let guard = holds(n, 0, env, "requires");
+    if guard == 0
     {
         Verdict(false, "")
     }
     else
     {
-        if holds(n, 0, evaluate(n, 0, env), "proves")
+        verdict(
+            w,
+            if guard == 1
+            {
+                evaluate(n, 0, env)
+            }
+            else
+            {
+                outside()
+            }
+        )
+    }
+}
+
+fn verdict(w: Witness, resultValue: Int) -> Verdict
+{
+    let label = if Witness_label(w) == ""
+    {
+        "()"
+    }
+    else
+    {
+        Witness_label(w)
+    };
+    if resultValue == 1
+    {
+        Verdict(true, "")
+    }
+    else
+    {
+        Verdict(
+            false,
+            text_concat(
+                if resultValue == 0
+                {
+                    "proof failed for "
+                }
+                else
+                {
+                    "proof evaluator limit for "
+                },
+                label
+            )
+        )
+    }
+}
+
+fn narrower(old: Interval, op: Text, x: Int) -> Interval
+{
+    let lower = (op == ">=" || op == ">" || op == "==");
+    let upper = (op == "<=" || op == "<" || op == "==");
+    let a = x + flag(op == ">");
+    let b = x - flag(op == "<");
+    Interval(
+        if lower && a > Interval_lo(old)
         {
-            Verdict(true, "")
+            a
         }
         else
         {
-            Verdict(false, text_concat("proof failed for ", Witness_label(w)))
+            Interval_lo(old)
+        },
+        if upper && b < Interval_hi(old)
+        {
+            b
+        }
+        else
+        {
+            Interval_hi(old)
+        }
+    )
+}
+
+fn constant(n: Node) -> Int
+{
+    if Node_tag(n) == "literal"
+    {
+        number(Node_value(n))
+    }
+    else
+    {
+        if Node_tag(n) == "neg" && Node_tag(operand(n, 0)) == "literal"
+        {
+            bounded(-number(Node_value(operand(n, 0))))
+        }
+        else
+        {
+            outside()
         }
     }
 }
 
-fn assign(w: Witness, key: Text, b: Bool) -> Witness
+// Only top-level conjunctions give necessary bounds. Never infer an
+// interval from a disjunction, a postcondition or the body itself.
+fn restrictTo(n: Node, name: Text, d: Interval) -> Interval
+{
+    let k = Node_tag(n);
+    if k == "and"
+    {
+        restrictTo(operand(n, 1), name, restrictTo(operand(n, 0), name, d))
+    }
+    else
+    {
+        if size(n) == 2 && Node_tag(operand(n, 0)) == "var"
+            && Node_value(operand(n, 0)) == name
+            && constant(operand(n, 1)) != outside()
+        {
+            narrower(d, k, constant(operand(n, 1)))
+        }
+        else
+        {
+            d
+        }
+    }
+}
+
+fn bounds(n: Node, key: Text, i: Int, d: Interval) -> Interval
+{
+    if i == size(n)
+    {
+        d
+    }
+    else
+    {
+        bounds(
+            n,
+            key,
+            i + 1,
+            if Node_tag(operand(n, i)) == "requires"
+            {
+                restrictTo(operand(operand(n, i), 0), key, d)
+            }
+            else
+            {
+                d
+            }
+        )
+    }
+}
+
+fn assign(w: Witness, key: Text, x: Int, boolean: Bool) -> Witness
 {
     let sep = if Witness_label(w) == ""
     {
@@ -259,20 +589,25 @@ fn assign(w: Witness, key: Text, b: Bool) -> Witness
     {
         ", "
     };
-    let pair = text_concat(
-        key,
-        if b
+    let raw = if boolean
+    {
+        if x == 1
         {
-            "=true"
+            "true"
         }
         else
         {
-            "=false"
+            "false"
         }
-    );
+    }
+    else
+    {
+        decimal(x)
+    };
+    let label = text_concat(Witness_label(w), text_concat(sep, key));
     Witness(
-        Values_put(Witness_env(w), key, flag(b)),
-        text_concat(Witness_label(w), text_concat(sep, pair))
+        Values_put(Witness_env(w), key, x),
+        text_concat(label, text_concat("=", raw))
     )
 }
 
@@ -288,28 +623,106 @@ fn both(a: Verdict, b: Verdict) -> Verdict
     }
 }
 
-fn explore(n: Node, i: Int, w: Witness) -> Verdict
+fn explore(n: Node, i: Int, w: Witness, budget: Int) -> Verdict
 {
     let p = operand(n, i);
-    let key = Node_value(p);
     if Node_tag(p) != "field"
     {
         decide(n, w)
     }
     else
     {
-        if i >= 8
+        if Node_value(operand(p, 0)) == "Bool"
         {
-            Verdict(false, "proof domain exceeds 256 cases")
+            domain(n, i, w, budget, Interval(0, 1), true)
         }
         else
         {
-            both(
-                explore(n, i + 1, assign(w, key, false)),
-                explore(n, i + 1, assign(w, key, true))
+            domain(
+                n,
+                i,
+                w,
+                budget,
+                bounds(n, Node_value(p), 0, Interval(-outside(), outside())),
+                false
             )
         }
     }
+}
+
+fn domain(n: Node, i: Int, w: Witness, budget: Int, d: Interval, boolean: Bool)
+    -> Verdict
+{
+    let lo = Interval_lo(d);
+    let hi = Interval_hi(d);
+    let width = hi - lo + 1;
+    if width <= 0
+    {
+        Verdict(false, "")
+    }
+    else
+    {
+        if lo < -limit() || hi > limit()
+        {
+            Verdict(false, "proof needs lower and upper Int bounds")
+        }
+        else
+        {
+            if width > budget || i >= 16
+            {
+                Verdict(
+                    false,
+                    "proof domain exceeds 256 cases or 16 parameters"
+                )
+            }
+            else
+            {
+                range(n, i, w, budget / width, lo, hi, boolean)
+            }
+        }
+    }
+}
+
+fn range(
+    n: Node,
+    i: Int,
+    w: Witness,
+    budget: Int,
+    lo: Int,
+    hi: Int,
+    boolean: Bool
+) -> Verdict
+{
+    if lo == hi
+    {
+        explore(
+            n,
+            i + 1,
+            assign(w, Node_value(operand(n, i)), lo, boolean),
+            budget
+        )
+    }
+    else
+    {
+        halves(n, i, w, budget, lo, lo + (hi - lo) / 2, hi, boolean)
+    }
+}
+
+fn halves(
+    n: Node,
+    i: Int,
+    w: Witness,
+    budget: Int,
+    lo: Int,
+    mid: Int,
+    hi: Int,
+    boolean: Bool
+) -> Verdict
+{
+    both(
+        range(n, i, w, budget, lo, mid, boolean),
+        range(n, i, w, budget, mid + 1, hi, boolean)
+    )
 }
 
 fn finish(c: Context, site: Node, answer: Verdict) -> Context
@@ -346,7 +759,7 @@ fn find(c: Context, n: Node, i: Int) -> Context
                 finish(
                     c,
                     operand(n, i),
-                    explore(n, 0, Witness(Values_empty(), ""))
+                    explore(n, 0, Witness(Values_empty(), ""), 256)
                 )
             }
             else

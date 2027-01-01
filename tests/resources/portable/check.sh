@@ -210,6 +210,10 @@ reject() {
     test ! -e "$work/bad"
 }
 for target do
+    answer=$("$compiler" run --target "$target" --entry Intake.main \
+        "$base/../../verify/bounds.rs.wvl")
+    test "$answer" = 42
+    echo "$target proved contract passed"
     answer=$("$compiler" run --target "$target" --entry WindowTrace.main \
         "$base/../../../stdlib/resources/receipts.rs.wvl" \
         "$base/../restart/trace.rs.wvl")

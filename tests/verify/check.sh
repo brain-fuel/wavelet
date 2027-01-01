@@ -46,3 +46,16 @@ probe 'fn rec(x:Bool)->Bool proves{true} {if true{x}else{rec(x)}}' 'unsupported 
 probe 'fn wrong(x:Bool)->Bool proves{42} {x}' 'expected Bool'
 probe 'fn many(a:Bool,b:Bool,c:Bool,d:Bool,e:Bool,f:Bool,g:Bool,h:Bool,i:Bool)->Bool proves{true}{a}' 'proof domain exceeds 256 cases'
 echo 'Static Boolean postconditions passed in seven views'
+cp "$base/bounds.rs.wvl" .
+test "$("$wvl" run bounds.rs.wvl)" = 42
+probe 'fn open(x:Int)->Int requires{x<=1} proves{true}{x}' 'proof needs lower and upper Int bounds'
+probe 'fn vacuous(x:Int)->Int requires{x>0 && x<1} proves{false}{x}' 'proof requires a nonempty domain'
+probe 'fn wide(x:Int)->Int requires{x>=0 && x<=256} proves{true}{x}' 'proof domain exceeds 256 cases'
+probe 'fn either(x:Int)->Int requires{x>=0 || x<2} proves{true}{x}' 'proof needs lower and upper Int bounds'
+probe 'fn mistake(x:Int)->Int requires{x>=-2 && x<=3} proves{result>=0}{x}' 'proof failed for x=-2'
+probe 'fn badMath()->Int proves{result==0}{let n=1000000000*2; 0}' 'proof evaluator limit'
+probe 'fn unbounded()->Int proves{true}{1000000001}' 'unsupported proof fragment'
+probe 'fn half()->Int proves{true}{2/2}' 'unsupported proof fragment'
+probe 'fn mixed(b:Bool,x:Int)->Int requires{x>=-1 && x<=1} proves{result>=0}{if b{x*x}else{x}}' 'proof failed for b=false, x=-1'
+probe 'fn limit(x:Int)->Int requires{x>=0 && x<256} proves{result<255}{x}' 'proof failed for x=255'
+echo 'Bounded integer and joint input checks passed'

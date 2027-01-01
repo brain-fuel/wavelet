@@ -1,0 +1,32 @@
+module Intake
+
+export
+    left,
+    main
+
+fn left(capacity: Int, taken: Int) -> Int
+    requires
+    {
+        capacity >= 1 && capacity <= 16
+    }
+    requires
+    {
+        taken >= 0 && taken < 16 && taken <= capacity
+    }
+    proves
+    {
+        result >= 0 && result <= capacity
+    }
+    proves
+    {
+        result + taken == capacity
+    }
+{
+    let remaining = capacity - taken;
+    remaining
+}
+
+fn main() -> Int
+{
+    left(16, 2) * 3
+}
