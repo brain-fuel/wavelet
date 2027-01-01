@@ -1,0 +1,101 @@
+module DeliveryGate
+
+// Test supervisor policy. A notification is routed to one current slot.
+// Only a confirmed join permits completing its task, even after failure.
+export
+    initial,
+    acknowledge,
+    failure,
+    joined,
+    advance,
+    deliver,
+    clean
+
+fn initial() -> Int
+{
+    0
+}
+
+fn confirmed() -> Int
+{
+    1
+}
+
+fn uncertain() -> Int
+{
+    2
+}
+
+fn reusable() -> Int
+{
+    3
+}
+
+fn retire() -> Int
+{
+    4
+}
+
+fn acknowledge() -> Int
+{
+    1
+}
+
+fn failure() -> Int
+{
+    2
+}
+
+fn joined() -> Int
+{
+    3
+}
+
+fn advance(
+    prior: Int,
+    sameOpening: Bool,
+    issued: Int,
+    generation: Int,
+    notice: Int
+) -> Int
+{
+    if prior >= reusable() || !sameOpening || issued != generation
+    {
+        prior
+    }
+    else
+    {
+        if notice == joined()
+        {
+            if prior == confirmed()
+            {
+                reusable()
+            }
+            else
+            {
+                retire()
+            }
+        }
+        else
+        {
+            if notice == acknowledge() && prior != uncertain()
+            {
+                confirmed()
+            }
+            else
+            {
+                uncertain()
+            }
+        }
+    }
+}
+
+fn deliver(prior: Int, next: Int) -> Bool
+{
+    prior < reusable() && next >= reusable()
+}
+
+fn clean(next: Int) -> Bool
+{
+    next == reusable()
+}

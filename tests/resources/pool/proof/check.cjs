@@ -6,11 +6,13 @@ const {parse} = require('acorn')
 const tree = parse(readFileSync(process.argv[2], 'utf8'), {
     ecmaVersion: 2022, sourceType: 'module'
 })
+const notifications = process.argv[3] === '--notifications'
 const defs = new Map()
 function reference(node) {
     assert(node.type === 'MemberExpression' && node.computed &&
         node.object.name === 'M' && node.property.type === 'Literal')
-    const match = /^PoolProtocol\.(\w+)$/.exec(node.property.value)
+    const namespace = notifications ? /^DeliveryGate\.(\w+)$/ : /^PoolProtocol\.(\w+)$/
+    const match = namespace.exec(node.property.value)
     assert(match, 'foreign function')
     return match[1]
 }
@@ -160,6 +162,11 @@ function prove(name, assumptions, goal) {
 }
 
 const f = (name, ...args) => call(name, args)
+if (notifications) {
+    require('./gate.cjs')({prove,f})
+    assert.deepEqual(used, new Set(defs.keys()), 'unverified notification function')
+    return
+}
 const valid = '(<= 0 i (- c 1))'
 const request = () => f('checkoutDecision','c','h','r','stopped','i','n')
 const receipt = (other, mode) => f('receiptDecision', f('sameIdentity','a',other),

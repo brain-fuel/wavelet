@@ -155,6 +155,48 @@ delivery_mutant '/ResourcePool.cancel.*=>{/,/^};/s/^const v_status=/v_owner(0);c
     'owner resumed twice or out of order'
 delivery_mutant '/ResourcePool.completeAt.*=>{/,/^};/s/^const \$result=/v_task(0);const $result=/' \
     'task resumed twice or out of order'
+# Discharge the emitted test supervisor policy, then exercise it at the
+# asynchronous host boundary with a real compiled ResourcePool.
+cp "$here/gate.cjs" "$here/gate.rs.wvl" "$here/host.mjs" "$here/supervisor.mjs" .
+"$wvl" web DeliveryGate gate.rs.wvl -o gate.mjs
+node check.cjs gate.mjs --notifications
+node host.mjs queue.mjs gate.mjs
+host_reject() {
+    if node host.mjs queue.mjs "$1" >log 2>&1; then
+        echo "Accepted host fault $2" >&2
+        exit 1
+    fi
+    grep -Fq "$2" log || { cat log >&2; exit 1; }
+}
+gate_mutant() {
+    rm -f policy.mjs
+    sed "$1" gate.rs.wvl > policy.rs.wvl
+    "$wvl" web DeliveryGate policy.rs.wvl -o policy.mjs
+    if node check.cjs policy.mjs --notifications >log 2>&1; then
+        echo "Accepted notification mutation $1" >&2
+        exit 1
+    fi
+    grep -Fq "counterexample: $2" log || { cat log >&2; exit 1; }
+    host_reject policy.mjs "$3"
+}
+gate_mutant 's/issued != generation/false/' \
+    'foreign or stale notice is inert' 'stale generation accepted'
+gate_mutant 's/!sameOpening/false/' \
+    'foreign or stale notice is inert' 'foreign opening accepted'
+gate_mutant 's/prior != uncertain()/true/' \
+    'missing or failed acknowledgement latches' 'incorrect cleanup decision'
+gate_mutant 's/prior >= reusable()/false/' \
+    'joined worker ignores every later notice' 'ownership changed during delivery'
+host_mutant() {
+    sed "$1" "$here/supervisor.mjs" > supervisor.mjs
+    host_reject gate.mjs "$2"
+}
+host_mutant 's/job.started || job.phase/job.phase/' 'duplicate or foreign worker'
+host_mutant 's/(job.running && notice === gate.joined())/false/' 'early external join accepted'
+host_mutant 's/if (joined) notify/if (true) notify/' 'unconfirmed join released worker'
+host_mutant 's/observed \&\& gate.clean(after)/gate.clean(after)/' 'observer failure did not retire'
+host_mutant 's/job.phase = after/if (!gate.deliver(before,after)) job.phase = after/' \
+    'ownership changed during delivery'
 # Exercise failure modes independently of the pool's expected answer.
 sed '/^    requires$/,/^    }$/d' "$src" > unconstrained.rs.wvl
 "$wvl" web PoolProtocol unconstrained.rs.wvl -o unconstrained.mjs

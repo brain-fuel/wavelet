@@ -197,6 +197,62 @@ table, Node's proxy behavior and trusted Wavelet callers. The observer
 does not add checks to production code. An arbitrary JavaScript host can
 still copy or discard a closure.
 
+## Asynchronous worker notifications
+
+A [test supervisor](supervisor.mjs) retains the queue owner and its
+assigned tasks on one Node event loop. It gives each worker an opaque
+channel. A private table binds that channel to an opening, a slot and
+an issued generation. Distinct live openings can use the same descriptive
+label. The supervisor checks that it owns the current channel before
+starting a local operation, guards every owner and task resume, and
+refuses a second start on the same channel.
+
+[DeliveryGate](gate.rs.wvl) decides when the supervisor may call
+`complete`. An acknowledgement means cleanup succeeded. A join confirms
+the worker has stopped. On failure, an abort, or an unrecognized message,
+the worker remains assigned until join. A lost join acknowledgement
+requires separate confirmation before completion. Once joined, even
+a clean result permits reuse only if the supervisor received its
+acknowledgement before join and observed no failure. The host records the
+terminal phase before invoking a synchronous observer. If the observer
+throws, a finally block retires the slot.
+
+| Phase | Matching acknowledgement | Matching failure | Matching join |
+| --- | --- | --- | --- |
+| Initial | Confirmed | Uncertain | Retire |
+| Confirmed | Confirmed | Uncertain | Reusable |
+| Uncertain | Uncertain | Uncertain | Retire |
+| Retire or reusable | Unchanged | Unchanged | Unchanged |
+
+The same scalar translator checks [nine obligations](gate.cjs) over the
+generated decision functions. They cover the initial codes, phase bounds,
+foreign and stale notices, waiting for termination, irreversible uncertainty,
+completion eligibility, reuse eligibility, terminal stability and duplicate
+delivery. A terminal transition is the only one that emits completion.
+Terminal stability therefore extends the one-delivery result over any
+subsequent notices for the same worker, assuming the supervisor keeps the
+current phase. These bring the solver total to 95, including the 86 pool
+obligations. The gate belongs to the test supervisor.
+
+[Host tests](host.mjs) run the compiled gate and pool. They enumerate
+all 180 distinct permutations of two acknowledgements, two join notices,
+an abort and an error, with an event-loop turn between notices. The
+expected outcome depends on the prefix before the first join. Thirty
+schedules reuse the slot and 150 retire it. A second worker must keep
+its task, a cancelled waiter must never run, and the survivor must get
+a grant. Additional traces cover synchronous exceptions, rejected
+promises, failed joins, simultaneous work and join failures, competing
+starts, delayed notifications from a previous generation, a different
+opening with the same label, and reentrant observation. Four policy
+mutants must fail both Z3 and execution. Five adapter mutations must
+fail targeted runtime checks.
+
+This test uses trusted operation results, channel routing and termination
+evidence. It does not establish worker termination, physical cleanup,
+supervisor survival or progress without a join. It adds no production
+host behavior. The [process tests](../../tasks/README.md) exercise real
+worker loss and SQLite separately.
+
 ## Negative controls and trust
 
 The script weakens the real stamp comparison in a temporary source file.

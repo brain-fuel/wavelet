@@ -59,8 +59,11 @@ and filter summaries, correct key equality and a serialized owner. It uses
 npm to install Acorn in a temporary directory and replays a solver witness
 against a weakened guard. Its premises include valid capacity counts.
 Sixty additional execution tests observe a nested Wavelet caller's owners,
-tasks, listener calls and worker calls in the web backend. These checks
-do not establish reachability, fairness or backend equivalence.
+tasks, listener calls and worker calls in the web backend. Nine more Z3
+checks cover a test supervisor's notification policy, bringing the solver
+total to 95. The host tests exercise 180 notification orders and assume
+reliable evidence that workers stopped. These checks do not establish
+reachability, fairness or backend equivalence.
 
 ```sh
 bash tests/resources/pool/proof/check.sh "$WVL"
