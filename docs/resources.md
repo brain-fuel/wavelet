@@ -1,8 +1,8 @@
 # Wavelet resource inventory
 
-The [ledger](../tests/resources/inventory/surfaces.tsv) records beta.9's 51
+The [ledger](../tests/resources/inventory/surfaces.tsv) records 51
 plain primitives, 24 extra grant primitives, effects, special forms, policy
-fields, 44 browser registrations, 239 standard-library foreign signatures,
+fields, 44 browser registrations, 240 standard-library foreign signatures,
 four bridge prefixes and selected host imports. Each row gives the surface,
 classification and name, followed by the signature and implementation reference
 where available. Grant rows are additions to the plain environment.
@@ -292,6 +292,7 @@ release predates these checks.
 | Packed (16) and WebGL2 (36) | Typed memory, contexts, buffers, textures and programs compete for memory. Close stores, release GPU objects and account for context loss. |
 | Storage (5) | Origin-local storage shares quota and keys across tabs. Scoped keys and fallback reads do not serialize concurrent writes. |
 | [Node](node.md) FileHost (1) | Named startup UTF-8 resources use `--resource`, up to 64 resources and 64 MiB total. |
+| [WorkerData](workers.md) (1) | A trusted worker can request a named UTF-8 snapshot up to 64 KiB per grant. Revocation stops later reads. The host cannot erase copies or restrict ambient Node permissions. |
 | HttpHost (3) | Request query access and status share the synchronous loopback service. Supply transport security and authentication separately. |
 | SqlHost (4) | Trusted SQL with parameters, up to ten immutable read-only attachments, 50,000 rows per statement and 64 results / 32 MiB per request. Release results. Request cleanup does not bound query CPU. Zstd expansion can consume temporary disk space. |
 | [Go](go.md) (56) | Bits, Unicode, strings and path operations compute values. Path manipulation opens no files. |

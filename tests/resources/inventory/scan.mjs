@@ -49,6 +49,7 @@ const groups = {
   'wavelet:assets': 'fetch/cache',
   'wavelet:storage': 'origin-storage',
   'wavelet:packed': 'typed-memory',
+  'wavelet-node/worker-data.mjs': 'task-snapshot',
   'go:math/bits': 'value',
   'go:unicode/utf8': 'value',
   'go:strings': 'value',
