@@ -34,3 +34,4 @@ outside of type Point -> Bool
 s/ordered first p/outside p/' 'unsupported expression outside'
 echo 'Dependent record field checks passed'
 ./named.sh "$wvl"
+./sampling.sh "$wvl"

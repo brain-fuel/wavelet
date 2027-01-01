@@ -1,0 +1,26 @@
+unit sample.narrow
+
+refinement Small is (x :: Int32 where x >= -7 and x <= 7 and x != 0)
+end refinement
+
+type Window is a record {
+  start :: Small
+  finish :: Small
+}
+end type
+
+function valid (w :: Window) -> Bool is
+  w.start != 0 and w.start >= -7 and w.start <= 7 and w.finish != 0 and w.finish
+    >= -7 and w.finish <= 7
+end function
+
+law "|a nonempty collection respects every endpoint| is
+  definition:
+    for all (items :: List Window where prelude.length items >= 2) (window ::
+        Window) =>
+      valid window and prelude.all valid items
+    end for all
+  end definition
+end law
+
+end unit

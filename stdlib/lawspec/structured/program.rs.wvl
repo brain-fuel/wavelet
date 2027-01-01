@@ -1893,11 +1893,50 @@ fn recordInputs(fs: Fields, i: Int, seed: Text, prior: Text) -> Text
     }
 }
 
+// Keep the requested length and every valid draw. An invalid element
+// normally discards its entire list. Give that element one seeded walk
+// through the eight boundary indices before the enclosing domain checks it.
+// The last invalid value remains invalid, so exhaustion cannot fabricate a
+// witness or satisfy a guard by silently dropping a row.
+fn retryElement(t: Text, key: Text, draw: Text) -> Text
+{
+    let again = call(key, "1 + (seed % 8 + remaining - 1) % 8,seed,remaining-1"\
+|);
+    let stop = join("remaining == 0 || ", call(domainKey(t), "x"), "");
+    let test = join(join("if ", stop, " { x } else { "), again, " }");
+    generated(
+        key,
+        "i:Int,seed:Int,remaining:Int",
+        native(t),
+        join("let x=", draw, cat(";", test))
+    )
+}
+
 fn listGenerator(c: Cursor, t: Text, key: Text) -> Cursor
 {
     let fill = cat("lawFill_", t);
     let params = cat("i:Int,seed:Int,n:Int,out:", t);
-    let item = drawCode(inner(t), "seed");
+    let elem = inner(t);
+    let draw = drawCode(elem, "seed");
+    let probe = cat("lawRetry_", t);
+    let retry = prefix(t, "List_")
+        && contains(Cursor_helpers(c), domainKey(elem), 0);
+    let helper = if retry
+    {
+        retryElement(elem, probe, draw)
+    }
+    else
+    {
+        ""
+    };
+    let item = if retry
+    {
+        call(probe, "i,seed,8")
+    }
+    else
+    {
+        draw
+    };
     let push = if isSet(t)
     {
         call(cat("lawPut_", t), comma(item, "out"))
@@ -1915,7 +1954,11 @@ fn listGenerator(c: Cursor, t: Text, key: Text) -> Cursor
     );
     let size = "if i<=3 { i-1 } else { nextSeed(seed)%9 }";
     let value = call(fill, join("i,seed,", size, join(",", t, "_empty()")));
-    support(c, key, cat(build, generated(key, "i:Int,seed:Int", t, value)))
+    support(
+        c,
+        key,
+        join(helper, build, generated(key, "i:Int,seed:Int", t, value))
+    )
 }
 
 fn enumGenerator(c: Cursor, t: Text, key: Text, fs: Fields, stem: Text) ->
