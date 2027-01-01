@@ -134,7 +134,7 @@ u=tests/lawspec/units
 
 ### Apply a named law
 
-### Inline examples in structured laws
+### Examples and expectation tables in structured laws
 
 An [inline example](../tests/lawspec/examples/values.lawspec) supplies
 each quantified input once and has at least one Boolean `expect`.
@@ -144,6 +144,14 @@ Each example runs as a separate named case immediately after the parent.
 This shifts subsequent `lawCaseN` numbers. A generated library exposes
 each example as a nullary verdict function. See the [example checks and
 current limits](../tests/lawspec/examples/README.md).
+
+In an [expectation table](../tests/lawspec/examples/templates.lawspec),
+each row supplies the quantified inputs and expected results in header
+order. In `expect f x = result`, the type of `f x` determines the type of
+the output column `result`. A failed row reports its one-based number and
+inputs. Put executable examples on the concrete law that applies a
+template. Examples on the template declaration itself are typechecked
+with symbolic parameters and contribute no verdicts.
 
 ### Dependent fields in a quantified record
 
