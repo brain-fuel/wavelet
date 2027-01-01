@@ -691,6 +691,7 @@ fn complete(d: Draft) -> Bool
         else
         {
             k == "definition" || k == "example" || k == "description"
+                || (k == "table" && s == 1)
         }
     };
     done && !needsOperand(previous)
@@ -1038,35 +1039,80 @@ fn inside(d: Draft, t: Tokens, i: Int) -> Draft
             }
             else
             {
-                if k == "law"
+                if k == "table"
+                    || (k == "law" && phase(d) == 2 && x == "expect")
                 {
-                    sectionStart(d, t, i)
+                    tableToken(d, t, i)
                 }
                 else
                 {
-                    if (
-                        k == "}"
-                            && (
-                            following(t, i) == "of" || following(t, i) == "::"
-                        )
-                    ) || (k == "example" && x == "expect")
+                    if k == "law"
                     {
-                        written(breakBefore(d, 1), x, margin(d))
+                        sectionStart(d, t, i)
                     }
                     else
                     {
                         if (
-                            k == "definition" || k == "description"
-                                || k == "example"
-                        ) && x == ":"
+                            k == "}"
+                                && (
+                                following(t, i) == "of"
+                                    || following(t, i) == "::"
+                            )
+                        ) || (k == "example" && x == "expect")
                         {
-                            transition(d, x, 1, false)
+                            written(breakBefore(d, 1), x, margin(d))
                         }
                         else
                         {
-                            branchToken(d, t, i)
+                            if (
+                                k == "definition" || k == "description"
+                                    || k == "example"
+                            ) && x == ":"
+                            {
+                                transition(d, x, 1, false)
+                            }
+                            else
+                            {
+                                branchToken(d, t, i)
+                            }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+fn tableToken(d: Draft, t: Tokens, i: Int) -> Draft
+{
+    let x = raw(t, i);
+    let n = margin(d);
+    if kind(d) == "law"
+    {
+        enter(written(breakBefore(d, 1), x, n), "table", i, n + 2)
+    }
+    else
+    {
+        if phase(d) == 0
+            && (x == "expect" || (x == "in" && following(t, i) == "table"))
+        {
+            written(breakBefore(d, 1), x, n - 2)
+        }
+        else
+        {
+            if x == ":" && phase(d) == 0
+            {
+                transition(d, x, 1, false)
+            }
+            else
+            {
+                if phase(d) == 1 && x == "row"
+                {
+                    written(breakBefore(d, 1), x, n)
+                }
+                else
+                {
+                    branchToken(d, t, i)
                 }
             }
         }

@@ -48,3 +48,28 @@ reject 's/x = x and y = y/x != 18274 implies y = y/' \
 "$wvl" spec generate "$tmp/bad.lawspec" --target wavelet -o "$tmp/bad.rs.wvl"
 test "$("$wvl" exec ExampleConsumer.main "$tmp/consumer.rs.wvl" \
     "$tmp/bad.rs.wvl")" = 0
+
+# The bit codec table checks one expected result using another expected
+# column. The second law interleaves two tables with an inline example.
+file="$tmp/tables.lawspec"
+sed 's/row true, "1"/row   true,    "1"/' "$here/tables.lawspec" > "$file"
+"$wvl" spec test "$file" --seed 42 --count 12 > "$tmp/result"
+grep -F '7 laws, 2 quantified' "$tmp/result"
+grep -F 'passed' "$tmp/result"
+cmp "$here/tables.lawspec" "$file"
+"$wvl" spec fmt --check "$file"
+"$wvl" spec generate "$file" --target wavelet -o "$tmp/rows.rs.wvl"
+cp "$here/rows.rs.wvl" "$tmp/reader.rs.wvl"
+test "$("$wvl" exec TableConsumer.main "$tmp/reader.rs.wvl" \
+    "$tmp/rows.rs.wvl")" = 42
+reject 's/row true, "1", Present true/row true, "1", Present false/' \
+    'failed law each bit is recovered / row 2: true, "1", Present false'
+reject 's/row true$/row false/' \
+    'failed law each bit has one spelling / table 2, row 1: false'
+reject 's/encoded, decoded):/encoded, encoded):/' 'duplicate table column'
+reject 's/encoded, decoded):/encoded):/' 'must include every input'
+reject 's/spelling, bit):/spelling, bogus):/' 'unknown table column'
+reject 's/expect bitText bit = spelling/expect bitText bit = bit/' \
+    'expected column conflicts with a law input'
+reject 's/row true, "1"/row true, 1/' 'expected Text, found integer'
+reject 's/row true$/row true, false/' 'too many table cells'

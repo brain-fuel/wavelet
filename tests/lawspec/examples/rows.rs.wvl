@@ -1,0 +1,31 @@
+module TableConsumer
+
+import LawModel (
+    LawVerdict,
+    lawCase2,
+    lawCase3,
+    lawCase5,
+    lawCase6,
+    lawCase7
+)
+
+export
+    main
+
+fn holds(v: LawVerdict) -> Bool
+{
+    cases(v, LawHolds(), true, _, false)
+}
+
+fn main() -> Int
+{
+    if holds(lawCase2()) && holds(lawCase3()) && holds(lawCase5())
+        && holds(lawCase6()) && holds(lawCase7())
+    {
+        42
+    }
+    else
+    {
+        0
+    }
+}

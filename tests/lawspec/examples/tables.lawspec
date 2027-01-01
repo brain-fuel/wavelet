@@ -1,0 +1,57 @@
+unit example.bitCodec
+
+function bitText (bit of type Bool) -> Text is
+  if bit then
+    "1"
+  else
+    "0"
+  end if
+end function
+
+function decodeBit (text of type Text) -> Maybe Bool is
+  if text = "0" then
+    Present false
+  else
+    if text = "1" then
+      Present true
+    else
+      Absent
+    end if
+  end if
+end function
+
+law "|each bit is recovered| is
+  definition:
+    for all (bit of type Bool) =>
+      decodeBit (bitText bit) must be Present bit
+    end for all
+  end definition
+  expect bitText bit = encoded
+  expect decodeBit encoded = decoded
+  in table (bit, encoded, decoded):
+    row false, "0", Present false
+    row true, "1", Present true
+  end table
+end law
+
+law "|each bit has one spelling| is
+  definition:
+    for all (bit of type Bool) =>
+      bitText bit != ""
+    end for all
+  end definition
+  expect bitText bit = spelling
+  in table (spelling, bit):
+    row "0", false
+  end table
+  example "|one spelling|:
+    bit = true
+    expect bitText bit = "1"
+  end example
+  expect bitText bit = "1"
+  in table (bit):
+    row true
+  end table
+end law
+
+end unit

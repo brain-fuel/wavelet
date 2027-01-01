@@ -192,6 +192,27 @@ struct Claim
     guard: Text
 }
 
+struct TableCheck
+{
+    rest: Cursor,
+    columns: Fields,
+    code: Text
+}
+
+struct TablePlan
+{
+    columns: Fields,
+    check: Text,
+    prefix: Text
+}
+
+struct RowData
+{
+    rest: Cursor,
+    setup: Text,
+    values: Text
+}
+
 fn extended(source: Text) -> Bool
 {
     let c = start(source);
@@ -1933,7 +1954,14 @@ fn afterCase(c: Cursor, s: State, parent: Text, fs: Fields, q: Claim) ->
     }
     else
     {
-        MoreDeclarations(want(want(c, "end"), "law"), s)
+        if ok(c) && next(c) == "expect"
+        {
+            tableBegin(c, s, parent, fs, q)
+        }
+        else
+        {
+            MoreDeclarations(want(want(c, "end"), "law"), s)
+        }
     }
 }
 
@@ -2048,6 +2076,18 @@ fn readExampleInput(
     t: Text
 ) -> Term
 {
+    let input = concreteValue(u, c, t);
+    exampleInputs(
+        u,
+        fs,
+        Term_rest(input),
+        seen,
+        join(code, Term_code(input), ";\n")
+    )
+}
+
+fn concreteValue(u: Scope, c: Cursor, t: Text) -> Term
+{
     let input = requireType(expression(context(u, Fields_empty()), c, 99, t),\
 | t);
     let end = Term_rest(input);
@@ -2057,7 +2097,7 @@ fn readExampleInput(
     }
     else
     {
-        exampleInputs(u, fs, end, seen, join(code, Term_code(input), ";\n"))
+        input
     }
 }
 
@@ -2148,6 +2188,12 @@ fn emitExample(
     test: Term
 ) -> Progress
 {
+    examples(parent, fs, q, appendExample(s, q, label, setup, test))
+}
+
+fn appendExample(s: State, q: Claim, label: Text, setup: Text, test: Term) ->
+    Progress
+{
     let c = Term_rest(test);
     let key = cat("lawExample", decimal(Names_len(State_laws(s)) + 1));
     let valid = constrained(Claim_guard(q), Claim_test(q));
@@ -2161,7 +2207,338 @@ fn emitExample(
     }
     else
     {
-        examples(parent, fs, q, addCase(c, more, label, Fields_empty(), check))
+        addCase(c, more, label, Fields_empty(), check)
+    }
+}
+
+// A table has the enclosing law's inputs plus the expected values named
+// on the right of its checks. Infer their types from the actual expressions,
+// then typecheck the full equalities with the ordinary expression checker.
+fn tableChecks(u: Scope, inputs: Fields, c: Cursor, fields: Fields, code: Text)
+    -> TableCheck
+{
+    if ok(c) && next(c) == "expect"
+    {
+        inferColumn(u, inputs, take(c, 1), fields, code)
+    }
+    else
+    {
+        headerResult(
+            tableColumns(
+                want(want(want(c, "in"), "table"), "("),
+                fields,
+                Fields_empty()
+            ),
+            code
+        )
+    }
+}
+
+fn inferColumn(
+    u: Scope,
+    inputs: Fields,
+    origin: Cursor,
+    fields: Fields,
+    code: Text
+) -> TableCheck
+{
+    let actual = expression(context(u, fields), origin, 4, "");
+    let atEq = Term_rest(actual);
+    let key = at(atEq, 1);
+    let after = at(atEq, 2);
+    let variable = ok(atEq) && next(atEq) == "=" && name(key)
+        && (after == "expect" || after == "in") && key != "true"
+        && key != "false" && key != "Absent"
+        && Signature_name(signature(u, key)) == "";
+    let scope = if variable && member(fields, key) == ""
+    {
+        Fields_push(fields, Field(key, Term_ty(actual)))
+    }
+    else
+    {
+        fields
+    };
+    let test = requireType(bodyHint(context(u, scope), origin, "Bool"), "Bool");
+    if variable && member(inputs, key) != ""
+    {
+        TableCheck(
+            fail(atEq, "expected column conflicts with a law input"),
+            fields,
+            ""
+        )
+    }
+    else
+    {
+        tableChecks(
+            u,
+            inputs,
+            Term_rest(test),
+            scope,
+            constrained(code, Term_code(test))
+        )
+    }
+}
+
+fn headerResult(result: Parameters, code: Text) -> TableCheck
+{
+    TableCheck(Parameters_rest(result), Parameters_args(result), code)
+}
+
+fn tableColumns(c: Cursor, required: Fields, found: Fields) -> Parameters
+{
+    let key = next(c);
+    let ty = member(required, key);
+    let more = Fields_push(found, Field(key, ty));
+    let end = checkedName(c);
+    if !ok(c) || ty == "" || member(found, key) != ""
+    {
+        Parameters(
+            fail(
+                c,
+                cat(
+                    if ty == ""
+                    {
+                        "unknown table column "
+                    }
+                    else
+                    {
+                        "duplicate table column "
+                    },
+                    key
+                )
+            ),
+            found
+        )
+    }
+    else
+    {
+        if next(end) == ","
+        {
+            tableColumns(take(end, 1), required, more)
+        }
+        else
+        {
+            if Fields_len(required) != Fields_len(more)
+            {
+                Parameters(
+                    fail(
+                        end,
+                        "table must include every input and expected column"
+                    ),
+                    more
+                )
+            }
+            else
+            {
+                Parameters(want(want(end, ")"), ":"), more)
+            }
+        }
+    }
+}
+
+fn tableNumber(c: Cursor, limit: Int, n: Int) -> Int
+{
+    if !ok(c) || Cursor_index(c) >= limit || next(c) == ""
+        || (next(c) == "end" && at(c, 1) == "law")
+    {
+        n
+    }
+    else
+    {
+        tableNumber(
+            take(c, 1),
+            limit,
+            if next(c) == "in" && at(c, 1) == "table"
+            {
+                n + 1
+            }
+            else
+            {
+                n
+            }
+        )
+    }
+}
+
+fn tableBegin(c: Cursor, s: State, parent: Text, fs: Fields, q: Claim) ->
+    Progress
+{
+    let checks = tableChecks(State_scope(s), fs, c, fs, "true");
+    let last = TableCheck_rest(checks);
+    let index = tableNumber(Claim_rest(q), Cursor_index(c), 1);
+    let many = index > 1 || tableNumber(last, 2147483647, 0) > 0;
+    let label = cat(
+        cat(parent, " / "),
+        if many
+        {
+            join("table ", decimal(index), ", row ")
+        }
+        else
+        {
+            "row "
+        }
+    );
+    if !ok(last) || next(last) != "row"
+    {
+        error(last, "table needs at least one row")
+    }
+    else
+    {
+        tableRows(
+            s,
+            parent,
+            fs,
+            q,
+            TablePlan(
+                TableCheck_columns(checks),
+                TableCheck_code(checks),
+                label
+            ),
+            last,
+            1
+        )
+    }
+}
+
+fn tableRows(
+    s: State,
+    parent: Text,
+    fs: Fields,
+    q: Claim,
+    plan: TablePlan,
+    c: Cursor,
+    i: Int
+) -> Progress
+{
+    if !ok(c) || next(c) != "row"
+    {
+        afterCase(want(want(c, "end"), "table"), s, parent, fs, q)
+    }
+    else
+    {
+        lowerTableRow(s, parent, fs, q, plan, take(c, 1), i)
+    }
+}
+
+fn lowerTableRow(
+    s: State,
+    parent: Text,
+    fs: Fields,
+    q: Claim,
+    plan: TablePlan,
+    c: Cursor,
+    i: Int
+) -> Progress
+{
+    let row = tableCells(State_scope(s), TablePlan_columns(plan), c, 0, "", "");
+    let label = join(
+        TablePlan_prefix(plan),
+        decimal(i),
+        cat(": ", RowData_values(row))
+    );
+    let test = Term(RowData_rest(row), "Bool", TablePlan_check(plan));
+    let step = appendExample(s, q, label, RowData_setup(row), test);
+    cases(
+        step,
+        MoreDeclarations(end, more), tableRows(
+            more,
+            parent,
+            fs,
+            q,
+            plan,
+            end,
+            i + 1
+        ),
+        Completed(_), step
+    )
+}
+
+fn tableCells(
+    u: Scope,
+    cols: Fields,
+    c: Cursor,
+    i: Int,
+    setup: Text,
+    values: Text
+) -> RowData
+{
+    if !ok(c) || i == Fields_len(cols)
+    {
+        RowData(
+            if next(c) == "row" || next(c) == "end"
+            {
+                c
+            }
+            else
+            {
+                fail(c, "too many table cells")
+            },
+            setup,
+            values
+        )
+    }
+    else
+    {
+        readCell(
+            u,
+            cols,
+            if i == 0
+            {
+                c
+            }
+            else
+            {
+                want(c, ",")
+            },
+            i,
+            setup,
+            values
+        )
+    }
+}
+
+fn readCell(
+    u: Scope,
+    cols: Fields,
+    origin: Cursor,
+    i: Int,
+    setup: Text,
+    values: Text
+) -> RowData
+{
+    let column = Fields_get(cols, i);
+    let ty = Field_ty(column);
+    let x = concreteValue(u, origin, ty);
+    let end = Term_rest(x);
+    let line = join(
+        join("let ", local(Field_name(column)), " = "),
+        Term_code(x),
+        ";\n"
+    );
+    let label = cellText(origin, Cursor_index(end), "");
+    tableCells(u, cols, end, i + 1, cat(setup, line), comma(values, label))
+}
+
+fn cellText(c: Cursor, limit: Int, out: Text) -> Text
+{
+    let prev = at(c, -1);
+    let x = next(c);
+    let gap = if out == "" || prev == "-" || prev == "[" || prev == "("
+        || x == "," || x == "]" || x == ")"
+    {
+        ""
+    }
+    else
+    {
+        " "
+    };
+    if !ok(c) || Cursor_index(c) >= limit
+    {
+        out
+    }
+    else
+    {
+        cellText(take(c, 1), limit, join(out, gap, x))
     }
 }
 
