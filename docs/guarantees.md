@@ -45,6 +45,7 @@ bash tests/resources/tasks/check.sh "$WVL"
 bash tests/resources/failure/check.sh "$WVL"
 bash tests/resources/deadlines/check.sh "$WVL"
 bash tests/resources/restart/check.sh "$WVL"
+bash tests/resources/restart/proof.sh "$WVL"
 bash tests/resources/portable/check.sh "$WVL"
 bash tests/property/check.sh "$WVL"
 ```
@@ -153,7 +154,9 @@ second race one supervisor commits and the loser must abandon its stale
 authorization. A later generation fences both a live supervisor and old
 workers. The [receipt window](../stdlib/resources/receipts.rs.wvl) admits
 only the next bounded range of IDs. Recovery checks current receipts and
-rejects expired IDs even after pruning. The test assumes strictly positive
+rejects expired IDs even after pruning. Ten further Z3 checks cover
+the emitted receipt policy and the binary search for the last complete
+prefix, given exact counts under a consistent snapshot. The test assumes strictly positive
 integer IDs, trusted participants and one SQLite database. It does not
 establish distributed election or safe replay of external effects.
 

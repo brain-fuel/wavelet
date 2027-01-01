@@ -106,3 +106,31 @@ fixture do not protect against a malicious process with database access.
 The test uses process loss on one host. It does not establish distributed
 leader election, fairness, storage durability after power loss or recovery
 of effects outside the receipt transaction.
+
+## Checking the search against generated code
+
+With Z3, Node and npm available, run this from the Wavelet checkout.
+
+```sh
+bash tests/resources/restart/proof.sh /absolute/path/to/wvl
+```
+
+The script compiles ReceiptWindow and ReceiptSearch, parses the emitted
+web functions with Acorn in a temporary directory and checks ten claims.
+The search invariant places the true last complete ID between the current
+low and high bounds. It assumes an exact count from one snapshot. Above
+the first gap, every count smaller than the candidate width is considered.
+
+The initial call covers the entire bounded window. A singleton returns the
+only answer without a read. Both recursive paths make exactly one read
+and one call, keep the answer in range, and at least halve the distance.
+The induction step uses the result for the smaller interval. Checked
+arithmetic must fit signed 64-bit words on the path where it executes.
+The proof also checks that retirement cannot reopen a past ID or exclude
+a pending one. Five deliberately faulty programs must produce solver
+counterexamples. An unknown answer fails the run.
+
+The checker trusts the supported web runtime operations, the translator
+and Z3. These claims do not establish the isolation of a database driver
+or validate the outcome of a physical crash. The process tests exercise
+the SQLite assumptions separately.
