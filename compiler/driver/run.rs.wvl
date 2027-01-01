@@ -10,7 +10,17 @@ import BuildFiles (
 )
 import BuildLinks (
     entry_ok,
+    mentions,
     item
+)
+import Formatter (
+    dialect,
+    body,
+    preamble
+)
+import FormatTokens (
+    Tokens,
+    tokens
 )
 import Reader (
     first,
@@ -44,6 +54,7 @@ export
     Invocation,
     flatPaths,
     moduleName,
+    sourcePath,
     command
 
 // Keep filesystem access in the seed. The command and the compiler read
@@ -105,7 +116,8 @@ fn structured(xs: Names, i: Int) -> Bool
 fn sourcePath(s: Text) -> Bool
 {
     let n = text_len(s);
-    n > 7 && text_slice(s, 0, 1) != "-" && text_slice(s, n - 7, n) == ".rs.wvl"
+    n > 7 && text_slice(s, 0, 1) != "-"
+        && (text_slice(s, n - 7, n) == ".rs.wvl" || dialect(s) != "rs")
 }
 
 // Both source profiles accept the default target or explicit JavaScript.
@@ -183,6 +195,31 @@ fn moduleName(b: Bytes) -> Text
     }
 }
 
+// Named views share the structured module header. Read that prefix
+// only while resolving dependencies, leaving scripts to the flat runner.
+fn sharedHeader(path: Text, b: Bytes) -> Bytes
+{
+    let d = dialect(path);
+    if d == "rs"
+    {
+        b
+    }
+    else
+    {
+        viewHeader(tokens(decode_utf8(b), d))
+    }
+}
+
+fn viewHeader(t: Tokens) -> Bytes
+{
+    utf8(preamble(t, 0, body(t, 0, 0)))
+}
+
+fn indexedName(path: Text, loadSource: ReadSource) -> Text
+{
+    moduleName(sharedHeader(path, loadSource(path)))
+}
+
 fn indexFile(table: Index, name: Text, path: Text) -> Index
 {
     if name == ""
@@ -225,7 +262,7 @@ fn indexRange(
         {
             indexFile(
                 table,
-                moduleName(loadSource(Names_get(xs, start))),
+                indexedName(Names_get(xs, start), loadSource),
                 Names_get(xs, start)
             )
         }
@@ -256,7 +293,14 @@ fn inspectNode(s: Scan, src: Source, n: Node, explicit: Bool) -> Scan
     }
     else
     {
-        if explicit && Node_tag(n) == "fn" && entry_ok(src, main, n)
+        if explicit
+            && (
+            (Node_tag(n) == "fn" && entry_ok(src, main, n))
+                || (
+                dialect(Source_path(src)) != "rs" && Node_tag(n) == "export"
+                    && mentions(n, "main", 0)
+            )
+        )
         {
             with_Scan_entries(s, Names_push(Scan_entries(s), main))
         }
@@ -284,8 +328,9 @@ fn inspect(s: Scan, src: Source, i: Int, explicit: Bool) -> Scan
     }
 }
 
-fn add(s: Scan, path: Text, b: Bytes, explicit: Bool) -> Scan
+fn add(s: Scan, path: Text, contents: Bytes, explicit: Bool) -> Scan
 {
+    let b = sharedHeader(path, contents);
     let src = Source(
         path,
         "",
@@ -512,7 +557,7 @@ fn command(args: Names, loadSource: ReadSource, list: ListSources) -> Invocation
         else
         {
             if !structured(paths, 0)
-                || moduleName(loadSource(Names_get(paths, 0))) == ""
+                || indexedName(Names_get(paths, 0), loadSource) == ""
             {
                 Invocation(args, "")
             }

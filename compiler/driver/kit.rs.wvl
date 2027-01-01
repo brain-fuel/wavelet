@@ -29,11 +29,25 @@ import WebCompiler (
 import RunSources (
     ReadSource,
     ListSources,
+    sourcePath,
     flatPaths
 )
 import FlatRun (
     Program,
     program
+)
+import ViewConversion (
+    convert,
+    initial,
+    declare
+)
+import Formatter (
+    Formatted,
+    dialect,
+    logical
+)
+import Stream (
+    Arities
 )
 import LawCommand (
     Options
@@ -45,6 +59,7 @@ export
     Request,
     plan,
     execute,
+    moduleViews,
     bootstrap,
     modelFiles,
     TargetInvocation,
@@ -111,11 +126,9 @@ fn option(req: Request, args: Names, i: Int, name: Text) -> Request
         }
         else
         {
-            if text_len(name) < 8
-                || text_slice(name, text_len(name) - 7, text_len(name)) !=
-                ".rs.wvl"
+            if !sourcePath(name)
             {
-                error(req, cat("expected .rs.wvl module, got ", name))
+                error(req, cat("expected Wavelet module, got ", name))
             }
             else
             {
@@ -331,7 +344,139 @@ fn flatResult(rt: Runtime, paths: Names, parsed: Program) -> Result
     }
 }
 
-fn execute(rt: Runtime, request: Request, sources: Blobs) -> Result
+// Keep paths and the original snapshot intact. Conversion re-parses each
+// generated body and checks its header, syntax tree and comments before it
+// enters the same resolver, grant analysis and backends as a .rs.wvl file.
+fn moduleViews(p: Inputs) -> Inputs needs { State }
+{
+    let paths = Inputs_paths(p);
+    if hasView(paths, 0)
+    {
+        normalizeModules(
+            p,
+            0,
+            Blobs_empty(),
+            if hasLogo(paths, 0)
+            {
+                moduleNames(p, 0, initial())
+            }
+            else
+            {
+                initial()
+            }
+        )
+    }
+    else
+    {
+        p
+    }
+}
+
+fn hasView(paths: Names, i: Int) -> Bool
+{
+    i < Names_len(paths)
+        && (dialect(Names_get(paths, i)) != "rs" || hasView(paths, i + 1))
+}
+
+fn hasLogo(paths: Names, i: Int) -> Bool
+{
+    i < Names_len(paths)
+        && (dialect(Names_get(paths, i)) == "logo" || hasLogo(paths, i + 1))
+}
+
+fn moduleNames(p: Inputs, i: Int, defs: Arities) -> Arities
+{
+    if i == Names_len(Inputs_paths(p))
+    {
+        defs
+    }
+    else
+    {
+        moduleNames(
+            p,
+            i + 1,
+            declare(
+                decode_utf8(Blobs_get(Inputs_sources(p), i)),
+                dialect(Names_get(Inputs_paths(p), i)),
+                defs
+            )
+        )
+    }
+}
+
+fn normalizeModules(p: Inputs, i: Int, out: Blobs, defs: Arities) -> Inputs
+    needs { State }
+{
+    if i == Names_len(Inputs_paths(p))
+    {
+        with_Inputs_sources(p, out)
+    }
+    else
+    {
+        normalizeModule(
+            p,
+            i,
+            out,
+            defs,
+            Names_get(Inputs_paths(p), i),
+            Blobs_get(Inputs_sources(p), i)
+        )
+    }
+}
+
+fn normalizeModule(
+    p: Inputs,
+    i: Int,
+    out: Blobs,
+    defs: Arities,
+    path: Text,
+    b: Bytes
+) -> Inputs needs { State }
+{
+    let d = dialect(path);
+    if d == "rs"
+    {
+        normalizeModules(p, i + 1, Blobs_push(out, b), defs)
+    }
+    else
+    {
+        checkedView(
+            p,
+            i,
+            out,
+            defs,
+            path,
+            convert(decode_utf8(b), d, "rs", defs)
+        )
+    }
+}
+
+fn checkedView(
+    p: Inputs,
+    i: Int,
+    out: Blobs,
+    defs: Arities,
+    path: Text,
+    f: Formatted
+) -> Inputs needs { State }
+{
+    if Formatted_error(f) != ""
+    {
+        with_Inputs_problem(p, join(path, ":", Formatted_error(f)))
+    }
+    else
+    {
+        normalizeModules(
+            p,
+            i + 1,
+            Blobs_push(out, utf8(logical(Formatted_text(f)))),
+            defs
+        )
+    }
+}
+
+fn execute(rt: Runtime, request: Request, sources: Blobs) -> Result needs {
+    State }
 {
     let mode = Request_mode(request);
     let p = Inputs(
@@ -354,20 +499,31 @@ fn execute(rt: Runtime, request: Request, sources: Blobs) -> Result
         }
         else
         {
-            if mode == "web" || mode == "types" || mode == "app"
-                || mode == "page"
-            {
-                build(p)
-            }
-            else
-            {
-                classic(
-                    rt,
-                    p,
-                    mode,
-                    graph(p, Runtime_plain(rt), Runtime_grants(rt))
-                )
-            }
+            executeModules(rt, mode, moduleViews(p))
+        }
+    }
+}
+
+fn executeModules(rt: Runtime, mode: Text, p: Inputs) -> Result
+{
+    if Inputs_problem(p) != ""
+    {
+        Result(1, Inputs_problem(p), "")
+    }
+    else
+    {
+        if mode == "web" || mode == "types" || mode == "app" || mode == "page"
+        {
+            build(p)
+        }
+        else
+        {
+            classic(
+                rt,
+                p,
+                mode,
+                graph(p, Runtime_plain(rt), Runtime_grants(rt))
+            )
         }
     }
 }

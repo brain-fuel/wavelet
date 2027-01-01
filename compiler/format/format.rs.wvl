@@ -40,6 +40,7 @@ export
     format,
     logical,
     body,
+    preamble,
     dialect,
     wavelet,
     ignore,
@@ -337,6 +338,45 @@ fn body(t: Tokens, i: Int, depth: Int) -> Int
     else
     {
         body(t, i + 1, depth + delta)
+    }
+}
+
+fn preamble(t: Tokens, i: Int, end: Int) -> Text
+{
+    let n = row(t, i);
+    let gap = if i == 0
+    {
+        ""
+    }
+    else
+    {
+        if row(t, i - 1) == n
+        {
+            " "
+        }
+        else
+        {
+            "\n"
+        }
+    };
+    if i >= end
+    {
+        ""
+    }
+    else
+    {
+        join(
+            gap,
+            if comment(t, i)
+            {
+                ""
+            }
+            else
+            {
+                raw(t, i)
+            },
+            preamble(t, i + 1, end)
+        )
     }
 }
 

@@ -36,6 +36,7 @@ import Formatter (
     Formatted,
     format,
     body,
+    preamble,
     ignore
 )
 import Octets (
@@ -301,45 +302,6 @@ fn notes(t: Tokens, i: Int, end: Int, k: Int, mark: Text) -> Text
     }
 }
 
-fn header(t: Tokens, i: Int, end: Int) -> Text
-{
-    let n = row(t, i);
-    let gap = if i == 0
-    {
-        ""
-    }
-    else
-    {
-        if row(t, i - 1) == n
-        {
-            " "
-        }
-        else
-        {
-            "\n"
-        }
-    };
-    if i >= end
-    {
-        ""
-    }
-    else
-    {
-        join(
-            gap,
-            if comment(t, i)
-            {
-                ""
-            }
-            else
-            {
-                raw(t, i)
-            },
-            header(t, i + 1, end)
-        )
-    }
-}
-
 fn offset(b: Bytes, i: Int, n: Int) -> Int
 {
     let g = gap(b, i);
@@ -515,7 +477,7 @@ fn readUnit(input: Text, d: Text, names: Arities) -> File needs { State }
     let t = tokens(input, d);
     let end = Tokens_size(t);
     let i = body(t, 0, 0);
-    let h = format(header(t, 0, i), "rs");
+    let h = format(preamble(t, 0, i), "rs");
     let note = notes(t, 0, end, text_len(marker(d)), "//");
     let b = utf8(input);
     let line = row(t, i);

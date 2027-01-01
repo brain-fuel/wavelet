@@ -50,6 +50,7 @@ import FlatRun (
 )
 import WaveletKit (
     plan,
+    moduleViews,
     Request
 )
 import WasmProfile (
@@ -305,6 +306,23 @@ fn structured(
         "",
         ""
     );
+    normalizedTarget(rt, t, moduleViews(p))
+}
+
+fn normalizedTarget(rt: Runtime, t: Text, p: Inputs) -> Product needs { State }
+{
+    if Inputs_problem(p) != ""
+    {
+        failure(Inputs_problem(p))
+    }
+    else
+    {
+        checkedTarget(rt, t, p)
+    }
+}
+
+fn checkedTarget(rt: Runtime, t: Text, p: Inputs) -> Product needs { State }
+{
     if t == "go"
     {
         goGraph(

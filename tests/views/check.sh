@@ -55,3 +55,5 @@ for body in 'let x = 42 in x' 'if true then 42 else 0' 'definition: 42 end law';
     grep -q 'bad.law.wvl' "$work/error"
     test ! -e "$work/bad"
 done
+
+bash "$base/tests/views/modules.sh" "$wvl"
