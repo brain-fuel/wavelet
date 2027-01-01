@@ -5,7 +5,8 @@ import KernelTerm (
     atom,
     variable,
     one,
-    two
+    two,
+    four
 )
 import Kernel (
     Answer,
@@ -14,7 +15,9 @@ import Kernel (
 import KernelReplay (
     identity_claim,
     identity_proof,
-    replay
+    replay,
+    Receipt,
+    replayExact
 )
 import TypeFlow (
     Report,
@@ -98,9 +101,46 @@ fn arena() -> Bool
     ) == "stale arena"
 }
 
+fn receipts() -> Bool needs { State }
+{
+    let flag = atom("Bool");
+    let zero = atom("zero");
+    let unit = two("Vec", flag, one("succ", zero));
+    let empty = two("Vec", flag, zero);
+    let nil = one("nil", flag);
+    let yes = four("cons", flag, zero, atom("true"), nil);
+    let no = four("cons", flag, zero, atom("false"), nil);
+    let trust = "kernel-checked";
+    let id = "vector";
+    let saved = Receipt(trust, id, yes, unit);
+    let invalid = Receipt(trust, id, yes, empty);
+    let untrusted = Receipt("sampled", id, yes, unit);
+    let mismatch = "kernel receipt mismatch";
+    let exhausted = "checking budget exhausted";
+    Answer_error(replayExact(saved, id, yes, unit, 4000)) == ""
+        && Answer_error(replayExact(untrusted, id, yes, unit, 4000)) == mismatch
+        && Answer_error(
+        replay(yes, unit, trust, id, id, "", "c", "", "c", 4000)
+    ) == mismatch
+        && Answer_error(
+        replay(yes, unit, trust, id, id, "p", "", "p", "", 4000)
+    ) == mismatch && Answer_error(check(no, unit, 4000)) == ""
+        && Answer_error(replayExact(saved, id, no, unit, 4000)) == mismatch
+        && Answer_error(replayExact(saved, id, yes, empty, 4000)) == mismatch
+        && Answer_error(replayExact(saved, "other", yes, unit, 4000)) ==
+        mismatch
+        && Answer_error(replayExact(invalid, id, yes, empty, 4000)) != ""
+        && Answer_error(replayExact(saved, id, yes, unit, 1)) == exhausted
+        && Answer_error(
+        replayExact(saved, id, yes, unit, -9223372036854775807 - 1)
+    ) == exhausted
+        && Answer_error(replay(yes, unit, trust, "", "", "", "", "", "", 4000))
+        == mismatch
+}
+
 fn main() -> Int needs { State }
 {
-    if proof() && flow() && arena()
+    if proof() && receipts() && flow() && arena()
     {
         42
     }

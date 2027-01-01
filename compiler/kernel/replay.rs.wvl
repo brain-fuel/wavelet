@@ -9,7 +9,8 @@ import KernelTerm (
     four,
     ap,
     pi_ty,
-    bad
+    bad,
+    same
 )
 import Kernel (
     Answer,
@@ -20,7 +21,20 @@ export
     identity_claim,
     identity_proof,
     replay,
-    matches
+    matches,
+    Receipt,
+    replayExact
+
+// An in-memory receipt binds the declaration to the actual input trees.
+// Compare against the caller's independently supplied terms, then check
+// the declaration again with the remaining shared budget.
+struct Receipt
+{
+    trust: Text,
+    declaration: Text,
+    proof: Term,
+    claim: Term
+}
 
 // Generate the dependent proof by cases. For a function that changes either
 // input at least one refl branch will fail conversion in the kernel.
@@ -52,7 +66,7 @@ fn identity_proof(f: Term) -> Term
 // content identifiers. Agreement never lets us skip checking the declaration.
 fn matches(trust: Text, saved: Text, fresh: Text) -> Bool
 {
-    trust == "kernel-checked" && saved == fresh
+    trust == "kernel-checked" && saved != "" && saved == fresh
 }
 
 fn replay(
@@ -68,13 +82,46 @@ fn replay(
     fuel: Int
 ) -> Answer needs { State }
 {
-    if matches(trust, saved, fresh) && term_id == expected_term
-        && claim_id == expected_claim
+    if matches(trust, saved, fresh) && term_id != "" && claim_id != ""
+        && term_id == expected_term && claim_id == expected_claim
     {
         check(t, claim, fuel)
     }
     else
     {
         Answer(bad(), "kernel receipt mismatch")
+    }
+}
+
+fn replayExact(
+    saved: Receipt,
+    declaration: Text,
+    proof: Term,
+    claim: Term,
+    fuel: Int
+) -> Answer needs { State }
+{
+    let meter = stack_push(stack_new(), fuel);
+    let agrees = matches(
+        Receipt_trust(saved),
+        Receipt_declaration(saved),
+        declaration
+    ) && same(Receipt_proof(saved), proof, meter)
+        && same(Receipt_claim(saved), claim, meter);
+    let left = stack_pop(meter);
+    if left <= 0
+    {
+        Answer(bad(), "checking budget exhausted")
+    }
+    else
+    {
+        if agrees
+        {
+            check(proof, claim, left)
+        }
+        else
+        {
+            Answer(bad(), "kernel receipt mismatch")
+        }
     }
 }

@@ -39,7 +39,17 @@ type Terms = Vec<Term>
 fn tick(meter: Stack) -> Bool needs { State }
 {
     let left = stack_pop(meter);
-    let held = stack_push(meter, left - 1);
+    let held = stack_push(
+        meter,
+        if left > 0
+        {
+            left - 1
+        }
+        else
+        {
+            -1
+        }
+    );
     left > 0
 }
 

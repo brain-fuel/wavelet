@@ -63,9 +63,17 @@ bash tests/resources/pool/proof/check.sh "$WVL"
 A passing Hegel run is sampled evidence. A proof requires a specific
 proposition, its assumptions, a checker or trusted solver and a successful
 check. A proof of a model must also be connected to the implementation.
-Replay of the kernel examples uses fixed test identities. A real artifact
-verifier must recompute those identities from its inputs. No current result
-establishes total correctness of arbitrary programs.
+[Kernel replay](../compiler/kernel/replay.rs.wvl) has two paths.
+`replayExact` takes an in-memory receipt and independently supplied
+declaration name, proof and claim. It requires a nonempty name, a
+kernel-checked trust label and structural equality of both term trees.
+It checks the proof again with the remaining budget. A different valid
+inhabitant of the same type is rejected. This compares syntax before
+conversion. It does not authenticate the source of the receipt.
+
+The identifier-based `replay` rejects empty identifiers and relies on the
+host to recompute them independently. Its examples use fixed test values.
+Neither path establishes total correctness of arbitrary programs.
 
 ## Transferring a handle
 
