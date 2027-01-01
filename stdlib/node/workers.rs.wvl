@@ -1,0 +1,103 @@
+module NodeWorkers
+
+export
+    main
+
+// Emit the Node worker_threads adapter beside the compiled Wavelet modules.
+// Authority stays inside the parent thread. Messages carry results only.
+fn line(prior: Text, value: Text) -> Text
+{
+    text_concat(prior, text_concat(value, "\n"))
+}
+
+fn platform0() -> Text
+{
+    let s0 = line("", "import {Worker} from 'node:worker_threads'");
+    let s1 = line(s0, "import * as gate from './gate.mjs'");
+    let s2 = line(s1, "");
+    let s3 = line(
+        s2,
+        "// Messages are acknowledgements only. Node's exit event is the join."
+    );
+    let s4 = line(s3, "function launch(entry, payload, jobs, route) {");
+    let s5 = line(s4, "  return new Promise((resolve, reject) => {");
+    let s6 = line(s5, "    let result, problem, received = false");
+    let s7 = line(s6, "    function notice(code) {");
+    let s8 = line(s7, "      const job = jobs.get(route.slot)");
+    let s9 = line(s8, "      if (!job) return");
+    let s10 = line(s9, "      const before = job.phase");
+    let s11 = line(
+        s10,
+        "      const next = gate.advance(before, route.opening === job.opening,"
+    );
+    let s12 = line(s11, "        job.generation, route.generation, code)");
+    let s13 = line(s12, "      job.phase = next");
+    let s14 = line(s13, "      if (!gate.deliver(before, next)) return");
+    let s15 = line(s14, "      if (gate.clean(next)) resolve(result)");
+    let s16 = line(
+        s15,
+        "      else reject(problem ?? Error('worker exited without a result'))"
+    );
+    let s17 = line(s16, "    }");
+    let s18 = line(s17, "    function fail(error) {");
+    let s19 = line(s18, "      problem ??= error");
+    let s20 = line(s19, "      notice(gate.failure())");
+    let s21 = line(s20, "    }");
+    let s22 = line(
+        s21,
+        "    const worker = new Worker(entry, {workerData:payload,\
+| execArgv:[]})"
+    );
+    let s23 = line(s22, "    worker.on('error', fail)");
+    s23
+}
+
+fn platform24() -> Text
+{
+    let s0 = line("", "    worker.on('messageerror', fail)");
+    let s1 = line(s0, "    worker.on('message', message => {");
+    let s2 = line(
+        s1,
+        "      if (received || !message || !Object.hasOwn(message, 'result') ||"
+    );
+    let s3 = line(s2, "          Object.keys(message).length !== 1) {");
+    let s4 = line(
+        s3,
+        "        fail(Error('invalid or duplicate worker result'))"
+    );
+    let s5 = line(s4, "        return");
+    let s6 = line(s5, "      }");
+    let s7 = line(s6, "      received = true");
+    let s8 = line(s7, "      result = message.result");
+    let s9 = line(s8, "      notice(gate.acknowledge())");
+    let s10 = line(s9, "    })");
+    let s11 = line(s10, "    worker.once('exit', code => {");
+    let s12 = line(
+        s11,
+        "      if (code !== 0) fail(Error('worker exit ' + code))"
+    );
+    let s13 = line(s12, "      notice(gate.joined())");
+    let s14 = line(s13, "    })");
+    let s15 = line(s14, "  })");
+    let s16 = line(s15, "}");
+    let s17 = line(s16, "");
+    let s18 = line(s17, "export function runWorker(entry, payload) {");
+    let s19 = line(
+        s18,
+        "  const route = {opening:Symbol(), slot:0n, generation:1n}"
+    );
+    let s20 = line(
+        s19,
+        "  const jobs = new Map([[0n, {...route, phase:gate.initial()}]])"
+    );
+    let s21 = line(s20, "  return launch(entry, payload, jobs, route)");
+    let s22 = line(s21, "}");
+    s22
+}
+
+fn main() -> Text
+{
+    let part0 = text_concat("", platform0());
+    let part1 = text_concat(part0, platform24());
+    part1
+}

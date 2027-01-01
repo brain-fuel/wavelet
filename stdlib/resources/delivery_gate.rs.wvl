@@ -1,6 +1,6 @@
 module DeliveryGate
 
-// Test supervisor policy. A notification is routed to one current slot.
+// A supervisor routes each worker notice to one current slot.
 // Only a confirmed join permits completing its task, even after failure.
 export
     initial,

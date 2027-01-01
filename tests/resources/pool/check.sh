@@ -28,6 +28,7 @@ sed 's/Stamps_empty()/Stamps_put(Stamps_empty(), 0, -9223372036854775806)/' \
     "$pool" > "$work/near.rs.wvl"
 test "$("$wvl" exec PoolExhaustion.main "$protocol" "$work/near.rs.wvl" \
     "$d/exhaustion.rs.wvl")" = 42
+bash tests/resources/workers/check.sh "$wvl"
 # Use the same positive and negative programs for every scalar target.
 bash "$d/identities.sh" "$wvl"
 # With Console imported, the private addition helper moves by one index.

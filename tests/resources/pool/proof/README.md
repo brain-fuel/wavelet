@@ -207,7 +207,7 @@ label. The supervisor checks that it owns the current channel before
 starting a local operation, guards every owner and task resume, and
 refuses a second start on the same channel.
 
-[DeliveryGate](gate.rs.wvl) decides when the supervisor may call
+[DeliveryGate](../../../../stdlib/resources/delivery_gate.rs.wvl) decides when the supervisor may call
 `complete`. An acknowledgement means cleanup succeeded. A join confirms
 the worker has stopped. On failure, an abort, or an unrecognized message,
 the worker remains assigned until join. A lost join acknowledgement
@@ -232,7 +232,7 @@ delivery. A terminal transition is the only one that emits completion.
 Terminal stability therefore extends the one-delivery result over any
 subsequent notices for the same worker, assuming the supervisor keeps the
 current phase. These bring the solver total to 95, including the 86 pool
-obligations. The gate belongs to the test supervisor.
+obligations. The same gate serves the [Node worker host](../../../../docs/workers.md).
 
 [Host tests](host.mjs) run the compiled gate and pool. They enumerate
 all 180 distinct permutations of two acknowledgements, two join notices,

@@ -155,9 +155,10 @@ delivery_mutant '/ResourcePool.cancel.*=>{/,/^};/s/^const v_status=/v_owner(0);c
     'owner resumed twice or out of order'
 delivery_mutant '/ResourcePool.completeAt.*=>{/,/^};/s/^const \$result=/v_task(0);const $result=/' \
     'task resumed twice or out of order'
-# Discharge the emitted test supervisor policy, then exercise it at the
+# Discharge the emitted delivery policy, then exercise it at the
 # asynchronous host boundary with a real compiled ResourcePool.
-cp "$here/gate.cjs" "$here/gate.rs.wvl" "$here/host.mjs" "$here/supervisor.mjs" .
+cp "$root/stdlib/resources/delivery_gate.rs.wvl" gate.rs.wvl
+cp "$here/gate.cjs" "$here/host.mjs" "$here/supervisor.mjs" .
 "$wvl" web DeliveryGate gate.rs.wvl -o gate.mjs
 node check.cjs gate.mjs --notifications
 node host.mjs queue.mjs gate.mjs
