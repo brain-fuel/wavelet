@@ -77,11 +77,29 @@ per sequence before advancing its own cutoff and deleting those receipts
 together. Rows beyond a gap stay live. A retry after collection is
 refused even though the old receipt is gone.
 
-The proof checks six scalar claims against the generated web functions
+## Restart and independent checks
+
+After collection, the harness closes every worker and both database
+connections. A new sender generation reopens the store. It rejects old
+requests, changed amounts and late acknowledgements through the cutoff.
+An acknowledged job on another stream still reports `existing`. Two new
+writers propose different amounts for the same next ID. Either may win.
+The harness checks the winner against the stored job, the debit and
+the destination effect before collecting the new prefix.
+
+The [negative controls](admission.sh) run against temporary copies.
+The laws catch skipped IDs, missing funds checks and ignored cutoffs.
+Separate process runs leave the policy intact and break the sender
+instead. The test must identify a missing debit, a missing append and
+a collected retry falsely reported as live.
+
+## Scope
+
+The delivery proof checks six scalar claims against the generated web functions
 and rejects three changed policies. It assumes an exact key lookup,
 positive payloads and atomic effect and receipt writes. The original
-receipt proof covers the shared prefix check. These proofs do not model
-SQLite, IPC or process scheduling.
+receipt proof covers the shared prefix check. The proofs do not cover the
+new admission policy, SQLite, IPC or process scheduling.
 
 The caller must not issue the same business request under a different
 key. This fixture trusts the route to send only committed immutable jobs

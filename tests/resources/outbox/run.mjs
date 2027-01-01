@@ -3,8 +3,8 @@ import {fork} from 'node:child_process'
 import {once} from 'node:events'
 import {DatabaseSync} from 'node:sqlite'
 
-const sender = new DatabaseSync('sender.db', {timeout: 0})
-const receiver = new DatabaseSync('receiver.db', {timeout: 0})
+let sender = new DatabaseSync('sender.db', {timeout: 0})
+let receiver = new DatabaseSync('receiver.db', {timeout: 0})
 const live = new Set()
 const rows = (db, sql) => db.prepare(sql).all().map(row => Object.values(row))
 const effects = () => rows(receiver, 'SELECT * FROM effects ORDER BY stream,id')
@@ -79,7 +79,8 @@ try {
   }
   sender.exec(`CREATE TRIGGER blocked BEFORE INSERT ON jobs
     BEGIN SELECT RAISE(IGNORE); END;`)
-  assert.equal(await old.send('admit', ...first), 'refused')
+  assert.equal(await old.send('admit', ...first), 'refused',
+    'failed append must abort admission')
   sender.exec('DROP TRIGGER blocked')
   assert.deepEqual(accounts(), [[1,0,150],[2,0,10]])
   assert.deepEqual(pending(), [])
@@ -101,7 +102,8 @@ try {
   }
   const lostAdmission = site('sender', 1, 'after')
   assert.equal(await lostAdmission.send('admit', ...first), 'after')
-  assert.deepEqual(accounts(), [[1,1,140],[2,0,10]])
+  assert.deepEqual(accounts(), [[1,1,140],[2,0,10]],
+    'committed job must debit its account')
   assert.deepEqual(pending(), [[1,1,10]])
   assert.equal(await old.send('admit', ...conflict), 'refused')
   await lostAdmission.kill()
@@ -231,13 +233,79 @@ try {
   }
   assert.deepEqual(rows(receiver,'SELECT * FROM receipts'), [[2,1,10]])
   console.log('Two-store cleanup passed three more crashes, a gap and four late retries')
-  for (const db of [sender,receiver]) {
-    assert.deepEqual(rows(db,'PRAGMA integrity_check'), [['ok']])
-  }
   await final.stop()
   await dest.stop()
-} finally {
-  await Promise.allSettled([...live].map(site => site.kill()))
+  assert.equal(live.size, 0)
   sender.close()
   receiver.close()
+
+  // Cold start with only the two database files, after both sides
+  // discarded the first four jobs and their receipts.
+  sender = new DatabaseSync('sender.db', {timeout: 0})
+  receiver = new DatabaseSync('receiver.db', {timeout: 0})
+  sender.exec('UPDATE sender SET generation=4')
+  const fresh = site('sender', 4)
+  const rival = site('sender', 4)
+  const restored = site('receiver')
+  for (const payload of [request,second,third,fourth]) {
+    const [s, i, a] = payload
+    assert.equal(await fresh.send('admit', ...payload), 'refused',
+      'collected admission must stay refused')
+    assert.equal(await rival.send('admit', s, i, a+1n), 'refused')
+    assert.deepEqual(await fresh.send('read', s, i), [s,i,0n])
+    assert.equal(await fresh.send('ack', s, i, ...payload), 'refused')
+    await deliver(restored, payload, 'refused')
+  }
+  // A different stream still has its acknowledged job. Its retry must
+  // succeed despite zero balance and must not make that job pending.
+  assert.equal(await fresh.send('admit', 2n, 1n, 10n), 'existing')
+  assert.equal(await fresh.send('admit', 2n, 2n, 1n), 'refused')
+  assert.equal(await rival.send('admit', 1n, 6n, 1n), 'refused')
+  assert.deepEqual(pending(), [])
+  assert.deepEqual(accounts(), [[1,4,50],[2,1,0]])
+  assert.deepEqual(rows(sender,'SELECT * FROM jobs'), [[2,1,10,1]])
+
+  // Both warmed senders propose a different amount under one key.
+  const proposals = [[1n,5n,49n],[1n,5n,50n]]
+  const verdicts = await Promise.all([fresh,rival].map(
+    (child, index) => child.send('admit', ...proposals[index])))
+  const won = verdicts.indexOf('admitted')
+  assert.ok(won >= 0)
+  assert.ok(['busy','refused'].includes(verdicts[1-won]))
+  const winner = proposals[won]
+  const charge = Number(winner[2])
+  assert.equal(await fresh.send('admit', ...proposals[1-won]), 'refused')
+  assert.equal(await rival.send('admit', ...winner), 'existing')
+  assert.deepEqual(pending(), [[1,5,charge]])
+  assert.deepEqual(accounts(), [[1,5,50-charge],[2,1,0]])
+  const job = await fresh.send('read', 1n, 5n)
+  assert.deepEqual(job, winner)
+  const result = await deliver(restored, job, 'applied')
+  assert.equal(await rival.send('ack', 1n, 5n, ...result), 'acknowledged')
+  assert.equal(await fresh.send('admit', ...winner), 'existing')
+  assert.deepEqual(pending(), [])
+  await deliver(restored, job, 'replay')
+  assert.equal(await rival.send('release', 1n, 5n), 'retired')
+  const renewed = await fresh.send('cutoff', 1n)
+  assert.deepEqual(renewed, [1n,5n])
+  assert.equal(await restored.send('collect', ...renewed), 'retired')
+  for (const proposal of proposals) {
+    assert.equal(await fresh.send('admit', ...proposal), 'refused')
+    await deliver(restored, proposal, 'refused')
+  }
+  assert.deepEqual(accounts(), [[1,5,50-charge],[2,1,0]])
+  assert.deepEqual(effects(), [[1,1,10],[1,2,20],[1,3,30],[1,4,40],
+    [1,5,charge],[2,1,10]])
+  assert.deepEqual(rows(sender,'SELECT * FROM jobs'), [[2,1,10,1]])
+  assert.deepEqual(rows(receiver,'SELECT * FROM receipts'), [[2,1,10]])
+  for (const db of [sender,receiver]) {
+    assert.deepEqual(rows(db,'SELECT * FROM floors ORDER BY stream'), [[1,5],[2,0]])
+    assert.deepEqual(rows(db,'PRAGMA integrity_check'), [['ok']])
+  }
+  console.log('Cold restart refused collected keys and charged one conflict winner')
+  await Promise.all([fresh.stop(),rival.stop(),restored.stop()])
+} finally {
+  await Promise.allSettled([...live].map(site => site.kill()))
+  if (sender.isOpen) sender.close()
+  if (receiver.isOpen) receiver.close()
 }
