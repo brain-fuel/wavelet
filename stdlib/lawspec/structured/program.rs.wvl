@@ -27,6 +27,8 @@ import LawUnit (
     Fields,
     Signature,
     TypeDef,
+    Restriction,
+    Restrictions,
     Functions,
     Types,
     start,
@@ -296,13 +298,13 @@ fn declaration(c: Cursor, s: State) -> Progress
     {
         if n == "end"
         {
-            finish(want(take(c, 1), "unit"), s)
+            finish(want(take(checkRecords(c, State_scope(s), 0), 1), "unit"), s)
         }
         else
         {
             if n == "law"
             {
-                parseLaw(c, enterLaws(c, s, State_scope(s)), at(c, 1))
+                checkedLaw(c, enterLaws(c, s, State_scope(s)))
             }
             else
             {
@@ -628,7 +630,14 @@ fn parameter(u: Scope, fs: Fields, n: Text, t: ReadType) -> Parameters
 
 fn genericScope(u: Scope) -> Scope
 {
-    let placeholder = TypeDef("@a", "a", "", "variable", Fields_empty());
+    let placeholder = TypeDef(
+        "@a",
+        "a",
+        "",
+        "variable",
+        Fields_empty(),
+        Restrictions_empty()
+    );
     with_Scope_types(u, Types_push(Scope_types(u), placeholder))
 }
 
@@ -674,6 +683,332 @@ fn model(c: Cursor, s: State, n: Text, p: Parameters) -> Progress
                 want(Parameters_rest(p), "->")
             )
         )
+    }
+}
+
+// Check even unused refinements in the declaring unit. A later importing
+// unit reuses the helper and never resolves predicate names in its own scope.
+fn checkRecords(c: Cursor, u: Scope, i: Int) -> Cursor
+{
+    let ts = Scope_history(u);
+    if !ok(c) || i >= Types_len(ts)
+    {
+        c
+    }
+    else
+    {
+        checkRecords(checkPredicates(c, u, Types_get(ts, i), 0), u, i + 1)
+    }
+}
+
+fn predicateName(d: TypeDef, i: Int) -> Text
+{
+    join("lawAccept", decimal(i), cat("_", TypeDef_name(d)))
+}
+
+fn checkPredicates(c: Cursor, u: Scope, d: TypeDef, i: Int) -> Cursor
+{
+    let rs = TypeDef_restrictions(d);
+    let key = predicateName(d, i);
+    if !ok(c) || i >= Restrictions_len(rs)
+        || contains(Cursor_helpers(c), key, 0)
+    {
+        c
+    }
+    else
+    {
+        checkPredicate(c, u, d, i, Restrictions_get(rs, i))
+    }
+}
+
+fn checkPredicate(c: Cursor, u: Scope, d: TypeDef, i: Int, r: Restriction) ->
+    Cursor
+{
+    let key = predicateName(d, i);
+    let fs = TypeDef_fields(d);
+    let prior = leading(fs, Restriction_field(r), 0, Fields_empty());
+    let ty = Field_ty(Fields_get(fs, Restriction_field(r)));
+    let args = Fields_push(prior, Field(Restriction_binder(r), ty));
+    let env = context(with_Scope_total(u, true), args);
+    let pos = with_Cursor_index(c, Restriction_begin(r));
+    let x = requireType(bodyHint(env, pos, "Bool"), "Bool");
+    let rest = Term_rest(x);
+    let code = generated(key, argsText(args, 0, ""), "Bool", Term_code(x));
+    let resume = with_Cursor_index(rest, Cursor_index(c));
+    if !ok(rest) || Cursor_index(rest) != Restriction_stop(r)
+    {
+        fail(rest, "expected a Boolean field predicate")
+    }
+    else
+    {
+        checkPredicates(
+            support(support(resume, "refinements", ""), key, code),
+            u,
+            d,
+            i + 1
+        )
+    }
+}
+
+fn getter(d: TypeDef, i: Int, value: Text) -> Text
+{
+    let field = Fields_get(TypeDef_fields(d), i);
+    call(join(native(TypeDef_name(d)), "_", Field_name(field)), value)
+}
+
+fn projections(d: TypeDef, value: Text, last: Int, i: Int, args: Text) -> Text
+{
+    if i > last
+    {
+        args
+    }
+    else
+    {
+        projections(d, value, last, i + 1, comma(args, getter(d, i, value)))
+    }
+}
+
+fn predicates(d: TypeDef, value: Text, i: Int) -> Text
+{
+    let rs = TypeDef_restrictions(d);
+    if i == Restrictions_len(rs)
+    {
+        "true"
+    }
+    else
+    {
+        constrained(
+            call(
+                predicateName(d, i),
+                projections(
+                    d,
+                    value,
+                    Restriction_field(Restrictions_get(rs, i)),
+                    0,
+                    ""
+                )
+            ),
+            predicates(d, value, i + 1)
+        )
+    }
+}
+
+// Memoize one validator per input type. Skip branches with no predicates.
+fn domainKey(t: Text) -> Text
+{
+    cat("lawDomain_", t)
+}
+
+fn acceptsInput(c: Cursor, t: Text, x: Text) -> Text
+{
+    let key = domainKey(t);
+    if contains(Cursor_helpers(c), key, 0)
+    {
+        call(key, x)
+    }
+    else
+    {
+        "true"
+    }
+}
+
+fn inputChecks(c: Cursor, ts: Types, t: Text) -> Cursor
+{
+    let keys = Cursor_helpers(c);
+    if !ok(c) || t == "" || !contains(keys, "refinements", 0)
+        || contains(keys, domainKey(t), 0)
+        || contains(keys, cat("plain:", t), 0)
+    {
+        c
+    }
+    else
+    {
+        if contains(keys, cat("checking:", t), 0)
+        {
+            fail(c, "recursive input to field restriction")
+        }
+        else
+        {
+            inputShape(
+                support(c, cat("checking:", t), ""),
+                ts,
+                t,
+                dataAt(ts, t, 0)
+            )
+        }
+    }
+}
+
+fn inputShape(c: Cursor, ts: Types, t: Text, d: TypeDef) -> Cursor
+{
+    if TypeDef_shape(d) == "record" || TypeDef_shape(d) == "enum"
+    {
+        dataCheck(childChecks(c, ts, TypeDef_fields(d), 0), d)
+    }
+    else
+    {
+        if prefix(t, "Pair_") || prefix(t, "Either_")
+        {
+            binaryCheck(
+                inputChecks(inputChecks(c, ts, firstType(t)), ts,\
+| secondType(t)),
+                t
+            )
+        }
+        else
+        {
+            if inner(t) != "" || prefix(t, "KeyVal_")
+            {
+                containerCheck(inputChecks(c, ts, entryType(t)), t)
+            }
+            else
+            {
+                support(c, cat("plain:", t), "")
+            }
+        }
+    }
+}
+
+fn childChecks(c: Cursor, ts: Types, fs: Fields, i: Int) -> Cursor
+{
+    if !ok(c) || i == Fields_len(fs)
+    {
+        c
+    }
+    else
+    {
+        childChecks(
+            inputChecks(c, ts, Field_ty(Fields_get(fs, i))),
+            ts,
+            fs,
+            i + 1
+        )
+    }
+}
+
+fn validation(c: Cursor, t: Text, body: Text) -> Cursor
+{
+    let key = domainKey(t);
+    if body == "true"
+    {
+        support(c, cat("plain:", t), "")
+    }
+    else
+    {
+        support(c, key, generated(key, cat("x:", native(t)), "Bool", body))
+    }
+}
+
+fn dataCheck(c: Cursor, d: TypeDef) -> Cursor
+{
+    let own = predicates(d, "x", 0);
+    validation(c, TypeDef_name(d), constrained(childDomains(c, d, 0), own))
+}
+
+fn childDomains(c: Cursor, d: TypeDef, i: Int) -> Text
+{
+    let fs = TypeDef_fields(d);
+    if i == Fields_len(fs)
+    {
+        "true"
+    }
+    else
+    {
+        constrained(
+            childDomain(c, d, i, Fields_get(fs, i)),
+            childDomains(c, d, i + 1)
+        )
+    }
+}
+
+fn childDomain(c: Cursor, d: TypeDef, i: Int, f: Field) -> Text
+{
+    if TypeDef_shape(d) == "enum"
+    {
+        variant(c, cat(TypeDef_tagPrefix(d), Field_name(f)), Field_ty(f))
+    }
+    else
+    {
+        acceptsInput(c, Field_ty(f), getter(d, i, "x"))
+    }
+}
+
+fn variant(c: Cursor, tag: Text, t: Text) -> Text
+{
+    let test = acceptsInput(c, t, "a");
+    if test == "true"
+    {
+        "true"
+    }
+    else
+    {
+        join("cases(x,", tag, join("(a),", test, ",_,true)"))
+    }
+}
+
+fn binaryCheck(c: Cursor, t: Text) -> Cursor
+{
+    let a = firstType(t);
+    let b = secondType(t);
+    let test = if prefix(t, "Pair_")
+    {
+        constrained(
+            acceptsInput(c, a, cat(t, "_first(x)")),
+            acceptsInput(c, b, cat(t, "_second(x)"))
+        )
+    }
+    else
+    {
+        constrained(
+            variant(c, cat("Left_", t), a),
+            variant(c, cat("Right_", t), b)
+        )
+    };
+    validation(c, t, test)
+}
+
+fn containerCheck(c: Cursor, t: Text) -> Cursor
+{
+    let a = entryType(t);
+    if prefix(t, "Maybe_")
+    {
+        validation(c, t, variant(c, cat("Present_", a), a))
+    }
+    else
+    {
+        sequenceCheck(c, t, acceptsInput(c, a, cat(t, "_get(x,i)")))
+    }
+}
+
+fn sequenceCheck(c: Cursor, t: Text, test: Text) -> Cursor
+{
+    let key = cat("lawEvery_", t);
+    let body = join(
+        join("i == ", t, "_len(x) || ("),
+        test,
+        join(" && ", key, "(x,i+1))")
+    );
+    let code = generated(key, join("x:", t, ",i:Int"), "Bool", body);
+    if test == "true"
+    {
+        validation(c, t, test)
+    }
+    else
+    {
+        validation(support(c, key, code), t, call(key, "x,0"))
+    }
+}
+
+fn checkedLaw(c: Cursor, s: State) -> Progress
+{
+    let rest = checkRecords(c, State_scope(s), 0);
+    if !ok(rest)
+    {
+        error(rest, "invalid field constraint")
+    }
+    else
+    {
+        parseLaw(rest, s, at(c, 1))
     }
 }
 
@@ -964,7 +1299,7 @@ fn bindDomain(u: Scope, d: Domain) -> Domain
 
 fn bindValue(u: Scope, d: Domain, n: Text, ty: ReadType) -> Domain
 {
-    let c = ReadType_rest(ty);
+    let c = inputChecks(ReadType_rest(ty), Scope_history(u), ReadType_ty(ty));
     let fs = Fields_push(Domain_args(d), Field(n, ReadType_ty(ty)));
     let restriction = if ok(c) && next(c) == "where"
     {
@@ -974,7 +1309,11 @@ fn bindValue(u: Scope, d: Domain, n: Text, ty: ReadType) -> Domain
     {
         Term(c, "Bool", "true")
     };
-    let condition = constrained(Domain_constraint(d), Term_code(restriction));
+    let fields = acceptsInput(c, ReadType_ty(ty), local(n));
+    let condition = constrained(
+        Domain_constraint(d),
+        constrained(fields, Term_code(restriction))
+    );
     bindDomain(
         u,
         Domain(
@@ -1203,12 +1542,21 @@ fn preludeLaw(s: State, n: Text, c: Cursor) -> Progress
 fn application(s: State, n: Text, a: Application) -> Progress
 {
     let fields = Fields_push(Fields_empty(), Field("x", Application_input(a)));
-    let rest = prepareInputs(s, fields, Application_rest(a));
+    let rest = inputChecks(
+        prepareInputs(s, fields, Application_rest(a)),
+        Scope_history(State_scope(s)),
+        Application_input(a)
+    );
+    let valid = acceptsInput(rest, Application_input(a), local("x"));
     finishAssertion(
         s,
         n,
         fields,
-        Claim(rest, Application_test(a), Application_guard(a)),
+        Claim(
+            rest,
+            Application_test(a),
+            constrained(valid, Application_guard(a))
+        ),
         rest
     )
 }

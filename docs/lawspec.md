@@ -134,6 +134,24 @@ u=tests/lawspec/units
 
 ### Apply a named law
 
+### Dependent fields in a quantified record
+
+The [interval law](../tests/lawspec/refined/interval.lawspec) declares
+`last of type (p of type Point where ordered first p)`. Here `p` names
+the candidate last point. Its predicate can use earlier fields and total
+model functions, including functions defined later in the unit. The
+compiler checks the predicate as a Boolean in the declaring unit. A
+binding cannot hide an earlier field or call an external adapter.
+
+The runner checks these predicates before the quantified input guard and
+the law premise. Generated law cases return `LawDiscarded()` outside the
+domain. A sampled run with no eligible case fails. Nested records, tagged
+alternatives, options, lists and pairs carry their input checks with them.
+See the [nested test](../tests/lawspec/refined/envelopes.lawspec).
+Recursive refined inputs are unsupported. These checks restrict law inputs.
+They do not prove the validity of every constructor, model result or
+external value in a Wavelet program.
+
 The structured reader reuses the unary reader’s equation and signature checks. Supported prelude names are `involution`, `idempotent`, `satisfies`, `equivalent`, `left inverse`, `left inverse when` and `round trip identity is preserved`. A prelude application occupies a complete definition. Its exported law case accepts the input to the equation. A parameterized law can be a Boolean helper or carry its own quantified inputs and guard. Apply a quantified template as the entire definition of a concrete law. See [switches and lists](../tests/lawspec/units/applications.lawspec).
 
 ```

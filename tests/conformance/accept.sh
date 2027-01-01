@@ -23,6 +23,7 @@ for project in compiler/lawspec .; do
 done
 WVL="$wvl" bash tests/lawspec/formatting/check.sh
 for suite in format/cli views/check convert/check lawspec/views/check \
+    lawspec/refined/check \
     conformance/automatic conformance/check; do
     bash "tests/$suite.sh" "$wvl"
 done

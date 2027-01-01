@@ -1,0 +1,53 @@
+unit sample.stamps
+
+type Stamp is a record {
+  left of type (a of type UInt8 where a <= 50)
+  right of type (b of type UInt8 where b >= left and (b <= 100))
+}
+end type
+
+end unit
+
+unit sample.envelopes
+
+import sample.stamps (Stamp)
+
+type Choice is one of None Marked of type Stamp
+end type
+
+type Envelope is a record {
+  tag of type Maybe Choice
+  items of type List Stamp
+  pair of type Pair Bool Stamp
+  side of type Either Stamp Bool
+}
+end type
+
+function ready (s of type Stamp) -> Bool is
+  s.left <= 50 and s.left <= s.right and s.right <= 100
+end function
+
+function tagged (v of type Maybe Choice) -> Bool is
+  first matching case of v:
+    when Present (Marked s) then ready s
+    when _ then true
+  end case
+end function
+
+function branch (v of type Either Stamp Bool) -> Bool is
+  first matching case of v:
+    when Left s then ready s
+    when Right flag then true
+  end case
+end function
+
+law "|All closed inputs keep their field conditions| is
+  definition:
+    for all (e of type Envelope) =>
+      tagged e.tag and prelude.all ready e.items and ready e.pair.second and
+        branch e.side
+    end for all
+  end definition
+end law
+
+end unit

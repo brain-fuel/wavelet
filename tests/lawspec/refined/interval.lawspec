@@ -1,0 +1,26 @@
+unit sample.interval
+
+type Interval is a record {
+  first of type Point
+  last of type (p of type Point where ordered first p)
+}
+end type
+
+type Point is a record {
+  value of type UInt8
+}
+end type
+
+law "|A sampled interval cannot run backwards| is
+  definition:
+    for all (span of type Interval) =>
+      span.first.value <= span.last.value
+    end for all
+  end definition
+end law
+
+function ordered (a of type Point) (b of type Point) -> Bool is
+  a.value <= b.value
+end function
+
+end unit

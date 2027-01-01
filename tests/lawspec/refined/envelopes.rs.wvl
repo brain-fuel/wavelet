@@ -1,0 +1,53 @@
+module EnvelopeChecks
+
+import LawModel (
+    Data_Stamp,
+    Data_Choice,
+    Data_Envelope,
+    Maybe_Choice,
+    List_Stamp,
+    Pair_4_Bool_Stamp,
+    Either_5_Stamp_Bool,
+    LawVerdict,
+    lawCase1
+)
+
+export
+    main
+
+fn example(a: Data_Stamp, b: Data_Stamp, c: Data_Stamp, d: Data_Stamp) ->
+    LawVerdict
+{
+    let items = List_Stamp_push(List_Stamp_empty(), Data_Stamp(4, 5));
+    let value = Data_Envelope(
+        Present_Choice(Tag_Marked(a)),
+        List_Stamp_push(items, b),
+        Pair_4_Bool_Stamp(true, c),
+        Left_Either_5_Stamp_Bool(d)
+    );
+    lawCase1(value)
+}
+
+fn discarded(v: LawVerdict) -> Bool
+{
+    cases(v, LawDiscarded(), true, _, false)
+}
+
+fn main() -> Int
+{
+    let good = Data_Stamp(50, 100);
+    let high = Data_Stamp(51, 70);
+    let low = Data_Stamp(10, 9);
+    if cases(example(good, good, good, good), LawHolds(), true, _, false)
+        && discarded(example(high, good, good, good))
+        && discarded(example(good, low, good, good))
+        && discarded(example(good, good, Data_Stamp(7, 101), good))
+        && discarded(example(good, good, good, low))
+    {
+        42
+    }
+    else
+    {
+        0
+    }
+}

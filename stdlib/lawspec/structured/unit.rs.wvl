@@ -36,6 +36,8 @@ export
     Fields,
     Field,
     TypeDef,
+    Restriction,
+    Restrictions,
     Types,
     Signature,
     Functions,
@@ -109,13 +111,25 @@ struct Field
 
 type Fields = Vec<Field>
 
+// Keep the predicate location until forward model signatures are available.
+struct Restriction
+{
+    field: Int,
+    binder: Text,
+    begin: Int,
+    stop: Int
+}
+
+type Restrictions = Vec<Restriction>
+
 struct TypeDef
 {
     name: Text,
     source: Text,
     tagPrefix: Text,
     shape: Text,
-    fields: Fields
+    fields: Fields,
+    restrictions: Restrictions
 }
 
 type Types = Vec<TypeDef>
@@ -551,7 +565,7 @@ fn dataAt(ts: Types, n: Text, i: Int) -> TypeDef
 {
     if i == Types_len(ts)
     {
-        TypeDef("", "", "", "", Fields_empty())
+        TypeDef("", "", "", "", Fields_empty(), Restrictions_empty())
     }
     else
     {
@@ -575,7 +589,7 @@ fn sourceAt(ts: Types, n: Text, i: Int) -> TypeDef
 {
     if i == Types_len(ts)
     {
-        TypeDef("", "", "", "", Fields_empty())
+        TypeDef("", "", "", "", Fields_empty(), Restrictions_empty())
     }
     else
     {
@@ -905,7 +919,8 @@ fn body(u: Scope, c: Cursor, n: Text) -> Declaration
             u,
             want(want(take(c, 1), "record"), "{"),
             n,
-            Fields_empty()
+            Fields_empty(),
+            Restrictions_empty()
         )
     }
     else
@@ -914,7 +929,8 @@ fn body(u: Scope, c: Cursor, n: Text) -> Declaration
     }
 }
 
-fn recordFields(u: Scope, c: Cursor, n: Text, fs: Fields) -> Declaration
+fn recordFields(u: Scope, c: Cursor, n: Text, fs: Fields, rs: Restrictions) ->
+    Declaration
 {
     let key = next(c);
     if !ok(c)
@@ -928,7 +944,7 @@ fn recordFields(u: Scope, c: Cursor, n: Text, fs: Fields) -> Declaration
             declare(
                 u,
                 want(want(take(c, 1), "end"), "type"),
-                definition(u, n, "record", fs)
+                with_TypeDef_restrictions(definition(u, n, "record", fs), rs)
             )
         }
         else
@@ -939,13 +955,7 @@ fn recordFields(u: Scope, c: Cursor, n: Text, fs: Fields) -> Declaration
             }
             else
             {
-                recordField(
-                    u,
-                    n,
-                    fs,
-                    key,
-                    readType(u, fieldType(checkedName(c)))
-                )
+                recordType(u, n, fs, rs, key, fieldType(checkedName(c)))
             }
         }
     }
@@ -963,8 +973,100 @@ fn fieldType(c: Cursor) -> Cursor
     }
 }
 
-fn recordField(u: Scope, n: Text, fs: Fields, key: Text, t: ReadType) ->
-    Declaration
+fn recordType(
+    u: Scope,
+    n: Text,
+    fs: Fields,
+    rs: Restrictions,
+    key: Text,
+    c: Cursor
+) -> Declaration
+{
+    if ok(c) && next(c) == "(" && (at(c, 2) == "of" || at(c, 2) == "::")
+    {
+        refinedField(u, n, fs, rs, key, c)
+    }
+    else
+    {
+        recordField(u, n, fs, rs, key, readType(u, c))
+    }
+}
+
+fn refinedField(
+    u: Scope,
+    n: Text,
+    fs: Fields,
+    rs: Restrictions,
+    key: Text,
+    c: Cursor
+) -> Declaration
+{
+    let binder = at(c, 1);
+    let t = readType(u, fieldType(checkedName(take(c, 1))));
+    let start = want(ReadType_rest(t), "where");
+    let end = predicateEnd(start, 0);
+    let r = Restriction(
+        Fields_len(fs),
+        binder,
+        Cursor_index(start),
+        Cursor_index(end)
+    );
+    if member(fs, binder) != ""
+    {
+        Declaration(fail(c, "field binder shadows an earlier field"), u)
+    }
+    else
+    {
+        recordField(
+            u,
+            n,
+            fs,
+            Restrictions_push(rs, r),
+            key,
+            ReadType(want(end, ")"), ReadType_ty(t))
+        )
+    }
+}
+
+fn predicateEnd(c: Cursor, depth: Int) -> Cursor
+{
+    let t = next(c);
+    if !ok(c) || t == "" || (t == ")" && depth == 0)
+        || (t == "end" && at(c, 1) == "type")
+    {
+        c
+    }
+    else
+    {
+        predicateEnd(
+            take(c, 1),
+            if t == "("
+            {
+                depth + 1
+            }
+            else
+            {
+                if t == ")"
+                {
+                    depth - 1
+                }
+                else
+                {
+                    depth
+                }
+            }
+        )
+    }
+}
+
+fn recordField(
+    u: Scope,
+    n: Text,
+    fs: Fields,
+    rs: Restrictions,
+    key: Text,
+    t: ReadType
+) -> Declaration
 {
     let c = ReadType_rest(t);
     recordFields(
@@ -978,7 +1080,8 @@ fn recordField(u: Scope, n: Text, fs: Fields, key: Text, t: ReadType) ->
             c
         },
         n,
-        Fields_push(fs, Field(key, ReadType_ty(t)))
+        Fields_push(fs, Field(key, ReadType_ty(t))),
+        rs
     )
 }
 
@@ -1086,7 +1189,7 @@ fn definition(u: Scope, n: Text, shape: Text, fs: Fields) -> TypeDef
     {
         "Tag_"
     };
-    TypeDef(freshName(ts, n, i), n, tags, shape, fs)
+    TypeDef(freshName(ts, n, i), n, tags, shape, fs, Restrictions_empty())
 }
 
 fn addTag(u: Scope, ty: TypeDef, tag: Field) -> Scope
