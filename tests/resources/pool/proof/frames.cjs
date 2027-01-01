@@ -57,6 +57,7 @@ module.exports = function frames({defs, fn, tree, code}) {
     (declare-const claims Claims)
     (declare-const stop Bool)
     (declare-const task Bool)
+    (declare-const noTime Bool)
     (declare-const retire Bool)
     (declare-const pending Requests)
     (declare-const prior Report)
@@ -76,6 +77,7 @@ module.exports = function frames({defs, fn, tree, code}) {
         (<= (+ held lost) cap) (<= 0 n limit 256) (>= latest 0)
         (=> (> n 0) (= (+ held lost) cap)) (=> stop (= n 0))
         (=> (= lost cap) stop) (= slot (Proof_slot receipt))
+        (=> (and task noTime) (= now (- 1)))
         (=> valid (> held 0)) ${word('g')} (<= (- ${max}) gen ${max})))
     `
     assert.equal(code(fn('Claims_has')),'(xs,k)=>xs.has(k)')
@@ -116,7 +118,15 @@ module.exports = function frames({defs, fn, tree, code}) {
         '<=':'<=', '-':'-', '+':'+'
     }))
     // Bind each expression once to avoid copying the state at every read.
-    let bindings, checks, callbacks
+    let bindings, checks, callbacks, resumes
+    // A reference to a closure transfers the value. Only a direct call
+    // contributes a resume, and only when its branch is reached.
+    function countUses(name, expected) {
+        const count = resumes[name].reduce(
+            (n,p) => apply('+',n,apply('ite',p,'1','0')), '0')
+        checks.push(apply('=',count,expected))
+        resumes[name] = []
+    }
     function bind(value) {
         const id = 'x' + bindings.length
         bindings.push(`(let ((${id} ${value})) `)
@@ -129,7 +139,8 @@ module.exports = function frames({defs, fn, tree, code}) {
             return env.get(t)
         }
         const [op,...args] = t
-        if (op === 'v_owner') {
+        if (op === 'v_owner' || op === 'v_task') {
+            resumes[op].push(path)
             assert(env.has(op))
             assert.deepEqual(args,[['Resume']])
             return env.get(op)
@@ -212,13 +223,29 @@ module.exports = function frames({defs, fn, tree, code}) {
         const report = apply('mkReport',status,count,stopped,ticket)
         return apply('mkState','pool','cap',retired,map,queue,report)
     }
+    // Resolve via public entry points. The clockless complete operation
+    // supplies -1 to completeAt. Include both ways to supply that time.
+    function resolvePublicly() {
+        const done = [state(),'receipt','(not retire)']
+        const implicit = '(and task noTime)'
+        const absent = invoke('complete',done,implicit)
+        const explicit = invoke('completeAt',[...done,'now'],'(and task (not noTime))')
+        const lease = invoke('settle',[state(),'receipt','retire'],'(not task)')
+        return bind(apply('ite','task',apply('ite','noTime',absent,explicit),lease))
+    }
     function prove(name,premise,entry,args,changes) {
         bindings = []
         checks = []
         callbacks = []
-        const actual = invoke(entry,entry === 'initial' ? args : [state(),...args])
+        resumes = {v_owner:[],v_task:[]}
+        const actual = entry === 'resolve' ? resolvePublicly() :
+            invoke(entry,entry === 'initial' ? args : [state(),...args])
+        countUses('v_owner',entry === 'initial' ? '0' : '1')
+        countUses('v_task',entry === 'resolve' ? '(ite task 1 0)' : '0')
         const expected = state({ticket:'blank',...changes})
         const view = invoke('inspectQueue',[actual,'listener'])
+        countUses('v_owner','1')
+        countUses('v_task','0')
         assert.deepEqual(callbacks,args.includes('worker') ?
             ['worker','listener'] : ['listener'],name + ' callback count')
         const publicFields = ['status','id','waiting','held','stopped','ticket']
@@ -278,35 +305,40 @@ module.exports = function frames({defs, fn, tree, code}) {
         prove(entry+' assignment',condition,entry,args,{status:'"assigned"',
             evidence:`(store claims slot (mkClaim g ${time} 0))`})
     }
-    const resolve = ['receipt','retire','task','now']
     const refusal = `(ite (distinct pool (Proof_pool receipt)) "wrongPool"
         (ite (or (< slot 0) (>= slot cap) (<= g 0)) "invalid"
         (ite (= gen (- g)) "returnedAlready" "stale")))`
-    prove('completion refused','(not valid)','resolve',resolve,{request:'0',status:refusal})
+    // Give every refusal its own satisfiable premise. A single invalid
+    // receipt case could quietly lose stale or duplicate coverage.
+    const inspect = ['receipt','now']
+    for (const reason of ['wrongPool','invalid','returnedAlready','stale']) {
+        const status = JSON.stringify(reason)
+        const premise = `(and (not valid) (= ${refusal} ${status}))`
+        prove('completion refused '+reason,premise,'resolve',[],{request:'0',status})
+        prove('deadline refused '+reason,premise,'checkDeadline',inspect,{status})
+    }
     prove('completion wrong assignment','(and valid (distinct assigned task))',
-        'resolve',resolve,{request:'0',status:'"assigned"'})
+        'resolve',[],{request:'0',status:'"assigned"'})
     const deadline = '(Claim_deadline (select claims slot))'
     const observed = '(Claim_observed (select claims slot))'
     const expired = `(or (>= ${observed} ${deadline}) (>= now ${deadline}) (< now ${observed}))`
     const done = '(and valid (= assigned task))'
     const lost = `(or retire (= g ${max}) (and task (> ${deadline} 0) ${expired}))`
     prove('completion returned',`(and ${done} (not ${lost}) (= n 0))`,
-        'resolve',resolve,{map:'(store stamps slot (- g))',request:'0',
+        'resolve',[],{map:'(store stamps slot (- g))',request:'0',
             count:'(- held 1)',status:'"returned"',ticket:'receipt'})
     const rest = '(removeId pending head)'
     prove('completion handoff',`(and ${done} (not ${lost}) (> n 0)
-        (= (size ${rest}) (- n 1)))`,'resolve',resolve,{
+        (= (size ${rest}) (- n 1)))`,'resolve',[],{
         map:'(store stamps slot (+ g 1))',request:'head',xs:rest,
         status:'"granted"',ticket:'(mkProof pool slot (+ g 1))'})
     const retired = {retired:'(+ lost 1)',map:`(store stamps slot (- ${max}))`,
         request:'0',count:'(- held 1)',status:'"retired"'}
     prove('completion retired',`(and ${done} ${lost} (< (+ lost 1) cap))`,
-        'resolve',resolve,retired)
+        'resolve',[],retired)
     prove('completion exhausted',`(and ${done} ${lost} (= (+ lost 1) cap))`,
-        'resolve',resolve,{...retired,xs:'empty',stopped:'true'})
+        'resolve',[],{...retired,xs:'empty',stopped:'true'})
 
-    const inspect = ['receipt','now']
-    prove('deadline refused','(not valid)','checkDeadline',inspect,{status:refusal})
     prove('deadline unassigned','(and valid (not assigned))',
         'checkDeadline',inspect,{status:'"unassigned"'})
     prove('deadline untimed',`(and valid assigned (= ${deadline} 0))`,

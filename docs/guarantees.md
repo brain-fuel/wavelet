@@ -50,10 +50,11 @@ bash tests/property/check.sh "$WVL"
 ```
 
 An optional [pool proof](../tests/resources/pool/proof/README.md) checks
-44 scalar and dispatcher claims, 13 collection obligations and 23
+44 scalar and dispatcher claims, 13 collection obligations and 29
 dispatcher state and report obligations over the generated web code
-with Z3. It compares all fields after both successes and refusals,
-assuming the search and filter summaries and correct key equality. It uses
+with Z3. It compares all fields and counts reached owner and task
+invocations on both success and refusal paths. This assumes the search
+and filter summaries, correct key equality and a serialized owner. It uses
 npm to install Acorn in a temporary directory and replays a solver witness
 against a weakened guard. Its premises include valid capacity counts.
 It does not establish reachability, fairness or backend equivalence.

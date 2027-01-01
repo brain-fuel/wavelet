@@ -61,11 +61,8 @@ function tree(n) {
         assert(args.every(a => a.type === 'Literal' && Number.isInteger(a.value)))
         return ['label', String.fromCodePoint(...args.map(a => a.value))]
     }
-    if (n.callee.name === 'v_task') {
-        assert.deepEqual(args.map(tree),[['Resume']])
-        return 'v_task'
-    }
-    if (n.callee.name === 'v_owner') return ['v_owner',...args.map(tree)]
+    if (n.callee.name === 'v_owner' || n.callee.name === 'v_task')
+        return [n.callee.name,...args.map(tree)]
     if (n.callee.name === 'BigInt') {
         assert(args.length === 1 && args[0].type === 'Literal' &&
             typeof args[0].value === 'string' && /^\d+$/.test(args[0].value))
@@ -326,18 +323,17 @@ for (const [label,weight] of [['held',held],['retired',retired]]) {
 
 // Public completion paths must supply the checked resolver with
 // the right task, cleanup indication and clock sample.
-for (const [name, params, locals] of [
-    ['settle', ['v_owner','v_t','v_retire'],0],
-    ['complete',['v_owner','v_task','v_clean'],0],
-    ['completeAt',['v_owner','v_task','v_clean','v_now'],1]
+for (const [name, params] of [
+    ['settle', ['v_owner','v_t','v_retire']],
+    ['complete',['v_owner','v_task','v_clean']],
+    ['completeAt',['v_owner','v_task','v_clean','v_now']]
 ]) {
     assert.deepEqual(fn(name).params.map(p => p.name),params)
-    assert.equal(fn(name).body.body.length,2 + locals)
 }
 const absentTime = ['word',['-',['BigInt','1']]]
 match('settle','$result',['resolve','v_owner','v_t','v_retire','false',absentTime])
 match('complete','$result',['completeAt','v_owner','v_task','v_clean',absentTime])
-match('completeAt','v_proof','v_task')
+match('completeAt','v_proof',['v_task',['Resume']])
 match('completeAt','$result',['resolve','v_owner',['reveal','v_proof'],
     ['!','v_clean'],'true','v_now'])
 require('./frames.cjs')({defs, fn, tree, code})

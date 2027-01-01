@@ -114,6 +114,17 @@ collection_mutant '/with_Claim_observed.*slice/s/y\[3\]/y[2]/' \
     'counterexample: deadline expired'
 collection_mutant '/Dispatch_held.*x=>x/s/x\[4\]/x[3]/' \
     'counterexample: submit closed'
+# Hidden discarded resumes leave every return value unchanged. One
+# additional guarded resume on a reachable branch must still fail.
+again='applyWavelet(M["ResourcePool.Resume"],[])'
+collection_mutant '/ResourcePool.cancel.*=>{/,/^};/s/const v_status=/const v_dup=(v_id<0n?v_owner('"$again"'):v_s);const v_status=/' \
+    'counterexample: cancel absent'
+repeat_task='/ResourcePool.completeAt.*=>{/,/^};/s/const \$result=/const v_dup=(!v_clean?v_task('"$again"'):v_proof);const $result=/'
+collection_mutant "$repeat_task" 'counterexample: completion refused wrongPool'
+# The same extra reference on an unreachable branch is harmless.
+sed "${repeat_task/!v_clean/false}" queue.mjs > unreachable.mjs
+node collections.cjs unreachable.mjs > log
+grep -Fq 'verified deadline pending' log
 # Exercise failure modes independently of the pool's expected answer.
 sed '/^    requires$/,/^    }$/d' "$src" > unconstrained.rs.wvl
 "$wvl" web PoolProtocol unconstrained.rs.wvl -o unconstrained.mjs
