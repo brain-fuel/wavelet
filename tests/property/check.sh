@@ -53,8 +53,10 @@ cp -R "$base/tests/resources/restart" restart
 spec hegel restart/retention.lawspec --bindings restart/bindings.rs.wvl \
     --bindings "$base/stdlib/resources/receipts.rs.wvl" \
     --seed 42 --count 512 >report
-test "$(grep -c '^Hegel passed' report)" = 5
-echo 'Hegel passed all five receipt window laws'
+test "$(grep -c '^Hegel passed' report)" = 10
+test "$(grep -c '/ row ' report)" = 5
+grep -F 'row 5: 65534, 3, 65535, true' report
+echo 'Hegel passed five receipt laws and five table rows'
 cp -R "$base/tests/resources/tasks" tasks
 spec hegel tasks/completion.lawspec --bindings tasks/bindings.rs.wvl \
     --bindings "$base/stdlib/resources/pool_protocol.rs.wvl" \

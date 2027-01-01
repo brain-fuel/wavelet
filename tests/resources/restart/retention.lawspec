@@ -27,6 +27,15 @@ law "|Only the next window of identifiers is writable| is
         > base and prelude.Int64 id <= prelude.Int64 base + prelude.Int64 size)
     end for all
   end definition
+  expect inside (prelude.Int64 base) (prelude.Int64 size) (prelude.Int64 id) =
+      admitted
+  in table (base, size, id, admitted):
+    row 2, 3, 2, false
+    row 2, 3, 3, true
+    row 2, 3, 5, true
+    row 2, 3, 6, false
+    row 65534, 3, 65535, true
+  end table
 end law
 
 law "|Pruning checks the previous prefix and every completed row| is

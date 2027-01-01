@@ -16,6 +16,13 @@ sample() {
 }
 sample "$window" 42
 sample "$window" 7331
+"$wvl" spec test "$d/retention.lawspec" --target browser \
+    --bindings "$d/bindings.rs.wvl" --bindings "$window" --count 64
+sed 's/row 2, 3, 6, false/row 2, 3, 6, true/' "$d/retention.lawspec" \
+    > "$tmp/false.lawspec"
+if "$wvl" spec test "$tmp/false.lawspec" --bindings "$d/bindings.rs.wvl" \
+    --bindings "$window" --count 32 > "$tmp/reason" 2>&1; then exit 1; fi
+grep -F 'failed law Only the next window of identifiers is writable / row 4: 2, 3, 6, true' "$tmp/reason"
 reject() {
     sed "$1" "$window" > "$tmp/window.rs.wvl"
     if sample "$tmp/window.rs.wvl" 42 > "$tmp/reason" 2>&1; then
