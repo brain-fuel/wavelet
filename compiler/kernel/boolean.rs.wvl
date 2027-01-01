@@ -1,0 +1,420 @@
+module BooleanEvidence
+
+import KernelTerm (
+    Term,
+    get_arg,
+    bad,
+    good,
+    atom,
+    variable,
+    ap,
+    pi_ty,
+    two,
+    three,
+    four
+)
+import KernelReduce (
+    subst
+)
+import Kernel (
+    Answer,
+    check
+)
+import KernelReplay (
+    Receipt,
+    replayExact
+)
+import Syntax (
+    Node,
+    Children
+)
+import Parser (
+    Report,
+    Errors,
+    parse_source
+)
+
+export
+    certify,
+    recheck
+
+// A second elaborator for small Boolean declarations. It reads the
+// source again and never calls the finite evaluator or the emitted JS.
+// Local variables map to their binding depth in a de Bruijn context.
+type Scope = Map<Text,
+    Int>
+
+struct Names
+{
+    bindings: Scope,
+    depth: Int
+}
+
+fn arg(n: Node, i: Int) -> Node
+{
+    Children_get(Node_children(n), i)
+}
+
+fn count(n: Node) -> Int
+{
+    Children_len(Node_children(n))
+}
+
+fn bit() -> Term
+{
+    atom("Bool")
+}
+
+fn yes() -> Term
+{
+    atom("true")
+}
+
+fn no() -> Term
+{
+    atom("false")
+}
+
+fn abstractBool(body: Term) -> Term
+{
+    two("lam", bit(), body)
+}
+
+fn branch(b: Term, left: Term, right: Term) -> Term
+{
+    four("boolElim", abstractBool(bit()), right, left, b)
+}
+
+fn combine(op: Text, x: Term, y: Term) -> Term
+{
+    if op == "and"
+    {
+        branch(x, y, no())
+    }
+    else
+    {
+        if op == "or"
+        {
+            branch(x, yes(), y)
+        }
+        else
+        {
+            if op == "=="
+            {
+                branch(x, y, branch(y, no(), yes()))
+            }
+            else
+            {
+                if op == "!="
+                {
+                    branch(x, branch(y, no(), yes()), y)
+                }
+                else
+                {
+                    bad()
+                }
+            }
+        }
+    }
+}
+
+fn term(n: Node, scope: Names) -> Term
+{
+    let op = Node_tag(n);
+    let raw = Node_value(n);
+    if op == "literal" && (raw == "true" || raw == "True")
+    {
+        yes()
+    }
+    else
+    {
+        if op == "literal" && (raw == "false" || raw == "False")
+        {
+            no()
+        }
+        else
+        {
+            if op == "var" && Scope_has(Names_bindings(scope), raw)
+            {
+                variable(
+                    Names_depth(scope) - 1 - Scope_get(
+                        Names_bindings(scope),
+                        raw
+                    )
+                )
+            }
+            else
+            {
+                if count(n) > 0
+                {
+                    expression(op, n, scope, term(arg(n, 0), scope))
+                }
+                else
+                {
+                    bad()
+                }
+            }
+        }
+    }
+}
+
+fn expression(op: Text, n: Node, s: Names, x: Term) -> Term
+{
+    if op == "not"
+    {
+        branch(x, no(), yes())
+    }
+    else
+    {
+        if op == "if"
+        {
+            branch(x, term(arg(n, 1), s), term(arg(n, 2), s))
+        }
+        else
+        {
+            if count(n) == 2
+            {
+                combine(op, x, term(arg(n, 1), s))
+            }
+            else
+            {
+                bad()
+            }
+        }
+    }
+}
+
+fn extend(s: Names, key: Text) -> Names
+{
+    Names(Scope_put(Names_bindings(s), key, Names_depth(s)), Names_depth(s) + 1)
+}
+
+// Preserve every binding and the actual result as a lambda application.
+// A leaf cannot disappear merely because the proposition ignores it.
+fn bindings(n: Node, s: Names, i: Int, post: Node) -> Term
+{
+    let part = arg(n, i);
+    let key = Node_value(part);
+    if Node_tag(part) == "body" && i + 1 == count(n)
+    {
+        ap(abstractBool(term(post, extend(s, "result"))), term(arg(part, 0), s))
+    }
+    else
+    {
+        if Node_tag(part) == "let" && key != "result"
+            && !Scope_has(Names_bindings(s), key) && i + 1 < count(n)
+        {
+            ap(
+                abstractBool(bindings(n, extend(s, key), i + 1, post)),
+                term(arg(part, 0), s)
+            )
+        }
+        else
+        {
+            bad()
+        }
+    }
+}
+
+fn anyPair(f: Term, x: Term) -> Term
+{
+    combine("or", ap(ap(f, x), no()), ap(ap(f, x), yes()))
+}
+
+fn nonempty(guard: Term, width: Int) -> Term
+{
+    let f = abstractBool(guard);
+    if width == 1
+    {
+        combine("or", ap(f, no()), ap(f, yes()))
+    }
+    else
+    {
+        combine(
+            "or",
+            anyPair(abstractBool(f), no()),
+            anyPair(abstractBool(f), yes())
+        )
+    }
+}
+
+fn goal(n: Node, s: Names, i: Int, guard: Term) -> Term
+{
+    if i + 1 < count(n) && Node_tag(arg(n, i)) == "proves"
+    {
+        formula(Names_depth(s), guard, bindings(n, s, i + 1, arg(arg(n, i), 0)))
+    }
+    else
+    {
+        bad()
+    }
+}
+
+fn formula(width: Int, guard: Term, post: Term) -> Term
+{
+    let implication = branch(guard, post, yes());
+    let holds = combine("and", nonempty(guard, width), implication);
+    let eq = three("Eq", bit(), holds, yes());
+    if width == 1
+    {
+        pi_ty(bit(), eq)
+    }
+    else
+    {
+        pi_ty(bit(), pi_ty(bit(), eq))
+    }
+}
+
+fn declaration(n: Node, s: Names, i: Int) -> Term
+{
+    let field = arg(n, i);
+    let key = Node_value(field);
+    if Node_tag(field) == "field" && i < 2 && key != "result"
+        && Node_value(arg(field, 0)) == "Bool"
+        && !Scope_has(Names_bindings(s), key)
+    {
+        declaration(n, extend(s, key), i + 1)
+    }
+    else
+    {
+        if Node_tag(field) == "result" && i > 0 && key == "Bool"
+        {
+            if Node_tag(arg(n, i + 1)) == "requires"
+            {
+                goal(n, s, i + 2, term(arg(arg(n, i + 1), 0), s))
+            }
+            else
+            {
+                goal(n, s, i + 1, yes())
+            }
+        }
+        else
+        {
+            bad()
+        }
+    }
+}
+
+fn select(nodes: Children, i: Int, key: Text, out: Term) -> Term
+{
+    if i == Children_len(nodes)
+    {
+        out
+    }
+    else
+    {
+        visit(nodes, i, key, out, Children_get(nodes, i))
+    }
+}
+
+fn visit(nodes: Children, i: Int, key: Text, out: Term, n: Node) -> Term
+{
+    if Node_tag(n) == "fn" && Node_value(n) == key
+    {
+        if good(out)
+        {
+            bad()
+        }
+        else
+        {
+            selected(nodes, i, key, declaration(n, Names(Scope_empty(), 0), 0))
+        }
+    }
+    else
+    {
+        select(nodes, i + 1, key, out)
+    }
+}
+
+fn selected(nodes: Children, i: Int, key: Text, t: Term) -> Term
+{
+    if good(t)
+    {
+        select(nodes, i + 1, key, t)
+    }
+    else
+    {
+        bad()
+    }
+}
+
+fn claim(r: Report, owner: Text, name: Text) -> Term
+{
+    let ns = Report_declarations(r);
+    if Errors_len(Report_errors(r)) == 0 && Children_len(ns) > 0
+        && Node_tag(Children_get(ns, 0)) == "module"
+        && Node_value(Children_get(ns, 0)) == owner
+    {
+        select(ns, 1, name, bad())
+    }
+    else
+    {
+        bad()
+    }
+}
+
+// Each recursively proved branch is closed after specializing its
+// outer parameter. Refl succeeds only by conversion of that branch.
+fn prove(t: Term, meter: Stack) -> Term needs { State }
+{
+    if Term_tag(t) == "pi"
+    {
+        casesOf(get_arg(t, 1), meter)
+    }
+    else
+    {
+        two("refl", bit(), yes())
+    }
+}
+
+fn casesOf(body: Term, meter: Stack) -> Term needs { State }
+{
+    let left = prove(subst(body, no(), meter), meter);
+    let right = prove(subst(body, yes(), meter), meter);
+    abstractBool(four("boolElim", abstractBool(body), left, right, variable(0)))
+}
+
+fn make(t: Term, name: Text, w: Term, ok: Bool) -> Receipt needs { State }
+{
+    if ok && Answer_error(check(w, t, 500000)) == ""
+    {
+        Receipt("kernel-checked", name, w, t)
+    }
+    else
+    {
+        Receipt("rejected", name, bad(), bad())
+    }
+}
+
+fn issue(t: Term, name: Text, meter: Stack) -> Receipt needs { State }
+{
+    let w = prove(t, meter);
+    make(t, name, w, good(t) && stack_pop(meter) > 0)
+}
+
+fn qualify(owner: Text, name: Text) -> Text
+{
+    text_concat(owner, text_concat(".", name))
+}
+
+fn certify(source: Bytes, owner: Text, name: Text) -> Receipt needs { State }
+{
+    issue(
+        claim(parse_source(source), owner, name),
+        qualify(owner, name),
+        stack_push(stack_new(), 500000)
+    )
+}
+
+fn recheck(saved: Receipt, source: Bytes, owner: Text, name: Text, fuel: Int) ->
+    Bool needs { State }
+{
+    let fresh = claim(parse_source(source), owner, name);
+    let meter = stack_push(stack_new(), fuel);
+    let w = prove(fresh, meter);
+    let left = stack_pop(meter);
+    left > 0
+        && Answer_error(
+        replayExact(saved, qualify(owner, name), w, fresh, left)
+    ) == ""
+}

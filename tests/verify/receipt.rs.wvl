@@ -1,0 +1,58 @@
+module ReceiptTest
+
+import Octets (
+    read_source
+)
+import KernelTerm (
+    atom
+)
+import KernelReplay (
+    Receipt
+)
+import BooleanEvidence (
+    certify,
+    recheck
+)
+
+export
+    main
+
+fn examine(src: Bytes) -> Int needs { State }
+{
+    let owner = "CheckedFlag";
+    let name = "pick";
+    let evidence = certify(src, owner, name);
+    let changed = with_Receipt_proof(evidence, atom("true"));
+    let replacement = utf8(
+        "module CheckedFlag\nfn pick(left: Bool, right: Bool) -> Bool proves {\
+| result == left } { left }"
+    );
+    if Receipt_trust(evidence) == "rejected"
+    {
+        1
+    }
+    else
+    {
+        if Receipt_trust(evidence) == "kernel-checked"
+            && recheck(evidence, src, owner, name, 500000)
+            && !recheck(evidence, src, "NotChecked", name, 500000)
+            && !recheck(changed, src, owner, name, 500000)
+            && !recheck(evidence, src, owner, name, 5)
+            && !recheck(evidence, src, owner, "different", 500000)
+            && !recheck(evidence, replacement, owner, name, 500000)
+            && Receipt_trust(certify(replacement, owner, name)) ==
+            "kernel-checked"
+        {
+            42
+        }
+        else
+        {
+            0
+        }
+    }
+}
+
+fn main() -> Int needs { Input, State }
+{
+    examine(read_source(buffer_new()))
+}

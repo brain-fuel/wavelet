@@ -13,8 +13,8 @@ parts currently enforced from the remaining work.
 | Affine use | Direct aliases of mutable handles and grants are rejected. Binding a returned handle retires possible source names through calls and conditional results. Read-only borrows can be copied. | No general zero-or-one-use type. The JavaScript file guard checks physical contention within one invocation. Arbitrary host aliases remain open. There is no general proof of exclusivity across tasks. |
 | Authority | Effects are declared on functions. Grant checks cover named reads, exclusive creation, conflicting arguments, revocation and branch lifetimes. The [inventory](resources.md) tracks host operations. | Effects such as State identify a class of operations. They do not identify the particular resource instance. Raw host imports remain a trust boundary. |
 | Flow | The internal checker validates stack indices, equal branch exits, exclusive arena loans, matching owners and release. | The installed structured runner does not elaborate arbitrary source-level flow declarations. General lenses over paths, joins, suspension and cancellation are open. |
-| Refinements | Contracts check preconditions and postconditions at runtime. Structured LawSpec checks narrowing at declared integer boundaries. | General predicate types, subtyping by implication and static discharge of arbitrary caller obligations are open. |
-| Dependent types | The [kernel test](../tests/resources/kernel.rs.wvl) accepts a length-zero vector, rejects the same constructor at length one, and checks Boolean equality by dependent elimination. | This test constructs kernel terms explicitly. General elaboration of value-indexed application types in the seven source views remains open. |
+| Refinements | The [finite checker](finite-proofs.md) proves bounded scalar postconditions at compile time. Contracts still check preconditions and postconditions at runtime. Structured LawSpec checks narrowing at declared integer boundaries. | General predicate types, subtyping by implication and static discharge of arbitrary caller obligations are open. |
+| Dependent types | The [kernel test](../tests/resources/kernel.rs.wvl) accepts a length-zero vector, rejects the same constructor at length one, and checks Boolean equality by dependent elimination. | A [source elaborator](finite-proofs.md) also replays one- and two-input Boolean declarations. General elaboration of value-indexed application types in the seven source views remains open. |
 | Proofs | The kernel checks terms and rejects tampered replay metadata, false terms and exhausted fuel. Z3 discharges the volume model and identifies inconsistent or unsafe obligations in unary tests. | Structured LawSpec solver proofs, interactive proof authoring and end-to-end verification of emitted code are open. See [the trust inventory](../compiler/verify/replay.rs.wvl). |
 | SQL | [SqlRows](../stdlib/node/rows.rs.wvl) keeps a linear owner and lends an opaque result to a callback. Tests reject returning, storing and capturing the borrow. Eighty successive queries exceed the host's limit of 64 simultaneously live results and still pass, including nested reads. | This is a scoped API for the synchronous SQLite host. Raw SqlHost calls can bypass it. Aborting the whole request relies on the host's cleanup. |
 | Transactions | [ScopedTransaction](../stdlib/resources/transaction.rs.wvl) lends a view and consumes the owner at completion. Two SQLite connections exercise rollback, contention, retirement and reuse through a live lease. | The driver is trusted. This synchronous test adapter samples cancellation and relies on host cleanup after a trap. It supplies no distributed commit guarantee. |
@@ -80,6 +80,10 @@ kernel-checked trust label and structural equality of both term trees.
 It checks the proof again with the remaining budget. A different valid
 inhabitant of the same type is rejected. This compares syntax before
 conversion. It does not authenticate the source of the receipt.
+
+The [Boolean source pass](finite-proofs.md) constructs and checks a fresh
+claim and proof for a restricted declaration. It uses the same exact
+replay path against the supplied receipt.
 
 The identifier-based `replay` rejects empty identifiers and relies on the
 host to recompute them independently. Its examples use fixed test values.

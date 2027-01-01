@@ -1,0 +1,87 @@
+# Compile-time postconditions
+
+Use `proves` for a postcondition that must pass before the compiler
+emits a program. For example, the following function returns the spare
+capacity after a bounded number of slots have been claimed.
+
+```rust
+fn spare(capacity: Int, taken: Int) -> Int
+    requires { capacity >= 1 && capacity <= 16 }
+    requires { taken >= 0 && taken < 16 && taken <= capacity }
+    proves { result >= 0 && result <= capacity }
+    proves { result + taken == capacity }
+{
+    capacity - taken
+}
+```
+
+The [runnable example](../tests/verify/bounds.rs.wvl) uses the same
+conditions. Changing the subtraction to addition fails at capacity 1
+and taken 1. The checker tries all 256 input pairs and uses the last
+guard to exclude overbooked inputs. At least one input must qualify.
+Each clause must hold on every qualifying input. An ordinary `ensures`
+clause still runs at runtime and never supplies a proof assumption.
+The generated program retains proved postconditions as runtime checks.
+
+## Accepted fragment
+
+* Use pure, first-order functions with Bool or Int parameters and result.
+  Local bindings, conditionals, Boolean operators, equality, comparisons,
+  negation, addition, subtraction and multiplication are supported.
+  Calls, effects, recursion, division and other types are outside this
+  fragment. An unsupported operation in a dead branch still fails.
+* Supply literal lower and upper bounds on each Int in `requires`.
+  Use the parameter on the left, with `<`, `<=`, `>`, `>=` or `==`.
+  Separate clauses and top-level conjunctions narrow the search.
+  Disjunctions and relations between parameters can filter candidates
+  but cannot establish their individual bounds.
+* The Cartesian product is limited to 256 assignments before filtering,
+  with at most 16 parameters. Integer literals and evaluated intermediates
+  are limited to the inclusive interval from −1,000,000,000 to
+  1,000,000,000. This keeps even a product within signed 64-bit arithmetic.
+  Exceeding a limit rejects the declaration. No sampling fallback runs.
+* The [checker](../compiler/verify/finite.rs.wvl) interprets the parsed
+  body under each assignment after ordinary type and ownership checks.
+  It trusts the parser, type checker and its own scalar semantics.
+  It does not prove that a caller meets a precondition or that machine
+  code preserves the semantics. The runtime still checks preconditions.
+
+All seven Wavelet views carry `proves`. Use `wvl run` or build a target
+to check a declaration. Formatting or converting a source file alone
+does not discharge any postcondition.
+
+## Separate kernel replay
+
+[BooleanEvidence](../compiler/kernel/boolean.rs.wvl) independently
+elaborates a restricted declaration from an rs source buffer into
+a dependent Boolean theorem. Run the ordinary compiler first. Select
+a named module function with one or two Boolean arguments, a Boolean
+result, at most one precondition and a single `proves` clause. The
+expression language here has only Boolean literals, local names,
+conditionals, negation, conjunction, disjunction and equality tests.
+
+The theorem asserts that some assignment satisfies the guard and that
+every assignment satisfying it meets the postcondition. The elaborator
+preserves local bindings and the body as lambda applications. The
+witness uses Boolean elimination and reflexivity. Only a successful
+kernel check gives a receipt the `kernel-checked` label. Supply a fresh
+source buffer, module and declaration to `recheck` for structural replay
+and a new kernel check. The budget limits kernel operations, not parsing.
+The receipt identifies elaborated terms, not original source bytes or
+the author. Use trusted, well-formed input. This pass is optional and
+does not run during ordinary compilation.
+
+## Reproduce
+
+When bootstrapping from the published beta.11, include the new checker
+in the first build. Later self-builds already list it.
+
+```sh
+out=$(mktemp -d)
+export WVL_STDLIB="$PWD/stdlib"
+wvl rebuild compiler/verify/finite.rs.wvl -o "$out/wvl"
+"$out/wvl" rebuild -o "$out/again"
+cmp "$out/wvl" "$out/again"
+bash tests/verify/check.sh "$out/wvl"
+bash tests/verify/kernel.sh "$out/wvl"
+```
