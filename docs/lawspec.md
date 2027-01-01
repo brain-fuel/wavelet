@@ -134,6 +134,17 @@ u=tests/lawspec/units
 
 ### Apply a named law
 
+### Inline examples in structured laws
+
+An [inline example](../tests/lawspec/examples/values.lawspec) supplies
+each quantified input once and has at least one Boolean `expect`.
+The binding order may differ from the quantifier order. The input must
+satisfy the field constraints, guard, parent law and every expectation.
+Each example runs as a separate named case immediately after the parent.
+This shifts subsequent `lawCaseN` numbers. A generated library exposes
+each example as a nullary verdict function. See the [example checks and
+current limits](../tests/lawspec/examples/README.md).
+
 ### Dependent fields in a quantified record
 
 The [interval law](../tests/lawspec/refined/interval.lawspec) declares
