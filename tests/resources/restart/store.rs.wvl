@@ -2,7 +2,9 @@ foreign RestartSql "restart-fixture/store.mjs"
 {
     fn tryBegin() -> Bool
     fn advance(Int) -> Bool
-    fn beginWrite() -> Bool
+    fn retiredThrough() -> Int
+    fn matched(Int, Int) -> Int
+    fn compact(Int, Int, Int) -> Bool
     fn currentEpoch() -> Int
     fn intent(Int) -> Int
     fn receipt(Int) -> Int

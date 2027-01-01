@@ -59,11 +59,31 @@ export function advance(epoch) {
     'UPDATE account SET epoch=epoch+1 WHERE epoch=?'
   ).run(epoch).changes === 1
 }
-export function snapshot() {
+export function snapshot(size) {
   assert.ok(db.isTransaction)
-  return query('SELECT id,amount FROM intents ORDER BY id').all()
+  return query(`SELECT id,amount FROM intents, account
+    WHERE id > floor AND id - floor <= ? ORDER BY id`).all(size)
 }
 export function close() {
   assert.equal(db.isTransaction, false)
   db.close()
+}
+
+export function retiredThrough() {
+  assert.ok(db.isTransaction)
+  return query('SELECT floor FROM account').get().floor
+}
+export function matched(base, last) {
+  assert.ok(db.isTransaction)
+  return query(`SELECT count(*) AS n FROM receipts JOIN intents USING(id,amount)
+    WHERE id > ? AND id <= ?`).get(base, last).n
+}
+export function compact(epoch, base, last) {
+  assert.ok(db.isTransaction)
+  assert.equal(db.prepare(`UPDATE account SET floor=?
+    WHERE epoch=? AND floor=?`).run(last, epoch, base).changes, 1)
+  for (const table of ['receipts', 'intents']) {
+    db.prepare('DELETE FROM ' + table + ' WHERE id <= ?').run(last)
+  }
+  return true
 }

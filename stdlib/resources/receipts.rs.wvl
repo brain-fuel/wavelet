@@ -1,0 +1,34 @@
+module ReceiptWindow
+
+export
+    currentGeneration,
+    inWindow,
+    canPrune
+
+// A durable stream uses strictly positive IDs. The store must check
+// these decisions and publish the corresponding changes under one lock.
+fn currentGeneration(expected: Int, active: Int) -> Bool
+{
+    expected > 0 && expected == active
+}
+
+// Subtract only after bounding both operands. The window may end beyond
+// the largest signed identifier. It must never wrap to admit an old ID.
+fn inWindow(base: Int, capacity: Int, id: Int) -> Bool
+{
+    base >= 0 && id > base && id - base <= capacity
+}
+
+// completed counts distinct IDs with matching intents and receipts in
+// (base, through]. A missing ID blocks advancement past the gap.
+fn canPrune(
+    expected: Int,
+    base: Int,
+    capacity: Int,
+    through: Int,
+    completed: Int
+) -> Bool
+{
+    expected == base && inWindow(base, capacity, through)
+        && completed == through - base
+}

@@ -210,6 +210,11 @@ reject() {
     test ! -e "$work/bad"
 }
 for target do
+    answer=$("$compiler" run --target "$target" --entry WindowTrace.main \
+        "$base/../../../stdlib/resources/receipts.rs.wvl" \
+        "$base/../restart/trace.rs.wvl")
+    test "$answer" = 42
+    echo "$target receipt window boundaries passed"
     answer=$("$compiler" run --target "$target" --entry MoveTrace.main \
         "$base/transfer.rs.wvl" "$base/main.rs.wvl")
     if [[ "$answer" != 42 ]]; then

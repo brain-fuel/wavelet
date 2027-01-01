@@ -1,0 +1,58 @@
+unit restart.retention
+
+active of type Int64 -> Int64 -> Bool
+inside of type Int64 -> Int64 -> Int64 -> Bool
+advance of type Int64 -> Int64 -> Int64 -> Int64 -> Int64 -> Bool
+
+law "|The authority is the exact positive generation| is
+  definition:
+    for all (e of type Int64) (f of type Int64) =>
+      active e f = (e > 0 and e = f) and active e e = (e > 0)
+    end for all
+  end definition
+end law
+
+law "|The retired prefix can never be admitted again| is
+  definition:
+    for all (base of type Int64) (size of type Int64) (id of type Int64) =>
+      (base < 0 or size <= 0 or id <= base) implies not (inside base size id)
+    end for all
+  end definition
+end law
+
+law "|Only the next window of identifiers is writable| is
+  definition:
+    for all (base of type UInt16) (size of type UInt16) (id of type UInt16) =>
+      inside (prelude.Int64 base) (prelude.Int64 size) (prelude.Int64 id) = (id
+        > base and prelude.Int64 id <= prelude.Int64 base + prelude.Int64 size)
+    end for all
+  end definition
+end law
+
+law "|Pruning checks the previous prefix and every completed row| is
+  definition:
+    for all (base of type UInt16) (width of type UInt16) =>
+      let n = prelude.Int64 base in
+        let count = prelude.Int64 width + 1 in
+          let last = n + count in
+            advance n n count last count and not (advance (n + 1) n count last
+              count) and not (advance n n count last (count - 1)) and not (
+              advance n n count last (count + 1)) and not (advance n n (count -
+              1) last count) and not (advance n n count n 0)
+          end let
+        end let
+      end let
+    end for all
+  end definition
+end law
+
+law "|The last signed identifier is usable once without wrapping| is
+  definition:
+    inside 9223372036854775806 3 9223372036854775807 and advance
+      9223372036854775806 9223372036854775806 3 9223372036854775807 1 and not (
+      inside 9223372036854775807 3 1) and not (inside 9223372036854775807 3
+      9223372036854775807)
+  end definition
+end law
+
+end unit

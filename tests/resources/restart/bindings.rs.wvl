@@ -1,0 +1,33 @@
+module Bindings
+
+import ReceiptWindow (
+    currentGeneration,
+    inWindow,
+    canPrune
+)
+
+export
+    bind_active,
+    bind_inside,
+    bind_advance
+
+fn bind_active(a: Int, b: Int) -> Bool
+{
+    currentGeneration(a, b)
+}
+
+fn bind_inside(base: Int, capacity: Int, id: Int) -> Bool
+{
+    inWindow(base, capacity, id)
+}
+
+fn bind_advance(
+    expected: Int,
+    base: Int,
+    capacity: Int,
+    through: Int,
+    count: Int
+) -> Bool
+{
+    canPrune(expected, base, capacity, through, count)
+}

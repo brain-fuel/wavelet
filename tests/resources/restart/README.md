@@ -58,13 +58,33 @@ balance and exact rows in both tables after each transition. Duplicate rows
 are allowed in the effects table so a replay remains visible. The final
 `PRAGMA integrity_check` must report `ok`.
 
+## Bounded retries
+
+The [receipt window](../../../stdlib/resources/receipts.rs.wvl) admits
+positive integer IDs in the next three positions after a durable cutoff.
+Out-of-order writes can fill those positions. A later ID waits until the
+window advances. The cutoff is independent of the supervisor generation.
+A client must distinguish an expired ID from a replay with a known outcome.
+
+Only a current writer with the exact previous cutoff may retire a prefix.
+A join on ID and amount counts matching receipts inside the prefix.
+Distinct positive integer keys make the count equal to the prefix length
+exactly when every position matches. The cutoff update and both deletions
+share the write transaction. A missing ID or changed amount blocks pruning.
+
+The test kills a process after both deletions and before commit. Concurrent
+write and prune attempts see contention. After recovery, the old cutoff
+and the matching receipts are intact. Once cleanup commits, even a new
+intent with a retired identifier is refused. The audit log allows duplicates
+and remains unbounded so that it can detect any repeated application.
+
 ## Trust and limits
 
 The harness decides who may try to replace which generation. A busy
 candidate keeps the same authorization. A higher generation can supersede
 a healthy supervisor. This protocol depends on one shared SQLite writer
 lock, trusted participants that use the supplied generation and fixed SQL,
-and receipts retained for the full retry horizon. The role checks in this
+and a persistent, monotone cutoff with no ID reuse. The role checks in this
 fixture do not protect against a malicious process with database access.
 
 The test uses process loss on one host. It does not establish distributed

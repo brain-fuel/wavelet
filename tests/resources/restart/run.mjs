@@ -69,6 +69,76 @@ async function recover(actor, expected) {
   assert.deepEqual(await actor.joined, [0, null])
 }
 
+async function client(epoch) {
+  const actor = spawn('client', epoch)
+  assert.equal(await actor.exchange(), 'ready')
+  actor.write = (id, amount = id * 10) =>
+    actor.exchange({op: 'write', id: BigInt(id), amount: BigInt(amount)})
+  actor.prune = (base, id, pause = false) =>
+    actor.exchange({op: 'prune', base: BigInt(base), id: BigInt(id), pause})
+  actor.close = async () => {
+    assert.equal(await actor.exchange('close'), 'closed')
+    assert.deepEqual(await actor.joined, [0, null])
+  }
+  return actor
+}
+
+function windowState(floor, effects, pending = []) {
+  const rows = table => db.prepare(
+    'SELECT id,amount FROM ' + table + ' ORDER BY id'
+  ).all().map(r => [r.id, r.amount])
+  const sorted = [...effects].sort((a, b) => a - b)
+  const values = ids => ids.map(id => [id, id * 10])
+  assert.deepEqual(rows('effects'), values(sorted))
+  const live = sorted.filter(id => id > floor)
+  assert.ok(live.length <= 3)
+  assert.deepEqual(rows('receipts'), values(live))
+  assert.deepEqual(rows('intents'), values([...live, ...pending].sort((a,b) => a-b)))
+  const acc = db.prepare('SELECT balance,floor FROM account').get()
+  assert.deepEqual([acc.balance, acc.floor],
+    [effects.reduce((sum, id) => sum + 10 * id, 0), floor])
+}
+
+async function retention() {
+  const recorded = [1, 2, 3]
+  const old = await client(3)
+  const writer = await client(4)
+  const other = await client(4)
+  db.exec('INSERT INTO intents VALUES (4,40),(5,50),(6,60)')
+  assert.equal(await old.prune(0, 2), 'fenced')
+  assert.equal(await writer.write(4), 'deferred')
+  assert.equal(await writer.prune(0, 4), 'refused')
+  assert.equal(await writer.prune(0, 2, true), 'staged')
+  assert.equal(await other.prune(0, 3), 'busy')
+  assert.equal(await other.write(1), 'busy')
+  windowState(0, recorded, [4,5,6])
+  await interrupt(writer)
+  windowState(0, recorded, [4,5,6])
+  assert.equal(await other.write(1), 'recorded')
+  assert.equal(await other.prune(0, 2), 'committed')
+  windowState(2, recorded, [4,5,6])
+  assert.equal(await other.prune(0, 3), 'refused')
+  assert.equal(await old.write(2), 'fenced')
+  await old.close()
+  // A newly supplied intent cannot resurrect a retired ID.
+  db.exec('INSERT INTO intents VALUES (1,10)')
+  assert.equal(await other.write(1), 'expired')
+  assert.equal(await other.write(2, 999), 'expired')
+  assert.equal(await other.write(3), 'recorded')
+  assert.equal(await other.write(3, 999), 'conflict')
+  assert.equal(await other.write(5), 'committed')
+  assert.equal(await other.prune(2, 5), 'refused')
+  assert.equal(await other.write(6), 'deferred')
+  assert.equal(await other.write(4), 'committed')
+  recorded.push(4,5)
+  db.exec('UPDATE intents SET amount=900 WHERE id=4')
+  assert.equal(await other.prune(2, 5), 'refused')
+  db.exec('UPDATE intents SET amount=40 WHERE id=4')
+  assert.equal(await other.prune(2, 5), 'committed')
+  windowState(5, recorded, [6])
+  await other.close()
+}
+
 async function exercise() {
   const first = await candidate(0)
   assert.equal(await first.exchange('reserve'), 'reserved')
@@ -121,6 +191,7 @@ async function exercise() {
   assert.equal((await again.exchange('publish')).epoch, 4n)
   await recover(again, ['recorded', 'recorded', 'recorded'])
   verify(4, 60, expected)
+  await retention()
   assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check, 'ok')
 }
 
@@ -132,12 +203,13 @@ try {
   copyFileSync(src + 'actor.mjs', join(work, 'actor.mjs'))
   execFileSync(process.argv[2], [
     'web', 'Restart', 'stdlib/resources/pool_protocol.rs.wvl',
-    'stdlib/resources/pool.rs.wvl', src + 'store.rs.wvl',
+    'stdlib/resources/pool.rs.wvl', 'stdlib/resources/receipts.rs.wvl', src + 'store.rs.wvl',
     src + 'restart.rs.wvl', '-o', join(work, 'restart.mjs')
   ], {stdio: 'inherit'})
   db.exec(`
-    CREATE TABLE account (epoch INTEGER, balance INTEGER) STRICT;
-    INSERT INTO account VALUES (0, 0);
+    CREATE TABLE account (epoch INTEGER, balance INTEGER,
+      floor INTEGER NOT NULL CHECK(floor>=0)) STRICT;
+    INSERT INTO account VALUES (0, 0, 0);
     CREATE TABLE intents (
       id INTEGER PRIMARY KEY, amount INTEGER NOT NULL CHECK(amount>0)
     ) STRICT;
@@ -151,7 +223,7 @@ try {
   await Promise.race([exercise(), new Promise((_, reject) => {
     timer = setTimeout(() => reject(Error('supervisor timeout')), 15000)
   })])
-  console.log('SQLite takeover contention, fencing and recovery passed')
+  console.log('SQLite takeover, fencing, recovery and bounded receipt cleanup passed')
 } finally {
   clearTimeout(timer)
   for (const {child} of actors) {

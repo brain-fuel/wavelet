@@ -148,8 +148,10 @@ The [restart test](../tests/resources/restart/README.md) races two
 replacement supervisors. The first winner dies before committing. On a
 second race one supervisor commits and the loser must abandon its stale
 authorization. A later generation fences both a live supervisor and old
-workers. Recovery checks receipts before applying missing writes. The
-test assumes trusted participants and one SQLite database. It does not
+workers. The [receipt window](../stdlib/resources/receipts.rs.wvl) admits
+only the next bounded range of IDs. Recovery checks current receipts and
+rejects expired IDs even after pruning. The test assumes strictly positive
+integer IDs, trusted participants and one SQLite database. It does not
 establish distributed election or safe replay of external effects.
 
 ## Dependency order for the remaining work

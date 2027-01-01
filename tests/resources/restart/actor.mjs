@@ -9,7 +9,19 @@ function replyAndStop(result) {
   process.disconnect()
 }
 
-if (process.argv[2] === 'worker') {
+if (process.argv[2] === 'client') {
+  const epoch = BigInt(process.argv[3])
+  process.on('message', command => {
+    if (command === 'close') return replyAndStop('closed')
+    const {op, id, amount, base, pause = false} = command
+    if (op === 'prune') process.send(app.prune(epoch, base, id, pause))
+    else {
+      assert.equal(op, 'write')
+      process.send(app.reconcile(epoch, id, amount, pause))
+    }
+  })
+  process.send('ready')
+} else if (process.argv[2] === 'worker') {
   let grant
   process.on('message', command => {
     if (command === 'resume') {
@@ -26,7 +38,7 @@ if (process.argv[2] === 'worker') {
   let epoch, owner, jobs, reserved = false
 
   function publish() {
-    jobs = snapshot()
+    jobs = snapshot(app.windowSize())
     epoch = app.publish(expected)
     assert.equal(epoch, expected + 1n)
     reserved = false
@@ -38,6 +50,7 @@ if (process.argv[2] === 'worker') {
         return 0n
       })
     }
+    if (jobs.length < 3) return {epoch, count: jobs.length}
     const {id, amount} = jobs[2]
     return {epoch, id, amount}
   }

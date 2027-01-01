@@ -3,13 +3,20 @@ module Restart
 import RestartSql (
     tryBegin,
     advance,
-    beginWrite,
+    retiredThrough,
+    matched,
+    compact,
     currentEpoch,
     intent,
     receipt,
     addOnce,
     commitWrite,
     discardWrite
+)
+import ReceiptWindow (
+    currentGeneration,
+    inWindow,
+    canPrune
 )
 import ResourcePool (
     Owner,
@@ -31,13 +38,20 @@ export
     claim,
     retireOrReturn,
     finish,
-    reconcile
+    reconcile,
+    prune,
+    windowSize
 
 // Every supervisor starts with the same label and a fresh live owner.
 // Process-local leases never authorize a write across restarts.
+fn windowSize() -> Int
+{
+    3
+}
+
 fn start() -> Owner needs { State }
 {
-    openQueue(42, 3, 0)
+    openQueue(42, windowSize(), 0)
 }
 
 fn claim(owner: Owner, id: Int, next: Worker) -> Int needs { State }
@@ -59,28 +73,21 @@ fn finish(owner: Owner) -> Bool
 
 // Check generation first, even if the work would otherwise be a replay.
 // This fixture permits only positive amounts. Zero means no stored row.
-fn decide(epoch: Int, active: Int, amount: Int, wanted: Int, saved: Int) -> Text
+fn decide(amount: Int, wanted: Int, saved: Int) -> Text
 {
-    if epoch <= 0 || epoch != active
+    if amount <= 0 || amount != wanted || (saved != 0 && saved != amount)
     {
-        "fenced"
+        "conflict"
     }
     else
     {
-        if amount <= 0 || amount != wanted || (saved != 0 && saved != amount)
+        if saved == 0
         {
-            "conflict"
+            "apply"
         }
         else
         {
-            if saved == 0
-            {
-                "apply"
-            }
-            else
-            {
-                "recorded"
-            }
+            "recorded"
         }
     }
 }
@@ -155,14 +162,10 @@ fn staged(ok: Bool, pause: Bool) -> Text
     }
 }
 
-fn locked(epoch: Int, id: Int, amount: Int, pause: Bool, acquired: Bool) -> Text
-    needs { State }
-    requires
-    {
-        acquired
-    }
+fn applyIntent(epoch: Int, id: Int, amount: Int, pause: Bool) -> Text needs {
+    State }
 {
-    let result = decide(epoch, currentEpoch(), amount, intent(id), receipt(id));
+    let result = decide(amount, intent(id), receipt(id));
     if result == "apply"
     {
         staged(addOnce(epoch, id, amount), pause)
@@ -173,8 +176,78 @@ fn locked(epoch: Int, id: Int, amount: Int, pause: Bool, acquired: Bool) -> Text
     }
 }
 
+fn locked(epoch: Int, id: Int, amount: Int, pause: Bool, base: Int) -> Text
+    needs { State }
+{
+    if !currentGeneration(epoch, currentEpoch())
+    {
+        checked(discardWrite(), "fenced")
+    }
+    else
+    {
+        if inWindow(base, windowSize(), id)
+        {
+            applyIntent(epoch, id, amount, pause)
+        }
+        else
+        {
+            checked(
+                discardWrite(),
+                if id <= base
+                {
+                    "expired"
+                }
+                else
+                {
+                    "deferred"
+                }
+            )
+        }
+    }
+}
+
 fn reconcile(epoch: Int, id: Int, amount: Int, pause: Bool) -> Text needs {
     State }
 {
-    locked(epoch, id, amount, pause, beginWrite())
+    if tryBegin()
+    {
+        locked(epoch, id, amount, pause, retiredThrough())
+    }
+    else
+    {
+        "busy"
+    }
+}
+
+fn pruneLocked(epoch: Int, expected: Int, last: Int, pause: Bool, base: Int) ->
+    Text needs { State }
+{
+    if !currentGeneration(epoch, currentEpoch())
+    {
+        checked(discardWrite(), "fenced")
+    }
+    else
+    {
+        if canPrune(expected, base, windowSize(), last, matched(base, last))
+        {
+            staged(compact(epoch, base, last), pause)
+        }
+        else
+        {
+            checked(discardWrite(), "refused")
+        }
+    }
+}
+
+fn prune(epoch: Int, expected: Int, last: Int, pause: Bool) -> Text needs {
+    State }
+{
+    if tryBegin()
+    {
+        pruneLocked(epoch, expected, last, pause, retiredThrough())
+    }
+    else
+    {
+        "busy"
+    }
 }
