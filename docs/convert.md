@@ -118,10 +118,48 @@ it shares a name with a built-in Logo operator or a special form.
 Conversion checks syntax. It does not run a type checker, resolve all imports,
 or execute the program. A view without a representation for a construct
 can fail, for example a nested match in a Python-like expression. The
-packaged runner accepts flat programs in all seven views. Convert a named
-module tree back to `rs` before using the structured project, browser or
-build commands. Include project data and other non-Wavelet files separately.
-Manifest strings, import literals and asset references are preserved.
+published beta.11 runner supports flat programs in all seven views.
+For that release, convert named module trees back to `rs` first.
+
+## Named modules in the development compiler
+
+With a compiler rebuilt from this checkout, `run` and `build` accept
+named modules in any of the seven supported views. Pass the directory
+or name each input explicitly when a dependency uses another view.
+The packaged host still looks for implicit siblings with the `.rs.wvl`
+extension. Standard library lookup remains unchanged.
+
+For example, save this as `demo/app.ml.wvl`.
+
+```text
+module Demo
+import Math (twice)
+export main
+main : Int
+main = twice 21
+```
+
+Save this as `demo/numbers.rs.wvl`.
+
+```text
+module Math
+export twice
+fn twice(x: Int) -> Int { x + x }
+```
+
+Both commands print 42.
+
+```sh
+wvl run demo
+wvl run --target wasm demo/app.ml.wvl demo/numbers.rs.wvl
+```
+
+The compiler normalizes named modules in memory before ordinary import,
+visibility and type checks. [Regression tests](../tests/views/modules.sh)
+check every view, mixed inputs, comments, ambiguous entry points and
+private imports. Browser and project paths can still require `rs` input.
+Include project data and other non-Wavelet files separately. Manifest
+strings, import literals and asset references are preserved.
 
 ## Verify the compiler
 
