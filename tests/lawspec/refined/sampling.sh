@@ -30,3 +30,15 @@ reject 's/where prelude.length items >= 2/where false/' \
     'no eligible inputs for a nonempty collection'
 reject 's/x >= -7 and x <= 7 and x != 0/false/; s/Window) =>/Bool) =>/; s/valid window and //' \
     'no eligible inputs for a nonempty collection'
+
+source="$tmp/ordered.lawspec"
+cp "$here/ordered.lawspec" "$source"
+check 42
+check 1
+# Neither the independent pair nor the nested record admits equal fields.
+# A discriminating false claim must fail on the unequal pair (-1, 2).
+reject 's/a < b/not (a = -1 and b = 2)/' 'failed law Two bounded inputs'
+reject 's/s.lo < s.hi/s.lo = s.hi/' 'failed law Nested strict intervals'
+reject 's/b > a/b > a and b <= a/' 'no eligible inputs for Two bounded inputs'
+reject 's/n > lo/n > lo and n < lo/' \
+    'no eligible inputs for Nested strict intervals'

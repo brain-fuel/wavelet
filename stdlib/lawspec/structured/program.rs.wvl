@@ -1760,7 +1760,7 @@ fn generator(u: Scope, c: Cursor, t: Text) -> Cursor
 
 fn dataGenerator(u: Scope, c: Cursor, t: Text, d: TypeDef) -> Cursor
 {
-    let key = cat("lawDraw_", t);
+    let key = cat("lawSample_", t);
     let marker = cat("drawing:", t);
     if contains(Cursor_helpers(c), key, 0)
     {
@@ -1770,7 +1770,7 @@ fn dataGenerator(u: Scope, c: Cursor, t: Text, d: TypeDef) -> Cursor
     {
         if TypeDef_shape(d) == "handle"
         {
-            support(c, cat("binding:", key), "")
+            handleSample(c, key, t, cat("lawDraw_", t))
         }
         else
         {
@@ -1784,6 +1784,23 @@ fn dataGenerator(u: Scope, c: Cursor, t: Text, d: TypeDef) -> Cursor
             }
         }
     }
+}
+
+// Only private generators take a second boundary index and a retry flag.
+// The public handle adapter keeps its original (index, seed) interface.
+fn drawParams() -> Text
+{
+    "i:Int,j:Int,seed:Int,retry:Bool"
+}
+
+fn handleSample(c: Cursor, key: Text, t: Text, adapter: Text) -> Cursor
+{
+    let more = support(c, cat("binding:", adapter), "");
+    support(
+        more,
+        key,
+        generated(key, drawParams(), native(t), call(adapter, "i,seed"))
+    )
 }
 
 fn buildGenerator(u: Scope, c: Cursor, t: Text, d: TypeDef, key: Text) -> Cursor
@@ -1854,7 +1871,7 @@ fn pairGenerator(u: Scope, c: Cursor, t: Text, key: Text) -> Cursor
     let b = secondType(t);
     let rest = generator(u, generator(u, support(c, t, ""), a), b);
     let x = drawCode(a, "seed");
-    let y = drawCode(b, "nextSeed(seed)");
+    let y = drawAt(b, "nextSeed(seed)", true);
     let body = if prefix(t, "Either_")
     {
         join(
@@ -1867,13 +1884,13 @@ fn pairGenerator(u: Scope, c: Cursor, t: Text, key: Text) -> Cursor
     {
         call(t, comma(x, y))
     };
-    support(rest, key, generated(key, "i:Int,seed:Int", t, body))
+    support(rest, key, generated(key, drawParams(), t, body))
 }
 
 fn recordGenerator(c: Cursor, t: Text, key: Text, fs: Fields) -> Cursor
 {
     let body = call(native(t), recordInputs(fs, 0, "seed", ""));
-    support(c, key, generated(key, "i:Int,seed:Int", native(t), body))
+    support(c, key, generated(key, drawParams(), native(t), body))
 }
 
 fn recordInputs(fs: Fields, i: Int, seed: Text, prior: Text) -> Text
@@ -1888,7 +1905,7 @@ fn recordInputs(fs: Fields, i: Int, seed: Text, prior: Text) -> Text
             fs,
             i + 1,
             call("nextSeed", seed),
-            comma(prior, drawCode(Field_ty(Fields_get(fs, i)), seed))
+            comma(prior, drawAt(Field_ty(Fields_get(fs, i)), seed, i % 2 == 1))
         )
     }
 }
@@ -1908,14 +1925,14 @@ fn retryElement(t: Text, key: Text, draw: Text) -> Text
         key,
         "i:Int,seed:Int,remaining:Int",
         native(t),
-        join("let x=", draw, cat(";", test))
+        join("let j=i;let retry=remaining == 8;let x=", draw, cat(";", test))
     )
 }
 
 fn listGenerator(c: Cursor, t: Text, key: Text) -> Cursor
 {
     let fill = cat("lawFill_", t);
-    let params = cat("i:Int,seed:Int,n:Int,out:", t);
+    let params = join(drawParams(), ",n:Int,out:", t);
     let elem = inner(t);
     let draw = drawCode(elem, "seed");
     let probe = cat("lawRetry_", t);
@@ -1931,7 +1948,11 @@ fn listGenerator(c: Cursor, t: Text, key: Text) -> Cursor
     };
     let item = if retry
     {
-        call(probe, "i,seed,8")
+        join(
+            join("if retry && i==j { ", call(probe, "i,seed,8"), " } else { "),
+            draw,
+            " }"
+        )
     }
     else
     {
@@ -1945,20 +1966,26 @@ fn listGenerator(c: Cursor, t: Text, key: Text) -> Cursor
     {
         call(cat(t, "_push"), comma("out", item))
     };
-    let step = call(fill, cat("i+1,nextSeed(seed),n-1,", push));
+    let step = call(
+        fill,
+        cat(
+            "if i==j {i+1} else {i},if i==j {j+1} else {j},nextSeed(seed),retry\
+|,n-1,",
+            push
+        )
+    );
     let build = generated(
         fill,
         params,
         t,
         join("if n==0 { out } else { ", step, " }")
     );
-    let size = "if i<=3 { i-1 } else { nextSeed(seed)%9 }";
-    let value = call(fill, join("i,seed,", size, join(",", t, "_empty()")));
-    support(
-        c,
-        key,
-        join(helper, build, generated(key, "i:Int,seed:Int", t, value))
-    )
+    let size = "if i!=j {2} else {if i<=3 { i-1 } else { nextSeed(seed)%9 }}";
+    let value = call(
+        fill,
+        join("i,j,seed,retry,", size, join(",", t, "_empty()"))
+    );
+    support(c, key, join(helper, build, generated(key, drawParams(), t, value)))
 }
 
 fn enumGenerator(c: Cursor, t: Text, key: Text, fs: Fields, stem: Text) ->
@@ -1972,7 +1999,7 @@ fn enumGenerator(c: Cursor, t: Text, key: Text, fs: Fields, stem: Text) ->
     );
     let code = generated(
         key,
-        "i:Int,seed:Int",
+        drawParams(),
         native(t),
         cat(pick, choice(fs, 0, stem))
     );
@@ -2827,12 +2854,24 @@ fn sampledLaw(
 fn trials(s: State, key: Text, fs: Fields, guard: Text) -> Text
 {
     let fnName = cat(key, "Run");
-    let limit = decimal(State_count(s) + 8);
+    let baseline = State_count(s) + 8;
+    let cross = guard != "true"
+        && (Fields_len(fs) > 1 || structuredDraw(Field_ty(Fields_get(fs, 0))));
+    let limit = decimal(
+        if cross
+        {
+            baseline + 56
+        }
+        else
+        {
+            baseline
+        }
+    );
     let args = values(fs, 0, "");
-    let bindings = samples(fs, 0);
+    let bindings = cat(trialIndices(cross, decimal(baseline)), samples(fs, 0));
     let advance = call(
         fnName,
-        join("i+1,nextSeed(seed),", "seen || ", "eligible")
+        join("round+1,nextSeed(seed),", "seen || ", "eligible")
     );
     let id = decimal(Names_len(State_laws(s)) + 1);
     let terminal = join(
@@ -2844,13 +2883,39 @@ fn trials(s: State, key: Text, fs: Fields, guard: Text) -> Text
         join(
             "if eligible && !",
             call(key, args),
-            join(" { ", id, " } else { if i == ")
+            join(" { ", id, " } else { if round == ")
         ),
         limit,
         join(terminal, advance, " } }")
     );
     let body = join(bindings, join("let eligible = ", guard, ";\n"), result);
-    generated(fnName, "i:Int,seed:Int,seen:Bool", "Int", body)
+    generated(fnName, "round:Int,seed:Int,seen:Bool", "Int", body)
+}
+
+// Preserve the original eight boundary trials and every seeded trial.
+// For guarded tuples and structures then visit the 56 ordered, unequal
+// boundary-index pairs. No acceptance rule or failure path is changed.
+fn structuredDraw(t: Text) -> Bool
+{
+    prefix(t, "Maybe_")
+        || cases(spec_drawKind(t), Tag_DrawData(), true, _, false)
+}
+
+fn trialIndices(cross: Bool, limit: Text) -> Text
+{
+    if cross
+    {
+        join(
+            "let retry=true;let n=round-",
+            limit,
+            ";let i=if n<=0 {round} else {1+(n-1)/7};let j=if n<=0 {round} else\
+| {1+(i+(n-1)%7)%8};"
+        )
+    }
+    else
+    {
+        "let retry=true;let i=round;let j=round;"
+    }
 }
 
 fn samples(fs: Fields, i: Int) -> Text
@@ -2879,7 +2944,7 @@ fn sample(fs: Fields, i: Int, field: Field) -> Text
     let init = join(join("let ", seed, " = "), prior, ";\n");
     let value = join(
         join("let ", local(Field_name(field)), " = "),
-        drawCode(Field_ty(field), seed),
+        drawAt(Field_ty(field), seed, i % 2 == 1),
         ";\n"
     );
     join(init, value, samples(fs, i + 1))
@@ -2887,45 +2952,76 @@ fn sample(fs: Fields, i: Int, field: Field) -> Text
 
 fn drawCode(t: Text, seed: Text) -> Text
 {
-    if prefix(t, "Maybe_")
+    drawAt(t, seed, false)
+}
+
+fn drawAt(t: Text, seed: Text, swap: Bool) -> Text
+{
+    let index = if swap
     {
-        optionalDraw(inner(t), seed)
+        "j"
     }
     else
     {
-        scalarDraw(t, seed)
+        "i"
+    };
+    let other = if swap
+    {
+        "i"
+    }
+    else
+    {
+        "j"
+    };
+    if prefix(t, "Maybe_")
+    {
+        optionalDraw(inner(t), seed, swap, index)
+    }
+    else
+    {
+        scalarDraw(t, seed, index, other)
     }
 }
 
-fn optionalDraw(t: Text, seed: Text) -> Text
+fn optionalDraw(t: Text, seed: Text, swap: Bool, index: Text) -> Text
 {
     let empty = call(cat("Absent_", t), "");
-    let present = call(cat("Present_", t), drawCode(t, call("nextSeed", seed)));
-    let condition = join("if i == 8 || (i > 8 && ", seed, " % 4 == 0) { ");
+    let present = call(
+        cat("Present_", t),
+        drawAt(t, call("nextSeed", seed), swap)
+    );
+    let condition = join(
+        join("if ", index, " == 8 || ("),
+        index,
+        join(" > 8 && ", seed, " % 4 == 0) { ")
+    );
     join(condition, empty, join(" } else { ", present, " }"))
 }
 
-fn scalarDraw(t: Text, seed: Text) -> Text
+fn scalarDraw(t: Text, seed: Text, index: Text, other: Text) -> Text
 {
-    let draw = join(join("drawRange(", rangeOf(t), ",i,"), seed, ")");
+    let draw = call("drawRange", comma(rangeOf(t), comma(index, seed)));
+    let args = comma(index, draw);
+    let shape = comma(comma(index, other), comma(seed, "retry"));
     cases(
         spec_drawKind(t),
-        Tag_DrawText(), call("lawText", comma("i", draw)),
+        Tag_DrawText(), call("lawText", args),
         Tag_DrawNumber(), draw,
         Tag_DrawTruth(), cat(draw, " != 0"),
-        Tag_DrawReal(), call("lawReal", comma("i", draw)),
-        Tag_DrawWide(), call("lawWide", comma("i", draw)),
-        Tag_DrawBig(), call("bigSample", comma("i", draw)),
-        Tag_DrawWord(), wordDraw(seed),
-        Tag_DrawData(), call(cat("lawDraw_", t), comma("i", seed))
+        Tag_DrawReal(), call("lawReal", args),
+        Tag_DrawWide(), call("lawWide", args),
+        Tag_DrawBig(), call("bigSample", args),
+        Tag_DrawWord(), wordDraw(seed, index),
+        Tag_DrawData(), call(cat("lawSample_", t), shape)
     )
 }
 
-fn wordDraw(seed: Text) -> Text
+fn wordDraw(seed: Text, index: Text) -> Text
 {
-    let low = join("drawRange(0,4294967295,i,", seed, ")");
-    let high = join("drawRange(0,4294967295,i,nextSeed(", seed, "))");
-    call("wordSample", comma("i", comma(low, high)))
+    let lead = cat("0,4294967295,", index);
+    let low = call("drawRange", comma(lead, seed));
+    let high = call("drawRange", comma(lead, call("nextSeed", seed)));
+    call("wordSample", comma(index, comma(low, high)))
 }
 
 fn rangeOf(t: Text) -> Text
