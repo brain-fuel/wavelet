@@ -392,21 +392,23 @@ fn assignmentSource() -> Text
     let s11 = line(
         s10,
         "      const job = {...route, phase:gate.initial(), task, request,\
-| deadline}"
+| deadline,"
     );
-    let s12 = line(s11, "      request.job = job");
-    let s13 = line(s12, "      jobs.set(slot,job)");
-    let s14 = line(s13, "      queueMicrotask(() => start(job,route))");
-    let s15 = line(s14, "      return 0n");
-    let s16 = line(s15, "    }");
-    let s17 = line(
-        s16,
+    let s12 = line(s11, "        grants:request.grants, signal:request.signal}"\
+|);
+    let s13 = line(s12, "      request.job = job");
+    let s14 = line(s13, "      jobs.set(slot,job)");
+    let s15 = line(s14, "      queueMicrotask(() => start(job,route))");
+    let s16 = line(s15, "      return 0n");
+    let s17 = line(s16, "    }");
+    let s18 = line(
+        s17,
         "    if (deadline) p.claimUntil(owner,deadline,claimed)"
     );
-    let s18 = line(s17, "    else p.claimTask(owner,claimed)");
-    let s19 = line(s18, "  }");
-    let s20 = line(s19, "");
-    s20
+    let s19 = line(s18, "    else p.claimTask(owner,claimed)");
+    let s20 = line(s19, "  }");
+    let s21 = line(s20, "");
+    s21
 }
 
 fn dispatchSource() -> Text
@@ -496,42 +498,43 @@ fn submissionSource() -> Text
 {
     let s0 = line(
         "",
-        "  async function submit(input,{signal,timeoutMs=0}={}) {"
+        "  async function submit(input,{signal,timeoutMs=0,sources}={}) {"
     );
     let s1 = line(s0, "    options(signal,timeoutMs)");
     let s2 = line(s1, "    if (view.stopped) throw Error('worker pool\
 | closed')");
-    let s3 = line(s2, "    const payload = structuredClone(input)");
-    let s4 = line(s3, "    if (signal?.aborted) throw aborted()");
-    let s5 = line(s4, "    if (view.stopped) throw Error('worker pool\
+    let s3 = line(s2, "    const grants = snapshot(sources)");
+    let s4 = line(s3, "    const payload = structuredClone(input)");
+    let s5 = line(s4, "    if (signal?.aborted) throw aborted()");
+    let s6 = line(s5, "    if (view.stopped) throw Error('worker pool\
 | closed')");
-    let s6 = line(s5, "    if (latest === 9223372036854775807n)");
-    let s7 = line(s6, "      throw Error('request number exhausted')");
-    let s8 = line(s7, "    const id = ++latest");
-    let s9 = line(
-        s8,
+    let s7 = line(s6, "    if (latest === 9223372036854775807n)");
+    let s8 = line(s7, "      throw Error('request number exhausted')");
+    let s9 = line(s8, "    const id = ++latest");
+    let s10 = line(
+        s9,
         "    const request = {...Promise.withResolvers(),payload,timeoutMs,sign\
-|al}"
+|al,grants}"
     );
-    let s10 = line(s9, "    pending.set(id,request)");
-    let s11 = line(s10, "    const status = transition(p.submit,id)");
-    let s12 = line(s11, "    if (status === 'full') {");
-    let s13 = line(s12, "      pending.delete(id)");
-    let s14 = line(s13, "      request.reject(Error('worker queue full'))");
-    let s15 = line(s14, "    }");
-    let s16 = line(
-        s15,
+    let s11 = line(s10, "    pending.set(id,request)");
+    let s12 = line(s11, "    const status = transition(p.submit,id)");
+    let s13 = line(s12, "    if (status === 'full') {");
+    let s14 = line(s13, "      pending.delete(id)");
+    let s15 = line(s14, "      request.reject(Error('worker queue full'))");
+    let s16 = line(s15, "    }");
+    let s17 = line(
+        s16,
         "    const listener = signal && addAbortListener(signal,() =>\
 | cancel(id,request))"
     );
-    let s17 = line(s16, "    try {");
-    let s18 = line(s17, "      return await request.promise");
-    let s19 = line(s18, "    } finally {");
-    let s20 = line(s19, "      listener?.[Symbol.dispose]()");
-    let s21 = line(s20, "    }");
-    let s22 = line(s21, "  }");
-    let s23 = line(s22, "");
-    s23
+    let s18 = line(s17, "    try {");
+    let s19 = line(s18, "      return await request.promise");
+    let s20 = line(s19, "    } finally {");
+    let s21 = line(s20, "      listener?.[Symbol.dispose]()");
+    let s22 = line(s21, "    }");
+    let s23 = line(s22, "  }");
+    let s24 = line(s23, "");
+    s24
 }
 
 fn shutdownSource() -> Text

@@ -22,6 +22,26 @@ node "$d/sources.mjs" "$tmp/workers.mjs"
 node "$d/lifetime.mjs" "$tmp/workers.mjs"
 "$wvl" web ResourcePool stdlib/resources/pool_protocol.rs.wvl \
     stdlib/resources/pool.rs.wvl -o "$tmp/pool.mjs"
+# Interpose only the timing of an actual request, keeping authorization
+# and the route captured in the supervisor listener intact.
+sed -e 's/msg => answer(msg,jobs,route,grants)/msg => globalThis.capture(msg, m => answer(m,jobs,route,grants))/' \
+    -e 's/notice(gate.acknowledge())/notice(gate.acknowledge()); globalThis.ack?.()/' \
+    "$tmp/workers.mjs" >"$tmp/delayed.mjs"
+node "$d/routes.mjs" "$tmp/delayed.mjs"
+refuse() {
+    sed "$2" "$tmp/delayed.mjs" >"$tmp/leak.mjs"
+    if node "$d/routes.mjs" "$tmp/leak.mjs" "$1" >"$tmp/log" 2>&1; then
+        echo "Worker grant mutant survived $1" >&2
+        exit 1
+    fi
+    grep -Fq "$3" "$tmp/log" || { cat "$tmp/log" >&2; exit 1; }
+}
+refuse reuse 's/current.generation, current.deadline/route.generation, current.deadline/' \
+    'read from stale generation'
+refuse ack 's/current.phase === gate.initial()/true/' 'read after acknowledgement'
+refuse abort 's/current.phase === gate.initial() .*aborted,/true,/' 'read after abort'
+refuse timeout 's/current.deadline, now()/0n, now()/' 'read after deadline'
+echo 'Grant negative controls passed'
 node "$d/queue.mjs" "$tmp/workers.mjs"
 node "$d/cancel.mjs" "$tmp/workers.mjs"
 reject() {
