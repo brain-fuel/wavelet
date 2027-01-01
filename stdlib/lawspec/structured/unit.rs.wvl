@@ -71,6 +71,8 @@ export
     fieldAt,
     addFunction,
     readData,
+    inputType,
+    refinementName,
     includeType,
     comma,
     native,
@@ -117,7 +119,8 @@ struct Restriction
     field: Int,
     binder: Text,
     begin: Int,
-    stop: Int
+    stop: Int,
+    reference: Text
 }
 
 type Restrictions = Vec<Restriction>
@@ -817,6 +820,34 @@ fn simpleType(u: Scope, c: Cursor) -> ReadType
     }
 }
 
+// Keep the source predicate separate from the carrier. Only callers
+// that retain its input check may request this transparent representation.
+fn refinementName(u: Scope, c: Cursor) -> Text
+{
+    let d = visible(u, next(c));
+    if TypeDef_shape(d) == "refinement"
+    {
+        TypeDef_name(d)
+    }
+    else
+    {
+        ""
+    }
+}
+
+fn inputType(u: Scope, c: Cursor) -> ReadType
+{
+    let d = visible(u, next(c));
+    if ok(c) && TypeDef_shape(d) == "refinement"
+    {
+        ReadType(take(c, 1), Field_ty(Fields_get(TypeDef_fields(d), 0)))
+    }
+    else
+    {
+        readType(u, c)
+    }
+}
+
 // A named predicate must never vanish inside an unsupported type expression.
 fn plainTypeReference(c: Cursor, width: Int, d: TypeDef) -> ReadType
 {
@@ -943,7 +974,8 @@ fn namedRefinement(u: Scope, n: Text, c: Cursor) -> Declaration
         0,
         binder,
         Cursor_index(begin),
-        Cursor_index(end)
+        Cursor_index(end),
+        ""
     );
     let constraints = Restrictions_push(Restrictions_empty(), predicate);
     let d = with_TypeDef_restrictions(
@@ -1041,7 +1073,27 @@ fn recordType(
     }
     else
     {
-        recordField(u, n, fs, rs, key, readType(u, c))
+        recordField(
+            u,
+            n,
+            fs,
+            namedRestriction(rs, Fields_len(fs), refinementName(u, c)),
+            key,
+            inputType(u, c)
+        )
+    }
+}
+
+fn namedRestriction(rs: Restrictions, field: Int, reference: Text) ->
+    Restrictions
+{
+    if reference == ""
+    {
+        rs
+    }
+    else
+    {
+        Restrictions_push(rs, Restriction(field, "", 0, 0, reference))
     }
 }
 
@@ -1062,7 +1114,8 @@ fn refinedField(
         Fields_len(fs),
         binder,
         Cursor_index(start),
-        Cursor_index(end)
+        Cursor_index(end),
+        ""
     );
     if member(fs, binder) != ""
     {
@@ -1292,10 +1345,14 @@ fn declare(u: Scope, c: Cursor, t: TypeDef) -> Declaration
     let n = TypeDef_name(t);
     let saved = with_Scope_history(u, Types_push(Scope_history(u), t));
     let added = includeType(saved, t);
-    let imported = with_Scope_imports(
-        added,
-        Names_push(Scope_imports(added), native(n))
-    );
+    let imported = if TypeDef_shape(t) == "refinement"
+    {
+        added
+    }
+    else
+    {
+        with_Scope_imports(added, Names_push(Scope_imports(added), native(n)))
+    };
     Declaration(
         c,
         if TypeDef_shape(t) == "record"

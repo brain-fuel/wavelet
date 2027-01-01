@@ -1,0 +1,55 @@
+module RefinedChecks
+
+import LawModel (
+    Data_Span,
+    List_Span,
+    LawVerdict,
+    lawCase1,
+    lawCase2,
+    lawCase3,
+    lawCase4,
+    lawCase5,
+    lawCase6
+)
+
+export
+    main
+
+fn holds(r: LawVerdict) -> Bool
+{
+    cases(r, LawHolds(), true, _, false)
+}
+
+fn rejected(r: LawVerdict) -> Bool
+{
+    cases(r, LawDiscarded(), true, _, false)
+}
+
+fn scalar() -> Bool
+{
+    holds(lawCase1(-4200)) && holds(lawCase1(200)) && rejected(lawCase1(-4201))
+        && rejected(lawCase1(201)) && rejected(lawCase1(0))
+}
+
+fn composite() -> Bool
+{
+    let valid = Data_Span(-1, 1);
+    let invalid = Data_Span(-1, 0);
+    let items = List_Span_push(List_Span_empty(), valid);
+    holds(lawCase4(valid)) && rejected(lawCase4(invalid))
+        && rejected(lawCase4(Data_Span(1, -1))) && holds(lawCase6(items))
+        && rejected(lawCase6(List_Span_push(items, invalid)))
+}
+
+fn main() -> Int
+{
+    if scalar() && composite() && holds(lawCase2()) && holds(lawCase3())
+        && holds(lawCase5())
+    {
+        42
+    }
+    else
+    {
+        0
+    }
+}

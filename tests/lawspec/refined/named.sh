@@ -30,3 +30,30 @@ reject 's/x of type Int32/x of type List Year/' 'unsupported use'
 reject '/^refinement Years/i\
 outside :: Span -> Bool
 s/s.first <= s.last/outside s/' 'unsupported expression outside'
+
+source="$tmp/years.lawspec"
+cp "$here/years.lawspec" "$source"
+cp "$here/years.rs.wvl" "$tmp/"
+"$wvl" spec test "$source" --seed 42 --count 128
+"$wvl" spec generate "$source" --target wavelet -o "$tmp/model.rs.wvl"
+test "$("$wvl" exec RefinedChecks.main "$tmp/years.rs.wvl" \
+    "$tmp/model.rs.wvl")" = 42
+
+fails() {
+    sed "$1" "$source" > "$tmp/bad.lawspec"
+    if "$wvl" spec test "$tmp/bad.lawspec" --seed 42 --count 24 \
+        > "$tmp/log" 2>&1; then
+        echo "unexpected passing example for $1" >&2
+        exit 1
+    fi
+    grep -F "$2" "$tmp/log" || { cat "$tmp/log" >&2; exit 1; }
+}
+
+# A true body and true expectation cannot rescue an invalid example.
+fails 's/y != 0 and y >= -4200 and y <= 200/y = y/;s/row 200/row 0/' \
+    'failed law A year respects the era boundary / row 2: 0'
+fails 's/first = -1/first = -4201/' \
+    'failed law A period has valid years in order / crossing eras'
+fails 's/y >= -4200 and y <= 200 and not (y = 0)/false/' \
+    'no eligible inputs for A year respects the era boundary'
+reject 's/items :: List Span/items :: List Year/' 'unsupported use'

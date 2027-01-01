@@ -1,0 +1,53 @@
+unit sample.refinedInputs
+
+refinement Year is (y :: Int32 where y >= -4200 and y <= 200 and not (y = 0))
+end refinement
+
+type Span is a record {
+  first :: Year
+  last :: Year
+}
+end type
+
+refinement Ordered is (s of type Span where s.first <= s.last)
+end refinement
+
+law "|A year respects the era boundary| is
+  definition:
+    for all (y :: Year) =>
+      y != 0 and y >= -4200 and y <= 200
+    end for all
+  end definition
+  expect (y <= 200)
+  in table (y):
+    row -4200
+    row 200
+  end table
+end law
+
+law "|A period has valid years in order| is
+  definition:
+    for all (s :: Ordered) =>
+      s.first <= s.last and s.first != 0 and s.last != 0
+    end for all
+  end definition
+  example "|crossing eras|:
+    s = Span record {
+      first = -1, last = 1
+    }
+    expect (s.first < s.last)
+  end example
+end law
+
+law "|All nested intervals have valid years| is
+  definition:
+    for all (items :: List Span) =>
+      first matching case of items:
+        when Nil then true
+        when Cons s more then s.first != 0 and s.last != 0
+      end case
+    end for all
+  end definition
+end law
+
+end unit

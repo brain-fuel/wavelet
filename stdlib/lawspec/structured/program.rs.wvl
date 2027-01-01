@@ -58,6 +58,8 @@ import LawUnit (
     upcoming,
     hasName,
     readData,
+    inputType,
+    refinementName,
     includeType,
     readType,
     checkedName,
@@ -440,9 +442,23 @@ fn external(c: Cursor, s: State, n: Text) -> Progress
             }
             else
             {
-                arrow(s, n, Fields_empty(), readType(State_scope(s), pos))
+                arrow(s, n, Fields_empty(), adapterType(State_scope(s), pos))
             }
         }
+    }
+}
+
+// Adapters receive the same values as the underlying carrier. Return
+// refinements would require postconditions and remain unsupported.
+fn adapterType(u: Scope, c: Cursor) -> ReadType
+{
+    if at(c, 1) == "->"
+    {
+        inputType(u, c)
+    }
+    else
+    {
+        readType(u, c)
     }
 }
 
@@ -467,7 +483,7 @@ fn arrow(s: State, n: Text, fs: Fields, t: ReadType) -> Progress
                         ReadType_ty(t)
                     )
                 ),
-                readType(State_scope(s), take(c, 1))
+                adapterType(State_scope(s), take(c, 1))
             )
         }
         else
@@ -741,7 +757,14 @@ fn checkPredicates(c: Cursor, u: Scope, d: TypeDef, i: Int) -> Cursor
     }
     else
     {
-        checkPredicate(c, u, d, i, Restrictions_get(rs, i))
+        if Restriction_reference(Restrictions_get(rs, i)) != ""
+        {
+            checkPredicates(c, u, d, i + 1)
+        }
+        else
+        {
+            checkPredicate(c, u, d, i, Restrictions_get(rs, i))
+        }
     }
 }
 
@@ -802,6 +825,32 @@ fn projections(d: TypeDef, value: Text, last: Int, i: Int, args: Text) -> Text
     }
 }
 
+fn namedCondition(reference: Text, value: Text) -> Text
+{
+    if reference == ""
+    {
+        "true"
+    }
+    else
+    {
+        call(cat("lawAccept0_", reference), value)
+    }
+}
+
+fn fieldPredicate(d: TypeDef, value: Text, i: Int, r: Restriction) -> Text
+{
+    let field = Restriction_field(r);
+    let ref = Restriction_reference(r);
+    if ref != ""
+    {
+        namedCondition(ref, getter(d, field, value))
+    }
+    else
+    {
+        call(predicateName(d, i), projections(d, value, field, 0, ""))
+    }
+}
+
 fn predicates(d: TypeDef, value: Text, i: Int) -> Text
 {
     let rs = TypeDef_restrictions(d);
@@ -812,16 +861,7 @@ fn predicates(d: TypeDef, value: Text, i: Int) -> Text
     else
     {
         constrained(
-            call(
-                predicateName(d, i),
-                projections(
-                    d,
-                    value,
-                    Restriction_field(Restrictions_get(rs, i)),
-                    0,
-                    ""
-                )
-            ),
+            fieldPredicate(d, value, i, Restrictions_get(rs, i)),
             predicates(d, value, i + 1)
         )
     }
@@ -1316,12 +1356,7 @@ fn bindDomain(u: Scope, d: Domain) -> Domain
             }
             else
             {
-                bindValue(
-                    u,
-                    d,
-                    n,
-                    readType(u, annotation(checkedName(take(c, 1))))
-                )
+                bindInput(u, d, n, annotation(checkedName(take(c, 1))))
             }
         }
         else
@@ -1331,7 +1366,13 @@ fn bindDomain(u: Scope, d: Domain) -> Domain
     }
 }
 
-fn bindValue(u: Scope, d: Domain, n: Text, ty: ReadType) -> Domain
+fn bindInput(u: Scope, d: Domain, n: Text, start: Cursor) -> Domain
+{
+    bindValue(u, d, n, inputType(u, start), refinementName(u, start))
+}
+
+fn bindValue(u: Scope, d: Domain, n: Text, ty: ReadType, reference: Text) ->
+    Domain
 {
     let c = inputChecks(ReadType_rest(ty), Scope_history(u), ReadType_ty(ty));
     let fs = Fields_push(Domain_args(d), Field(n, ReadType_ty(ty)));
@@ -1346,7 +1387,13 @@ fn bindValue(u: Scope, d: Domain, n: Text, ty: ReadType) -> Domain
     let fields = acceptsInput(c, ReadType_ty(ty), local(n));
     let condition = constrained(
         Domain_constraint(d),
-        constrained(fields, Term_code(restriction))
+        constrained(
+            fields,
+            constrained(
+                namedCondition(reference, local(n)),
+                Term_code(restriction)
+            )
+        )
     );
     bindDomain(
         u,
@@ -2172,7 +2219,10 @@ fn concreteToken(u: Scope, c: Cursor, key: Text) -> Bool
     let target = Signature_target(signature(u, key));
     let field = (prev == "{" || prev == ",") && name(key) && at(c, 1) == "=";
     let minus = key == "-" && number(at(c, 1))
-        && (prev == "=" || prev == "(" || prev == "," || prev == "[");
+        && (
+        prev == "=" || prev == "(" || prev == "," || prev == "["
+            || prev == "row"
+    );
     number(key) || quoted(c) || field || minus || key == "=" && name(prev)
         && (at(c, -2) == "{" || at(c, -2) == ",") || key == "(" || key == ")"
         || key == "{" || key == "}" || key == "," || key == "[" || key == "]"
