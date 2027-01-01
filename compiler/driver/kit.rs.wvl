@@ -550,7 +550,7 @@ fn backendFiles() -> Names
 
 fn bootstrap() -> Names
 {
-    let list0 = Names_push(backendFiles(), "compiler/verify/finite.rs.wvl");
+    let list0 = backendFiles();
     let list1 = Names_push(list0, "stdlib/compiler/bytes.rs.wvl");
     let list2 = Names_push(list1, "compiler/parser/expr.rs.wvl");
     let list3 = Names_push(list2, "compiler/parser/function.rs.wvl");
@@ -642,7 +642,8 @@ fn bootstrap() -> Names
     let list86 = Names_push(list85, "stdlib/lawspec/numbers.rs.wvl");
     let list87 = Names_push(list86, "compiler/convert/convert.rs.wvl");
     let list88 = Names_push(list87, "compiler/convert/render.rs.wvl");
-    Names_push(list88, "stdlib/lawspec/sampling.rs.wvl")
+    let list89 = Names_push(list88, "stdlib/lawspec/sampling.rs.wvl");
+    Names_push(list89, "compiler/verify/finite.rs.wvl")
 }
 
 fn modelFiles() -> Names
