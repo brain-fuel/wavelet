@@ -1,0 +1,50 @@
+module OutboxAdmission
+
+import ReceiptWindow (
+    currentGeneration
+)
+import Outbox (
+    mayApply,
+    mayReplay
+)
+
+export
+    mayAdmit,
+    mayResume
+
+// Load all observations under one sender lock. The per-stream head
+// counts committed admissions, including those below the cleanup floor.
+// Subtract only when the difference fits, even at the last Int.
+fn mayAdmit(
+    generation: Int,
+    active: Int,
+    stream: Int,
+    id: Int,
+    amount: Int,
+    base: Int,
+    head: Int,
+    prior: Int,
+    balance: Int
+) -> Bool
+{
+    currentGeneration(generation, active)
+        && mayApply(stream, id, amount, base, prior) && head >= base
+        && id > head && id - head == 1 && amount <= balance
+}
+
+// Look up the amount even for acknowledged jobs. An exact retry
+// observes the existing admission without a second debit.
+fn mayResume(
+    generation: Int,
+    active: Int,
+    stream: Int,
+    id: Int,
+    amount: Int,
+    base: Int,
+    head: Int,
+    prior: Int
+) -> Bool
+{
+    currentGeneration(generation, active)
+        && mayReplay(stream, id, amount, base, prior) && id <= head
+}

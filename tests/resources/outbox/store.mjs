@@ -88,3 +88,23 @@ export function retire(s, base, last) {
   drop.setReadBigInts(true)
   return drop.run(s, base, last).changes === last - base
 }
+
+export const headOf = s => scalar(
+  'SELECT COALESCE((SELECT head FROM accounts WHERE stream=?),-1)', s)
+export const balanceOf = s => scalar(
+  'SELECT balance FROM accounts WHERE stream=?', s)
+export const jobAmount = (s, i) => scalar(
+  'SELECT amount FROM jobs WHERE stream=? AND id=?', s, i)
+
+export function debit(s, oldHead, oldBalance, head, balance) {
+  assert.ok(db.isTransaction)
+  return db.prepare(`UPDATE accounts SET head=?,balance=?
+    WHERE stream=? AND head=? AND balance=?`)
+    .run(head, balance, s, oldHead, oldBalance).changes === 1
+}
+
+export function appendJob(s, i, a) {
+  assert.ok(db.isTransaction)
+  return db.prepare('INSERT INTO jobs(stream,id,amount) VALUES (?,?,?)')
+    .run(s, i, a).changes === 1
+}

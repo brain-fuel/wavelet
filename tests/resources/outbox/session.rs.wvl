@@ -5,6 +5,11 @@ import OutboxSql (
     commit,
     rollback,
     epoch,
+    headOf,
+    balanceOf,
+    jobAmount,
+    debit,
+    appendJob,
     pending,
     confirm,
     floorOf,
@@ -17,6 +22,10 @@ import ReceiptWindow (
     currentGeneration,
     canPrune
 )
+import OutboxAdmission (
+    mayAdmit,
+    mayResume
+)
 import Outbox (
     mayApply,
     mayReplay,
@@ -24,6 +33,7 @@ import Outbox (
 )
 
 export
+    admit,
     receive,
     acknowledge,
     releasePrefix,
@@ -59,6 +69,50 @@ fn cancel(lock: Writer, status: Text) -> Text needs { State }
 {
     let held = consume(lock);
     report(held && rollback(), status)
+}
+
+fn admissionLocked(lock: Writer, g: Int, s: Int, id: Int, amount: Int) -> Text
+    needs { State }
+{
+    let active = epoch();
+    let base = floorOf(s);
+    let head = headOf(s);
+    let balance = balanceOf(s);
+    let prior = jobAmount(s, id);
+    if mayAdmit(g, active, s, id, amount, base, head, prior, balance)
+    {
+        if debit(s, head, balance, id, balance - amount)
+        {
+            publish(lock, appendJob(s, id, amount), "admitted")
+        }
+        else
+        {
+            cancel(lock, "refused")
+        }
+    }
+    else
+    {
+        if mayResume(g, active, s, id, amount, base, head, prior)
+        {
+            cancel(lock, "existing")
+        }
+        else
+        {
+            cancel(lock, "refused")
+        }
+    }
+}
+
+fn admit(g: Int, s: Int, id: Int, amount: Int) -> Text needs { State }
+{
+    if tryBegin()
+    {
+        admissionLocked(linear(true), g, s, id, amount)
+    }
+    else
+    {
+        "busy"
+    }
 }
 
 fn applyLocked(lock: Writer, s: Int, id: Int, amount: Int) -> Text needs {\

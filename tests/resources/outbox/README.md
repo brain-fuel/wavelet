@@ -7,6 +7,24 @@ bash tests/resources/outbox/check.sh "$WVL"
 bash tests/resources/restart/proof.sh "$WVL"
 ```
 
+## Admitting work
+
+The sender starts with two funded accounts and no jobs. The
+[admission policy](../../../stdlib/resources/outbox_admission.rs.wvl)
+requires a current sender generation, a positive amount covered by the
+stream's balance and the next ID after its durable head. The caller
+keeps the same stream, ID and amount on retry. Under one SQLite write
+lock the sender debits the account, advances its head and appends the
+job. An ignored insert rolls back both account changes. A retry of a
+live job, even after acknowledgement or exhaustion of funds, reports
+`existing` without writing. A different amount or a gap is refused.
+Cleanup never decreases the head or restores the balance.
+
+[Admission laws](admission.lawspec) exercise the two policy functions
+on JS and in Chrome, including the last representable signed ID.
+
+## Delivering work
+
 The [policy](../../../stdlib/resources/outbox.rs.wvl) assumes an immutable
 operation with a positive stream, sequence number and amount. Only that
 stream owns the sequence. The receiver looks up the pair of stream and
@@ -59,9 +77,9 @@ positive payloads and atomic effect and receipt writes. The original
 receipt proof covers the shared prefix check. These proofs do not model
 SQLite, IPC or process scheduling.
 
-This fixture trusts the sender to allocate each key once and send only
-committed immutable jobs, and trusts the channel to authenticate receipts
-and cutoffs. It starts with durable jobs already present. It demonstrates
+The caller must not issue the same business request under a different
+key. This fixture trusts the route to send only committed immutable jobs
+and to authenticate receipts and cutoffs. It demonstrates
 process crashes on one host. A destination unable to commit a receipt
 with its effect needs a different protocol. Permanent failures or a
 missing acknowledgement can prevent cleanup indefinitely.

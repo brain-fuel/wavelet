@@ -1,4 +1,4 @@
-import {receive, acknowledge, releasePrefix, collectPrefix} from './session.mjs'
+import {admit, receive, acknowledge, releasePrefix, collectPrefix} from './session.mjs'
 import {close, pending, floorOf} from 'outbox-fixture/store.mjs'
 
 const sender = process.argv[2] === 'sender'
@@ -7,6 +7,8 @@ process.on('message', ([op, s, i, ...args]) => {
   if (op === 'stop') {
     close()
     process.disconnect()
+  } else if (sender && op === 'admit') {
+    process.send(admit(generation, s, i, ...args))
   } else if (sender && op === 'read') {
     process.send([s, i, pending(s, i)])
   } else if (sender && op === 'ack') {

@@ -1,0 +1,31 @@
+module Bindings
+
+import OutboxAdmission (
+    mayAdmit,
+    mayResume
+)
+
+export
+    bind_admit,
+    bind_resume
+
+fn bind_admit(
+    g: Int,
+    h: Int,
+    s: Int,
+    i: Int,
+    a: Int,
+    b: Int,
+    k: Int,
+    p: Int,
+    v: Int
+) -> Bool
+{
+    mayAdmit(g, h, s, i, a, b, k, p, v)
+}
+
+fn bind_resume(g: Int, h: Int, s: Int, i: Int, a: Int, b: Int, k: Int, p: Int)
+    -> Bool
+{
+    mayResume(g, h, s, i, a, b, k, p)
+}

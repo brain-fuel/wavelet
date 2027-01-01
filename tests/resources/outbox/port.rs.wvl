@@ -4,6 +4,11 @@ foreign OutboxSql "outbox-fixture/store.mjs"
     fn commit() -> Bool
     fn rollback() -> Bool
     fn epoch() -> Int
+    fn headOf(Int) -> Int
+    fn balanceOf(Int) -> Int
+    fn jobAmount(Int, Int) -> Int
+    fn debit(Int, Int, Int, Int, Int) -> Bool
+    fn appendJob(Int, Int, Int) -> Bool
     fn pending(Int, Int) -> Int
     fn confirm(Int, Int, Int) -> Bool
     fn floorOf(Int) -> Int

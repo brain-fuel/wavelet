@@ -8,6 +8,8 @@ const receiver = new DatabaseSync('receiver.db', {timeout: 0})
 const live = new Set()
 const rows = (db, sql) => db.prepare(sql).all().map(row => Object.values(row))
 const effects = () => rows(receiver, 'SELECT * FROM effects ORDER BY stream,id')
+const accounts = () => rows(sender,
+  'SELECT stream,head,balance FROM accounts ORDER BY stream')
 const pending = () => rows(sender,
   'SELECT stream,id,amount FROM jobs WHERE done=0 ORDER BY stream,id')
 
@@ -54,9 +56,15 @@ try {
     INSERT INTO floors VALUES (1,0),(2,0);
     CREATE TABLE sender(generation INTEGER NOT NULL) STRICT;
     INSERT INTO sender VALUES (1);
+    CREATE TABLE accounts(stream INTEGER PRIMARY KEY,
+      head INTEGER NOT NULL CHECK(head>=0),
+      balance INTEGER NOT NULL CHECK(balance>=0)) STRICT;
+    INSERT INTO accounts VALUES (1,0,150),(2,0,10);
     CREATE TABLE jobs(stream INTEGER, id INTEGER, amount INTEGER NOT NULL
-      CHECK(amount>0), done INTEGER DEFAULT 0, PRIMARY KEY(stream,id)) STRICT;
-    INSERT INTO jobs(stream,id,amount) VALUES (1,1,10),(1,2,20),(2,1,10);`)
+      CHECK(amount>0), done INTEGER NOT NULL DEFAULT 0 CHECK(done IN (0,1)),
+      PRIMARY KEY(stream,id)) STRICT;
+    CREATE TRIGGER immutable BEFORE UPDATE OF stream,id,amount ON jobs
+      BEGIN SELECT RAISE(ABORT,'immutable job'); END;`)
   receiver.exec(`
     CREATE TABLE floors(stream INTEGER PRIMARY KEY, base INTEGER NOT NULL) STRICT;
     INSERT INTO floors VALUES (1,0),(2,0);
@@ -65,7 +73,27 @@ try {
     CREATE TABLE effects(stream INTEGER,id INTEGER,amount INTEGER) STRICT;`)
 
   const old = site('sender', 1)
+  const first = [1n, 1n, 10n]
+  for (const args of [[1n,2n,10n],[1n,1n,0n],[3n,1n,1n],[1n,1n,151n]]) {
+    assert.equal(await old.send('admit', ...args), 'refused')
+  }
+  sender.exec(`CREATE TRIGGER blocked BEFORE INSERT ON jobs
+    BEGIN SELECT RAISE(IGNORE); END;`)
+  assert.equal(await old.send('admit', ...first), 'refused')
+  sender.exec('DROP TRIGGER blocked')
+  assert.deepEqual(accounts(), [[1,0,150],[2,0,10]])
+  assert.deepEqual(pending(), [])
+  for (const args of [first,[1n,2n,20n],[2n,1n,10n]]) {
+    assert.equal(await old.send('admit', ...args), 'admitted')
+    assert.equal(await old.send('admit', ...args), 'existing')
+  }
+  assert.equal(await old.send('admit', 1n, 1n, 11n), 'refused')
+  assert.throws(() => sender.exec('UPDATE jobs SET amount=42'), /immutable job/)
+  assert.deepEqual(accounts(), [[1,2,120],[2,1,0]])
+  assert.deepEqual(pending(), [[1,1,10],[1,2,20],[2,1,10]])
+  console.log('Atomic source debits and immutable jobs passed')
   const request = await old.send('read', 1n, 1n)
+  assert.deepEqual(request, first)
   const dest = site('receiver')
   for (const point of ['during', 'before']) {
     const crash = site('receiver', 0, point)
@@ -124,7 +152,9 @@ try {
   console.log('Two-store delivery passed five crash windows and three unique effects')
   // Complete job 4 before job 3. A missing receipt or local acknowledgement
   // must keep the cutoff behind the gap, even with later rows present.
-  sender.exec('INSERT INTO jobs(stream,id,amount) VALUES (1,3,30),(1,4,40)')
+  assert.equal(await final.send('admit', 1n, 3n, 30n), 'admitted')
+  assert.equal(await final.send('admit', 1n, 4n, 40n), 'admitted')
+  assert.deepEqual(accounts(), [[1,4,50],[2,1,0]])
   const fourth = await deliver(dest, await final.send('read', 1n, 4n), 'applied')
   assert.equal(await final.send('ack', 1n, 4n, ...fourth), 'acknowledged')
   const third = await deliver(dest, await final.send('read', 1n, 3n), 'applied')
