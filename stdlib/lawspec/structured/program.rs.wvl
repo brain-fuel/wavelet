@@ -36,6 +36,7 @@ import LawUnit (
     fail,
     want,
     name,
+    number,
     next,
     at,
     take,
@@ -1887,24 +1888,280 @@ fn assertion(s: State, n: Text, fs: Fields, q: Claim) -> Progress
 fn finishAssertion(s: State, n: Text, fs: Fields, q: Claim, rest: Cursor) ->
     Progress
 {
-    let many = Fields_len(fs) > 0;
-    let c = endLaw(rest);
-    let id = decimal(Names_len(State_laws(s)) + 1);
-    let key = cat("lawCase", id);
-    if !many && Claim_guard(q) != "true"
+    let c = description(want(want(rest, "end"), "definition"));
+    if Fields_len(fs) == 0 && Claim_guard(q) != "true"
     {
         error(c, "a guard requires a quantified law")
     }
     else
     {
-        if State_moduleName(s) == ""
+        examples(n, fs, q, addCase(c, s, n, fs, q))
+    }
+}
+
+fn addCase(c: Cursor, s: State, n: Text, fs: Fields, q: Claim) -> Progress
+{
+    let id = decimal(Names_len(State_laws(s)) + 1);
+    let key = cat("lawCase", id);
+    if State_moduleName(s) == ""
+    {
+        sampledLaw(c, s, n, fs, q, key, id)
+    }
+    else
+    {
+        libraryLaw(c, s, n, fs, q, key)
+    }
+}
+
+// Examples have their own zero-argument cases, so they run exactly
+// once and keep their names in diagnostics and their exported verdicts.
+fn examples(parent: Text, fs: Fields, q: Claim, step: Progress) -> Progress
+{
+    cases(
+        step,
+        MoreDeclarations(c, s), afterCase(c, s, parent, fs, q),
+        Completed(_), step
+    )
+}
+
+fn afterCase(c: Cursor, s: State, parent: Text, fs: Fields, q: Claim) ->
+    Progress
+{
+    if ok(c) && next(c) == "example"
+    {
+        example(take(c, 1), s, parent, fs, q, at(c, 1))
+    }
+    else
+    {
+        MoreDeclarations(want(want(c, "end"), "law"), s)
+    }
+}
+
+fn example(c: Cursor, s: State, parent: Text, fs: Fields, q: Claim, title: Text)
+    -> Progress
+{
+    if !quoted(c) || !prefix(title, "\"|") || text_len(title) < 4
+        || text_slice(title, text_len(title) - 1, text_len(title)) != "|"
+    {
+        error(c, "expected a named example")
+    }
+    else
+    {
+        namedExample(
+            want(take(c, 1), ":"),
+            s,
+            parent,
+            fs,
+            q,
+            join(parent, " / ", text_slice(title, 2, text_len(title) - 1))
+        )
+    }
+}
+
+fn namedExample(
+    c: Cursor,
+    s: State,
+    parent: Text,
+    fs: Fields,
+    q: Claim,
+    label: Text
+) -> Progress
+{
+    if contains(State_laws(s), label, 0)
+    {
+        error(c, cat("duplicate example ", label))
+    }
+    else
+    {
+        checkedExample(
+            s,
+            parent,
+            fs,
+            q,
+            label,
+            exampleInputs(State_scope(s), fs, c, Names_empty(), "")
+        )
+    }
+}
+
+// Bind exactly the quantified inputs. The type hint preserves widths,
+// empty collection types, constructor arguments and field order.
+fn exampleInputs(u: Scope, fs: Fields, c: Cursor, seen: Names, code: Text) ->
+    Term
+{
+    let key = next(c);
+    let t = member(fs, key);
+    if !ok(c) || key == "expect" || key == "end"
+    {
+        if Names_len(seen) != Fields_len(fs)
         {
-            sampledLaw(c, s, n, fs, q, key, id)
+            Term(fail(c, "example must bind every quantified input"), "", "")
         }
         else
         {
-            libraryLaw(c, s, n, fs, q, key)
+            Term(c, "", code)
         }
+    }
+    else
+    {
+        if t == "" || contains(seen, key, 0)
+        {
+            Term(
+                fail(
+                    c,
+                    cat(
+                        if t == ""
+                        {
+                            "unknown example input "
+                        }
+                        else
+                        {
+                            "duplicate example binding "
+                        },
+                        key
+                    )
+                ),
+                "",
+                ""
+            )
+        }
+        else
+        {
+            readExampleInput(
+                u,
+                fs,
+                want(checkedName(c), "="),
+                Names_push(seen, key),
+                join(code, cat("let ", local(key)), " = "),
+                t
+            )
+        }
+    }
+}
+
+fn readExampleInput(
+    u: Scope,
+    fs: Fields,
+    c: Cursor,
+    seen: Names,
+    code: Text,
+    t: Text
+) -> Term
+{
+    let input = requireType(expression(context(u, Fields_empty()), c, 99, t),\
+| t);
+    let end = Term_rest(input);
+    if ok(end) && !concreteInput(u, c, Cursor_index(end))
+    {
+        Term(fail(c, "example input must be a concrete value"), "", "")
+    }
+    else
+    {
+        exampleInputs(u, fs, end, seen, join(code, Term_code(input), ";\n"))
+    }
+}
+
+fn concreteInput(u: Scope, c: Cursor, limit: Int) -> Bool
+{
+    if Cursor_index(c) >= limit
+    {
+        true
+    }
+    else
+    {
+        concreteToken(u, c, next(c)) && concreteInput(u, take(c, 1), limit)
+    }
+}
+
+fn concreteToken(u: Scope, c: Cursor, key: Text) -> Bool
+{
+    let prev = at(c, -1);
+    let target = Signature_target(signature(u, key));
+    let field = (prev == "{" || prev == ",") && name(key) && at(c, 1) == "=";
+    let minus = key == "-" && number(at(c, 1))
+        && (prev == "=" || prev == "(" || prev == "," || prev == "[");
+    number(key) || quoted(c) || field || minus || key == "=" && name(prev)
+        && (at(c, -2) == "{" || at(c, -2) == ",") || key == "(" || key == ")"
+        || key == "{" || key == "}" || key == "," || key == "[" || key == "]"
+        || key == "true" || key == "false" || key == "record"
+        || key == "Present" || key == "Absent" || key == "Pair" || key == "Left"
+        || key == "Right" || key == "S" || prefix(target, "Tag_")
+        || prefix(target, "Data_")
+}
+
+fn checkedExample(
+    s: State,
+    parent: Text,
+    fs: Fields,
+    q: Claim,
+    label: Text,
+    inputs: Term
+) -> Progress
+{
+    let c = Term_rest(inputs);
+    if !ok(c) || next(c) != "expect"
+    {
+        error(c, "example requires at least one expect assertion")
+    }
+    else
+    {
+        emitExample(
+            s,
+            parent,
+            fs,
+            q,
+            label,
+            Term_code(inputs),
+            expectations(context(State_scope(s), fs), c, "true")
+        )
+    }
+}
+
+fn expectations(env: Context, c: Cursor, prior: Text) -> Term
+{
+    if ok(c) && next(c) == "expect"
+    {
+        nextExpectation(
+            env,
+            prior,
+            requireType(bodyHint(env, take(c, 1), "Bool"), "Bool")
+        )
+    }
+    else
+    {
+        Term(want(want(c, "end"), "example"), "Bool", prior)
+    }
+}
+
+fn nextExpectation(env: Context, prior: Text, x: Term) -> Term
+{
+    expectations(env, Term_rest(x), constrained(prior, Term_code(x)))
+}
+
+fn emitExample(
+    s: State,
+    parent: Text,
+    fs: Fields,
+    q: Claim,
+    label: Text,
+    setup: Text,
+    test: Term
+) -> Progress
+{
+    let c = Term_rest(test);
+    let key = cat("lawExample", decimal(Names_len(State_laws(s)) + 1));
+    let valid = constrained(Claim_guard(q), Claim_test(q));
+    let body = cat(setup, constrained(valid, Term_code(test)));
+    let extra = generated(key, "", "Bool", body);
+    let more = with_State_generated(s, cat(State_generated(s), extra));
+    let check = Claim(c, call(key, ""), "true");
+    if !ok(c)
+    {
+        error(c, "invalid example")
+    }
+    else
+    {
+        examples(parent, fs, q, addCase(c, more, label, Fields_empty(), check))
     }
 }
 

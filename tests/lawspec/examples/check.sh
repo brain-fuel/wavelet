@@ -1,0 +1,50 @@
+#!/bin/sh
+set -eu
+wvl=${1:-wvl}
+here=$(cd "$(dirname "$0")" && pwd)
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+file="$tmp/values.lawspec"
+cp "$here/values.lawspec" "$file"
+cp "$here/consumer.rs.wvl" "$tmp/"
+"$wvl" spec fmt --check "$file"
+"$wvl" spec check "$file" > "$tmp/count"
+grep -F '5 laws, 2 quantified' "$tmp/count"
+"$wvl" spec test "$file" --seed 42 --count 12
+"$wvl" spec generate "$file" --target wavelet -o "$tmp/model.rs.wvl"
+test "$("$wvl" exec ExampleConsumer.main "$tmp/consumer.rs.wvl" \
+    "$tmp/model.rs.wvl")" = 42
+
+reject() {
+    sed "$1" "$file" > "$tmp/bad.lawspec"
+    if "$wvl" spec test "$tmp/bad.lawspec" --count 12 --seed 42 \
+        > "$tmp/log" 2>&1; then
+        echo "unexpected success for $1" >&2
+        exit 1
+    fi
+    grep -F "$2" "$tmp/log" || { cat "$tmp/log" >&2; exit 1; }
+}
+
+# Test all expectations and the original definition at concrete inputs.
+reject 's/expect number point = 17/expect number point = 18/' \
+    'failed law a position reads its numeric verse / the next point'
+reject 's/point.chapter = 3/point.chapter = 4/' \
+    'failed law a position reads its numeric verse / the first point'
+reject 's/x = x and y = y/x != 18274/' \
+    'failed law both inputs are reflexive / out of order'
+reject 's/y = 3 x = 18274/y = 3/' 'must bind every quantified input'
+reject 's/x = 18274/y = 18274/' 'duplicate example binding y'
+reject 's/x = 18274/z = 18274/' 'unknown example input z'
+reject 's/x = 18274/x = "abc"/' 'expected Int16, found Text'
+reject 's/the next point/the first point/' 'duplicate example'
+reject 's/expect x - y = 18271/expect x/' 'expected Bool, found Int16'
+reject 's/expect x - y = 18271//' 'requires at least one expect'
+reject 's/x = 18274/x = (18273 + 1)/' 'must be a concrete value'
+reject 's/verse = 17/verse = number (Address record {chapter = 3, verse = 17})/' \
+    'must be a concrete value'
+reject 's/x = x and y = y/x != 18274 implies y = y/' \
+    'failed law both inputs are reflexive / out of order'
+# A contradicted premise also fails the generated standalone example.
+"$wvl" spec generate "$tmp/bad.lawspec" --target wavelet -o "$tmp/bad.rs.wvl"
+test "$("$wvl" exec ExampleConsumer.main "$tmp/consumer.rs.wvl" \
+    "$tmp/bad.rs.wvl")" = 0

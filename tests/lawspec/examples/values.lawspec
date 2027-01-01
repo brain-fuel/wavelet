@@ -1,0 +1,49 @@
+unit examples.values
+
+type Address is a record {
+  chapter of type UInt16
+  verse of type UInt16
+}
+end type
+
+law "|a position reads its numeric verse| is
+  definition:
+    for all (point of type Address) =>
+      number point = point.verse
+    end for all
+  end definition
+  description:
+    "An address carries the numeric verse."
+  end description
+  example "|the first point|:
+    point = Address record {
+    chapter = 3, verse = 16
+  }
+    expect number point = 16
+    expect (point.chapter = 3)
+  end example
+  example "|the next point|:
+    point = Address record {
+    chapter = 3, verse = 17
+  }
+    expect number point = 17
+  end example
+end law
+
+function number (point of type Address) -> UInt16 is
+  point.verse
+end function
+
+law "|both inputs are reflexive| is
+  definition:
+    for all (x of type Int16) (y of type Int16) =>
+      x = x and y = y
+    end for all
+  end definition
+  example "|out of order|:
+    y = 3 x = 18274
+    expect x - y = 18271
+  end example
+end law
+
+end unit
