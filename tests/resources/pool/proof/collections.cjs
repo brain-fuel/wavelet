@@ -51,9 +51,19 @@ function tree(n) {
     assert.equal(n.type,'CallExpression')
     const args = n.arguments
     if (n.callee.type === 'MemberExpression') {
+        if (n.callee.property.name === 'bind') {
+            assert.equal(key(n.callee.object),'ResourcePool.unlockTask')
+            assert.equal(args.length,2)
+            assert.equal(code(args[0]),'null')
+            return tree(args[1])
+        }
         assert.equal(code(n.callee),'String.fromCodePoint')
         assert(args.every(a => a.type === 'Literal' && Number.isInteger(a.value)))
         return ['label', String.fromCodePoint(...args.map(a => a.value))]
+    }
+    if (n.callee.name === 'v_task') {
+        assert.deepEqual(args.map(tree),[['Resume']])
+        return 'v_task'
     }
     if (n.callee.name === 'v_owner') return ['v_owner',...args.map(tree)]
     if (n.callee.name === 'BigInt') {
@@ -64,14 +74,27 @@ function tree(n) {
     if (n.callee.name === 'applyWavelet') {
         assert.equal(args.length,2)
         assert.equal(args[1].type,'ArrayExpression')
+        if (args[0].type === 'Identifier') {
+            if (args[0].name === 'v_next') {
+                assert.equal(args[1].elements.length,2)
+                return ['callback',...args[1].elements.map(tree)]
+            }
+            assert.equal(args[0].name, 'v_t')
+            assert.deepEqual(args[1].elements.map(tree), [['Resume']])
+            return 'v_t'
+        }
         const name = key(args[0])
         const arity = new Map([
+            ['ResourcePool.Proof',3],['ResourcePool.Dispatch',6],
+            ['ResourcePool.Key',2],['ResourcePool.Replay',0],
             ['ResourcePool.Claim',3],['ResourcePool.Queue',5],
             ['ResourcePool.Report',4],['ResourcePool.State',6],['ResourcePool.Resume',0]
         ])
         if (arity.has(name)) {
             assert.equal(code(defs.get(name)), '(...xs)=>Object.freeze([0,...xs])')
             assert.equal(args[1].elements.length,arity.get(name))
+        } else if (name === 'ResourcePool.reveal') {
+            assert.equal(args[1].elements.length,1)
         } else assert.equal(defs.get(name).params.length,args[1].elements.length)
         return [name.replace(/^ResourcePool\./,''),...args[1].elements.map(tree)]
     }
@@ -300,3 +323,21 @@ for (const [label,weight] of [['held',held],['retired',retired]]) {
         `(= (+ ${delta(weight,'i')} (- ${weight(nextCell)} ${weight('(select xs i)')}))
             ${delta(weight,'(+ i 1)')})`)
 }
+
+// Public completion paths must supply the checked resolver with
+// the right task, cleanup indication and clock sample.
+for (const [name, params, locals] of [
+    ['settle', ['v_owner','v_t','v_retire'],0],
+    ['complete',['v_owner','v_task','v_clean'],0],
+    ['completeAt',['v_owner','v_task','v_clean','v_now'],1]
+]) {
+    assert.deepEqual(fn(name).params.map(p => p.name),params)
+    assert.equal(fn(name).body.body.length,2 + locals)
+}
+const absentTime = ['word',['-',['BigInt','1']]]
+match('settle','$result',['resolve','v_owner','v_t','v_retire','false',absentTime])
+match('complete','$result',['completeAt','v_owner','v_task','v_clean',absentTime])
+match('completeAt','v_proof','v_task')
+match('completeAt','$result',['resolve','v_owner',['reveal','v_proof'],
+    ['!','v_clean'],'true','v_now'])
+require('./frames.cjs')({defs, fn, tree, code})

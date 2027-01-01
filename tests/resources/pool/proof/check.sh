@@ -10,7 +10,7 @@ export WVL_REFERENCE="$tmp/disabled"
 command -v z3 >/dev/null
 cd "$tmp"
 npm install --prefix "$tmp" --ignore-scripts --no-audit --no-fund --no-save acorn@8.15.0
-cp "$here/check.cjs" "$here/collections.cjs" .
+cp "$here/check.cjs" "$here/collections.cjs" "$here/frames.cjs" .
 src="$root/stdlib/resources/pool_protocol.rs.wvl"
 "$wvl" web PoolProtocol "$src" -o original.mjs
 node check.cjs original.mjs
@@ -93,6 +93,27 @@ scan_mutant() {
 }
 scan_mutant 's/available(s, i + 1)/available(s, i + 2)/' 'available $result' stride
 scan_mutant 's/Stamps_get(xs, slot)/Stamps_get(xs, 0)/' 'stamp $result' lookup
+# Preserve the decisions while corrupting a previously untouched field.
+scan_mutant 's/Report(status, Report_held(r), Report_stopped(r), blank())/Report(status, 0, Report_stopped(r), blank())/' \
+    'counterexample: submit closed' forgotten
+scan_mutant 's/let held = Report_held(State_last(s));/let held = 0;/' \
+    'counterexample: stop draining' drained
+scan_mutant 's/event(prior, 0, pending(prior))/event(prior, Queue_latest(State_queue(prior)), pending(prior))/' \
+    'counterexample: completion refused' rejected
+scan_mutant 's/Queue_current(State_queue(s))/Queue_latest(State_queue(s))/' \
+    'counterexample: submit closed' misreported
+scan_mutant 's/next(note(state, "assigned"), task)/next(note(s, "assigned"), task)/' \
+    'counterexample: claimTask assignment' unassigned
+# Compatible field types let the checker translate the wrong update and
+# require a solver counterexample rather than just rejecting syntax.
+collection_mutant '/with_Queue_latest.*slice/s/y\[2\]/y[1]/' \
+    'counterexample: submit full'
+collection_mutant '/with_State_retired.*slice/s/y\[3\]/y[2]/' \
+    'counterexample: completion retired'
+collection_mutant '/with_Claim_observed.*slice/s/y\[3\]/y[2]/' \
+    'counterexample: deadline expired'
+collection_mutant '/Dispatch_held.*x=>x/s/x\[4\]/x[3]/' \
+    'counterexample: submit closed'
 # Exercise failure modes independently of the pool's expected answer.
 sed '/^    requires$/,/^    }$/d' "$src" > unconstrained.rs.wvl
 "$wvl" web PoolProtocol unconstrained.rs.wvl -o unconstrained.mjs
