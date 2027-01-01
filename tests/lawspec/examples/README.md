@@ -6,8 +6,7 @@ root with `WVL_STDLIB="$PWD/stdlib"` exported.
 Each example binds every quantified input once, in any order. Supply concrete
 values, including nested records and constructors. The enclosing definition,
 its premise and every Boolean `expect` must hold for those inputs. A false
-premise makes the example fail. Arbitrary computations in input assignments
-and examples on template declarations are outside this slice.
+premise makes the example fail. Use literals and constructors in input assignments.
 
 Wavelet counts each example as an additional named, unquantified case immediately
 after its law. This shifts later case numbers. Generated libraries expose the
@@ -26,3 +25,16 @@ generated verdicts. Multiple tables include the table number as well.
 The bit-codec test uses the original RC1 table with explicit functions in place
 of the original mapping declaration. It checks formatting, standalone verdicts,
 wrong result types, malformed headers and false rows.
+
+## Parameterized law declarations
+
+Examples attached to a template declaration are **typechecked only**.
+They contribute no executed case, verdict or count. Template parameters
+remain symbolic and can appear in expectations. Bind every quantified
+variable in the example and leave parameter binding to the application.
+
+Write concrete examples on the law containing `apply law` to execute them.
+The application supplies the parameters, so a table supplies only quantified
+inputs and expected outputs. The nested template in `templates.lawspec`
+checks a parameter-dependent bound, then deliberately violates both the
+expected output and the bound in independent negative controls.

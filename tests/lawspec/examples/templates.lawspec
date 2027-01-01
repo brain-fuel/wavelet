@@ -1,0 +1,53 @@
+unit example.templates
+
+function identity (a of type Bool) -> Bool is
+  a
+end function
+
+law "|a bit is itself| (x of type Bool) is
+  definition:
+    identity x = x
+  end definition
+  expect identity x = expected
+  in table (expected):
+    row true
+    row false
+  end table
+end law
+
+law "|a witness| is
+  definition:
+    apply law "|a bit is itself| true
+  end definition
+end law
+
+law "|each bound constrains its input| (limit of type UInt8) is
+  definition:
+    for all (value of type UInt8 where value <= limit) =>
+      for all (flag of type Bool) =>
+        flag implies value <= limit
+      end for all
+    end for all
+  end definition
+  example "|the limit itself|:
+    value = 8 flag = true
+    expect (value <= limit)
+  end example
+  expect identity flag = expected
+  in table (value, expected, flag):
+    row 0, true, true
+    row 5, true, true
+  end table
+end law
+
+law "|the bound is eight| is
+  definition:
+    apply law "|each bound constrains its input| 8
+  end definition
+  expect identity flag = expected
+  in table (flag, value, expected):
+    row true, 8, true
+  end table
+end law
+
+end unit

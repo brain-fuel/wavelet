@@ -73,3 +73,25 @@ reject 's/expect bitText bit = spelling/expect bitText bit = bit/' \
     'expected column conflicts with a law input'
 reject 's/row true, "1"/row true, 1/' 'expected Text, found integer'
 reject 's/row true$/row true, false/' 'too many table cells'
+
+# Symbolic examples are checked, never counted or lowered into a verdict.
+# An application has its own concrete rows and retains all quantified guards.
+file="$tmp/templates.lawspec"
+cp "$here/templates.lawspec" "$file"
+"$wvl" spec test "$file" --seed 42 --count 12 > "$tmp/result"
+grep -F '3 laws, 1 quantified' "$tmp/result"
+grep -F 'passed' "$tmp/result"
+"$wvl" spec generate "$file" --target wavelet -o "$tmp/templates.rs.wvl"
+test "$(grep -c '^fn lawCase' "$tmp/templates.rs.wvl")" = 3
+grep -F 'fn lawCase2(v_value: Int, v_flag: Bool)' "$tmp/templates.rs.wvl"
+grep -F 'fn lawCase3()' "$tmp/templates.rs.wvl"
+reject 's/row false$/row "bad"/' 'expected Bool, found Text'
+reject 's/value = 8/limit = 8 value = 8/' 'unknown example input limit'
+reject 's/flag = true/flag = 1/' 'expected Bool, found integer'
+reject 's/row 5, true/row 5, 1/' 'expected Bool, found integer'
+reject 's/expect (value <= limit)/expect (value <= missing)/' \
+    'unknown name or unsupported expression missing'
+reject 's/row true, 8, true/row true, 8, false/' \
+    'failed law the bound is eight / row 1: true, 8, false'
+reject 's/row true, 8, true/row true, 9, true/' \
+    'failed law the bound is eight / row 1: true, 9, true'

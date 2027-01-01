@@ -162,7 +162,8 @@ struct State
     count: Int,
     quantified: Int,
     domains: Text,
-    browser: Bool
+    browser: Bool,
+    symbolic: Fields
 }
 
 enum Progress
@@ -253,7 +254,8 @@ fn process(source: Text, seed: Int, count: Int, moduleName: Text, browser: Bool)
         count,
         0,
         "",
-        browser
+        browser,
+        Fields_empty()
     );
     let result = steps(MoreDeclarations(path(c), state), text_len(source) + 1);
     cases(
@@ -1380,10 +1382,47 @@ fn domainClaim(d: Domain, q: Claim) -> Claim
     )
 }
 
-fn endLaw(rest: Cursor) -> Cursor
+fn afterDefinition(rest: Cursor) -> Cursor
 {
-    let after = description(want(want(rest, "end"), "definition"));
-    want(want(after, "end"), "law")
+    description(want(want(rest, "end"), "definition"))
+}
+
+// Template parameters are symbolic. The examples supply only the quantified
+// inputs. Check them in a temporary context and retain no runtime case,
+// generated expression helpers or case identifiers from the declaration.
+fn templateExamples(
+    s: State,
+    title: Text,
+    params: Fields,
+    inputs: Fields,
+    q: Claim
+) -> Progress
+{
+    let fs = tailFields(inputs, 0, params);
+    let end = touchFields(afterDefinition(Claim_rest(q)), fs, 0);
+    let label = text_slice(title, 2, text_len(title) - 1);
+    let temporary = with_State_symbolic(s, params);
+    let step = afterCase(end, temporary, label, inputs, q);
+    cases(
+        step,
+        MoreDeclarations(c, _), MoreDeclarations(
+            if ok(c)
+            {
+                with_Cursor_index(end, Cursor_index(c))
+            }
+            else
+            {
+                c
+            },
+            s
+        ),
+        Completed(_), step
+    )
+}
+
+fn exampleContext(s: State, inputs: Fields) -> Context
+{
+    context(State_scope(s), tailFields(inputs, 0, State_symbolic(s)))
 }
 
 fn quantifiedTemplate(s: State, title: Text, args: Fields, d: Domain) ->
@@ -1394,7 +1433,6 @@ fn quantifiedTemplate(s: State, title: Text, args: Fields, d: Domain) ->
     let pos = Domain_rest(d);
     let inputs = tailFields(all, Fields_len(args), Fields_empty());
     let q = domainClaim(d, claim(context(u, all), pos));
-    let end = endLaw(Claim_rest(q));
     let key = cat("lawForall", decimal(Cursor_index(pos)));
     let params = argsText(all, 0, "");
     let guard = generated(cat(key, "Guard"), params, "Bool", Claim_guard(q));
@@ -1411,9 +1449,12 @@ fn quantifiedTemplate(s: State, title: Text, args: Fields, d: Domain) ->
     }
     else
     {
-        MoreDeclarations(
-            touchFields(end, all, 0),
-            with_State_generated(more, join(State_generated(s), test, guard))
+        templateExamples(
+            with_State_generated(more, join(State_generated(s), test, guard)),
+            title,
+            args,
+            inputs,
+            q
         )
     }
 }
@@ -1434,7 +1475,6 @@ fn plainTemplate(s: State, title: Text, u: Scope, fs: Fields, pos: Cursor) ->
     Progress
 {
     let x = requireType(body(context(u, fs), pos), "Bool");
-    let end = endLaw(Term_rest(x));
     let key = cat("lawTemplate", decimal(Cursor_index(pos)));
     let code = generated(key, argsText(fs, 0, ""), "Bool", Term_code(x));
     let more = with_State_scope(
@@ -1447,9 +1487,12 @@ fn plainTemplate(s: State, title: Text, u: Scope, fs: Fields, pos: Cursor) ->
     }
     else
     {
-        MoreDeclarations(
-            touchFields(end, fs, 0),
-            with_State_generated(more, cat(State_generated(s), code))
+        templateExamples(
+            with_State_generated(more, cat(State_generated(s), code)),
+            title,
+            fs,
+            Fields_empty(),
+            simpleClaim(x, "true")
         )
     }
 }
@@ -1909,7 +1952,7 @@ fn assertion(s: State, n: Text, fs: Fields, q: Claim) -> Progress
 fn finishAssertion(s: State, n: Text, fs: Fields, q: Claim, rest: Cursor) ->
     Progress
 {
-    let c = description(want(want(rest, "end"), "definition"));
+    let c = afterDefinition(rest);
     if Fields_len(fs) == 0 && Claim_guard(q) != "true"
     {
         error(c, "a guard requires a quantified law")
@@ -2152,7 +2195,7 @@ fn checkedExample(
             q,
             label,
             Term_code(inputs),
-            expectations(context(State_scope(s), fs), c, "true")
+            expectations(exampleContext(s, fs), c, "true")
         )
     }
 }
@@ -2207,19 +2250,29 @@ fn appendExample(s: State, q: Claim, label: Text, setup: Text, test: Term) ->
     }
     else
     {
-        addCase(c, more, label, Fields_empty(), check)
+        if Fields_len(State_symbolic(s)) > 0
+        {
+            MoreDeclarations(
+                c,
+                with_State_laws(s, Names_push(State_laws(s), label))
+            )
+        }
+        else
+        {
+            addCase(c, more, label, Fields_empty(), check)
+        }
     }
 }
 
 // A table has the enclosing law's inputs plus the expected values named
 // on the right of its checks. Infer their types from the actual expressions,
 // then typecheck the full equalities with the ordinary expression checker.
-fn tableChecks(u: Scope, inputs: Fields, c: Cursor, fields: Fields, code: Text)
+fn tableChecks(s: State, inputs: Fields, c: Cursor, fields: Fields, code: Text)
     -> TableCheck
 {
     if ok(c) && next(c) == "expect"
     {
-        inferColumn(u, inputs, take(c, 1), fields, code)
+        inferColumn(s, inputs, take(c, 1), fields, code)
     }
     else
     {
@@ -2235,21 +2288,21 @@ fn tableChecks(u: Scope, inputs: Fields, c: Cursor, fields: Fields, code: Text)
 }
 
 fn inferColumn(
-    u: Scope,
+    s: State,
     inputs: Fields,
     origin: Cursor,
     fields: Fields,
     code: Text
 ) -> TableCheck
 {
-    let actual = expression(context(u, fields), origin, 4, "");
+    let actual = expression(exampleContext(s, fields), origin, 4, "");
     let atEq = Term_rest(actual);
     let key = at(atEq, 1);
     let after = at(atEq, 2);
     let variable = ok(atEq) && next(atEq) == "=" && name(key)
         && (after == "expect" || after == "in") && key != "true"
         && key != "false" && key != "Absent"
-        && Signature_name(signature(u, key)) == "";
+        && Signature_name(signature(State_scope(s), key)) == "";
     let scope = if variable && member(fields, key) == ""
     {
         Fields_push(fields, Field(key, Term_ty(actual)))
@@ -2258,8 +2311,12 @@ fn inferColumn(
     {
         fields
     };
-    let test = requireType(bodyHint(context(u, scope), origin, "Bool"), "Bool");
-    if variable && member(inputs, key) != ""
+    let test = requireType(
+        bodyHint(exampleContext(s, scope), origin, "Bool"),
+        "Bool"
+    );
+    if variable
+        && (member(inputs, key) != "" || member(State_symbolic(s), key) != "")
     {
         TableCheck(
             fail(atEq, "expected column conflicts with a law input"),
@@ -2270,7 +2327,7 @@ fn inferColumn(
     else
     {
         tableChecks(
-            u,
+            s,
             inputs,
             Term_rest(test),
             scope,
@@ -2363,7 +2420,7 @@ fn tableNumber(c: Cursor, limit: Int, n: Int) -> Int
 fn tableBegin(c: Cursor, s: State, parent: Text, fs: Fields, q: Claim) ->
     Progress
 {
-    let checks = tableChecks(State_scope(s), fs, c, fs, "true");
+    let checks = tableChecks(s, fs, c, fs, "true");
     let last = TableCheck_rest(checks);
     let index = tableNumber(Claim_rest(q), Cursor_index(c), 1);
     let many = index > 1 || tableNumber(last, 2147483647, 0) > 0;
