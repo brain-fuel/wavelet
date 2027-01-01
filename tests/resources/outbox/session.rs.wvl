@@ -1,0 +1,118 @@
+module DeliverySession
+
+import OutboxSql (
+    tryBegin,
+    commit,
+    rollback,
+    epoch,
+    pending,
+    confirm,
+    floorOf,
+    saved,
+    record
+)
+import ReceiptWindow (
+    currentGeneration
+)
+import Outbox (
+    mayApply,
+    mayReplay,
+    matchesReceipt
+)
+
+export
+    receive,
+    acknowledge
+
+// One permission per acquired SQLite writer. Every returning path
+// must consume it exactly once before reporting success or refusal.
+type Writer = linear Bool
+
+fn report(ok: Bool, status: Text) -> Text
+    requires
+    {
+        ok
+    }
+{
+    status
+}
+
+fn publish(lock: Writer, written: Bool, status: Text) -> Text needs { State }
+{
+    let held = consume(lock);
+    if held && written
+    {
+        report(commit(), status)
+    }
+    else
+    {
+        report(rollback(), "refused")
+    }
+}
+
+fn cancel(lock: Writer, status: Text) -> Text needs { State }
+{
+    let held = consume(lock);
+    report(held && rollback(), status)
+}
+
+fn applyLocked(lock: Writer, s: Int, id: Int, amount: Int) -> Text needs {\
+| State }
+{
+    let base = floorOf(s);
+    let prior = saved(s, id);
+    if mayApply(s, id, amount, base, prior)
+    {
+        publish(lock, record(s, id, amount), "applied")
+    }
+    else
+    {
+        if mayReplay(s, id, amount, base, prior)
+        {
+            cancel(lock, "replay")
+        }
+        else
+        {
+            cancel(lock, "refused")
+        }
+    }
+}
+
+fn receive(s: Int, id: Int, amount: Int) -> Text needs { State }
+{
+    if tryBegin()
+    {
+        applyLocked(linear(true), s, id, amount)
+    }
+    else
+    {
+        "busy"
+    }
+}
+
+fn ackLocked(lock: Writer, g: Int, s: Int, id: Int, x: Int, y: Int, z: Int) ->
+    Text needs { State }
+{
+    if currentGeneration(g, epoch())
+        && matchesReceipt(s, id, pending(s, id), x, y, z)
+    {
+        publish(lock, confirm(s, id, z), "acknowledged")
+    }
+    else
+    {
+        cancel(lock, "refused")
+    }
+}
+
+fn acknowledge(g: Int, s: Int, id: Int, x: Int, y: Int, z: Int) -> Text needs {
+    State }
+{
+    if tryBegin()
+    {
+        ackLocked(linear(true), g, s, id, x, y, z)
+    }
+    else
+    {
+        "busy"
+    }
+}

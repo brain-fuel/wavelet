@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+d=tests/resources/outbox
+mkdir -p "$work/node_modules/outbox-fixture"
+cp "$d/store.mjs" "$work/node_modules/outbox-fixture/"
+cp "$d/"{run,site}.mjs "$work/"
+"$1" web DeliverySession stdlib/resources/{receipts,outbox}.rs.wvl \
+    "$d/"{port,session}.rs.wvl -o "$work/session.mjs"
+(cd "$work"; node run.mjs)

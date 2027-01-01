@@ -1,0 +1,12 @@
+foreign OutboxSql "outbox-fixture/store.mjs"
+{
+    fn tryBegin() -> Bool
+    fn commit() -> Bool
+    fn rollback() -> Bool
+    fn epoch() -> Int
+    fn pending(Int, Int) -> Int
+    fn confirm(Int, Int, Int) -> Bool
+    fn floorOf(Int) -> Int
+    fn saved(Int, Int) -> Int
+    fn record(Int, Int, Int) -> Bool
+}

@@ -1,0 +1,73 @@
+// Fixed operations for one site per child. No process writing an effect
+// has a connection to the sender database.
+import assert from 'node:assert/strict'
+import {DatabaseSync} from 'node:sqlite'
+
+const [site, at] = process.argv.slice(2)
+assert.ok(site === 'sender' || site === 'receiver')
+const db = new DatabaseSync(site + '.db', {timeout: 0})
+const wait = new Int32Array(new SharedArrayBuffer(4))
+
+// The harness observes the exact transaction boundary, then kills and
+// joins the child. A missing kill fails the run instead of continuing.
+function barrier(point) {
+  if (at !== point) return
+  process.send(point)
+  Atomics.wait(wait, 0, 0, 30000)
+  throw Error('missed crash barrier')
+}
+
+function scalar(sql, ...args) {
+  const q = db.prepare(sql)
+  q.setReadBigInts(true)
+  q.setReturnArrays(true)
+  return q.get(...args)?.[0] ?? 0n
+}
+
+export function tryBegin() {
+  try {
+    db.exec('BEGIN IMMEDIATE')
+    return db.isTransaction
+  } catch (error) {
+    if (error.errcode === 5) return false
+    throw error
+  }
+}
+
+export function commit() {
+  barrier('before')
+  db.exec('COMMIT')
+  barrier('after')
+  return !db.isTransaction
+}
+
+export function rollback() {
+  db.exec('ROLLBACK')
+  return !db.isTransaction
+}
+
+export const epoch = () => scalar('SELECT generation FROM sender')
+export const pending = (s, i) => scalar(
+  'SELECT amount FROM jobs WHERE stream=? AND id=? AND done=0', s, i)
+export function confirm(s, i, a) {
+  assert.ok(db.isTransaction)
+  return db.prepare(`UPDATE jobs SET done=1 WHERE stream=? AND id=?
+    AND done=0 AND amount=?`).run(s, i, a).changes === 1
+}
+
+export const floorOf = s => scalar('SELECT base FROM floors WHERE stream=?', s)
+export const saved = (s, i) => scalar(
+  'SELECT amount FROM receipts WHERE stream=? AND id=?', s, i)
+
+export function record(s, i, a) {
+  assert.ok(db.isTransaction)
+  db.prepare('INSERT INTO effects VALUES (?,?,?)').run(s, i, a)
+  barrier('during')
+  db.prepare('INSERT INTO receipts VALUES (?,?,?)').run(s, i, a)
+  return true
+}
+
+export function close() {
+  assert.equal(db.isTransaction, false)
+  db.close()
+}
