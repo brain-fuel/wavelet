@@ -95,3 +95,22 @@ reject 's/row true, 8, true/row true, 8, false/' \
     'failed law the bound is eight / row 1: true, 8, false'
 reject 's/row true, 8, true/row true, 9, true/' \
     'failed law the bound is eight / row 1: true, 9, true'
+
+# Exercise external :: declarations and expected lists of records.
+reject 's/row true, 8, true/row true, 8/' 'missing table cell for expected'
+file="$tmp/segments.lawspec"
+cp "$here/segments.lawspec" "$file"
+cp "$here/segments.rs.wvl" "$tmp/"
+"$wvl" spec fmt --check "$file"
+"$wvl" spec test "$file" --count 12 --seed 42 \
+    --bindings "$tmp/segments.rs.wvl" > "$tmp/result"
+grep -F '4 laws, 1 quantified, 1 external function' "$tmp/result"
+grep -F 'passed' "$tmp/result"
+sed 's/upto = 7/upto = 6/' "$file" > "$tmp/bad.lawspec"
+if "$wvl" spec test "$tmp/bad.lawspec" --count 12 --seed 42 \
+    --bindings "$tmp/segments.rs.wvl" > "$tmp/log" 2>&1; then
+    echo 'unexpected success on a shortened span' >&2
+    exit 1
+fi
+grep -F 'failed law the nonempty input is one whole segment / row 3: "Beth–el"' \
+    "$tmp/log"

@@ -38,3 +38,17 @@ The application supplies the parameters, so a table supplies only quantified
 inputs and expected outputs. The nested template in `templates.lawspec`
 checks a parameter-dependent bound, then deliberately violates both the
 expected output and the bound in independent negative controls.
+
+## Lists, records and adapter signatures
+
+The segment fixture exercises a typed `::` adapter returning lists of records.
+An empty result, two Unicode inputs and a one-character endpoint mutation
+check the table's expected-value handling, independent of Atlas.
+
+For optional source coverage, run
+`tests/lawspec/examples/atlas.sh /absolute/path/to/wvl /path/to/atlas`.
+It reads the pinned Git object for `lawspec/rust/laws/mentions.lawspec` at
+`4a292bae7` into a temporary directory. It checks formatting and generation
+of 32 cases, including 21 concrete examples, and verifies that the Hebron
+endpoint mutation changes only the intended value. It also counts nine
+external adapters. The script does not execute those adapters.

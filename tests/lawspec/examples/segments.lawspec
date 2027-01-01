@@ -1,0 +1,36 @@
+unit example.segments
+
+type Segment is a record {
+  first :: Int32
+  upto :: Int32
+}
+end type
+segments :: Text -> List Segment
+
+function within (hits :: List Segment) (body :: Text) -> Bool is
+  first matching case of hits:
+    when Nil then body = ""
+    when Cons item rest then item.first = 0 and item.upto = prelude.length body
+      and rest = []
+  end case
+end function
+
+law "|the nonempty input is one whole segment| is
+  definition:
+    for all (text :: Text) =>
+      within (segments text) text
+    end for all
+  end definition
+  expect segments text = spans
+  in table (text, spans):
+    row "", []
+    row "And Abram’s wife.", [Segment record {
+      first = 0, upto = 17
+    }]
+    row "Beth–el", [Segment record {
+      first = 0, upto = 7
+    }]
+  end table
+end law
+
+end unit

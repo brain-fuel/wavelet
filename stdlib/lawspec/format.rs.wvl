@@ -608,9 +608,26 @@ fn namedTitle(x: Text) -> Bool
         && text_slice(x, text_len(x) - 1, text_len(x)) == "|"
 }
 
+// A record value starts on an already-indented row or binding. Its fields
+// nest one level further, even inside a list, tuple, or another record.
+fn exampleValue(d: Draft) -> Bool
+{
+    let k = kind(d);
+    k == "table" || k == "example"
+        || ((k == "]" || k == "}" || k == ")") && exampleValue(leave(d)))
+}
+
 fn openBracket(d: Draft, t: Tokens, i: Int, finish: Text) -> Draft
 {
-    enter(written(d, raw(t, i), margin(d)), finish, i, margin(d))
+    let depth = if finish == "}" && exampleValue(d)
+    {
+        margin(d) + 2
+    }
+    else
+    {
+        margin(d)
+    };
+    enter(written(d, raw(t, i), margin(d)), finish, i, depth)
 }
 
 fn bracket(d: Draft, t: Tokens, i: Int) -> Draft
@@ -638,11 +655,7 @@ fn bracket(d: Draft, t: Tokens, i: Int) -> Draft
                 {
                     if x == "}"
                     {
-                        written(
-                            breakBefore(leave(d), 1),
-                            x,
-                            margin(leave(d)) - 2
-                        )
+                        written(breakBefore(leave(d), 1), x, margin(d) - 2)
                     }
                     else
                     {
@@ -762,6 +775,10 @@ fn startDecl(d: Draft, t: Tokens, i: Int) -> Draft
     else
     {
         startsWord(after)
+            || (
+            after == "::" && !mainBlock(x) && x != "handle" && x != "import"
+                && startsWord(x)
+        )
     };
     let gap = if mainBlock(x) || phase(d) == 0
     {

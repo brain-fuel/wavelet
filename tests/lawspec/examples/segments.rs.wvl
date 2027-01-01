@@ -1,0 +1,32 @@
+module Bindings
+
+export
+    Data_Segment,
+    bind_segments,
+    List_Segment
+
+struct Data_Segment
+{
+    first: Int,
+    upto: Int
+}
+
+type List_Segment = Vec<Data_Segment>
+
+fn bind_segments(v_arg1: Text) -> List_Segment
+{
+    implement_bind_segments(v_arg1)
+}
+
+fn implement_bind_segments(text: Text) -> List_Segment
+{
+    let result = List_Segment_empty();
+    if text == ""
+    {
+        result
+    }
+    else
+    {
+        List_Segment_push(result, Data_Segment(0, text_len(text)))
+    }
+}

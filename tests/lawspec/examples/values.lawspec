@@ -17,15 +17,15 @@ law "|a position reads its numeric verse| is
   end description
   example "|the first point|:
     point = Address record {
-    chapter = 3, verse = 16
-  }
+      chapter = 3, verse = 16
+    }
     expect number point = 16
     expect (point.chapter = 3)
   end example
   example "|the next point|:
     point = Address record {
-    chapter = 3, verse = 17
-  }
+      chapter = 3, verse = 17
+    }
     expect number point = 17
   end example
 end law

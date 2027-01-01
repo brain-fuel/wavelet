@@ -2539,18 +2539,38 @@ fn tableCells(
         readCell(
             u,
             cols,
-            if i == 0
-            {
-                c
-            }
-            else
-            {
-                want(c, ",")
-            },
+            cellStart(c, i, Field_name(Fields_get(cols, i))),
             i,
             setup,
             values
         )
+    }
+}
+
+fn cellStart(c: Cursor, i: Int, key: Text) -> Cursor
+{
+    let first = if i == 0 || next(c) != ","
+    {
+        c
+    }
+    else
+    {
+        take(c, 1)
+    };
+    if next(first) == "row" || next(first) == "end" || next(first) == ","
+    {
+        fail(first, cat("missing table cell for ", key))
+    }
+    else
+    {
+        if i > 0 && next(c) != ","
+        {
+            fail(c, cat("expected comma before table cell ", key))
+        }
+        else
+        {
+            first
+        }
     }
 }
 
