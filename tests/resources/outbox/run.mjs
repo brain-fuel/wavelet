@@ -83,15 +83,46 @@ try {
   sender.exec('DROP TRIGGER blocked')
   assert.deepEqual(accounts(), [[1,0,150],[2,0,10]])
   assert.deepEqual(pending(), [])
-  for (const args of [first,[1n,2n,20n],[2n,1n,10n]]) {
-    assert.equal(await old.send('admit', ...args), 'admitted')
-    assert.equal(await old.send('admit', ...args), 'existing')
+  // No other connection can observe the debit or send an uncommitted job.
+  const conflict = [1n, 1n, 11n]
+  for (const point of ['debit', 'before']) {
+    const crash = site('sender', 1, point)
+    assert.equal(await crash.send('admit', ...first), point)
+    busy(sender)
+    assert.deepEqual(await old.send('read', 1n, 1n), [1n,1n,0n])
+    assert.deepEqual(accounts(), [[1,0,150],[2,0,10]])
+    assert.deepEqual(pending(), [])
+    for (const args of [first, conflict]) {
+      assert.equal(await old.send('admit', ...args), 'busy')
+    }
+    await crash.kill()
+    assert.deepEqual(accounts(), [[1,0,150],[2,0,10]])
+    assert.deepEqual(pending(), [])
   }
-  assert.equal(await old.send('admit', 1n, 1n, 11n), 'refused')
+  const lostAdmission = site('sender', 1, 'after')
+  assert.equal(await lostAdmission.send('admit', ...first), 'after')
+  assert.deepEqual(accounts(), [[1,1,140],[2,0,10]])
+  assert.deepEqual(pending(), [[1,1,10]])
+  assert.equal(await old.send('admit', ...conflict), 'refused')
+  await lostAdmission.kill()
+  const competitor = site('sender', 1)
+  assert.equal(await competitor.send('admit', ...first), 'existing')
+  assert.equal(await competitor.send('admit', ...conflict), 'refused')
+  const secondJob = [1n,2n,20n]
+  const race = await Promise.all([old,competitor].map(
+    client => client.send('admit', ...secondJob)))
+  assert.equal(race.filter(status => status === 'admitted').length, 1)
+  assert.ok(race.every(status => ['busy','existing','admitted'].includes(status)))
+  for (const client of [old,competitor]) {
+    assert.equal(await client.send('admit', ...secondJob), 'existing')
+  }
+  await competitor.stop()
+  assert.equal(await old.send('admit', 2n, 1n, 10n), 'admitted')
+  assert.equal(await old.send('admit', 2n, 1n, 10n), 'existing')
   assert.throws(() => sender.exec('UPDATE jobs SET amount=42'), /immutable job/)
   assert.deepEqual(accounts(), [[1,2,120],[2,1,0]])
   assert.deepEqual(pending(), [[1,1,10],[1,2,20],[2,1,10]])
-  console.log('Atomic source debits and immutable jobs passed')
+  console.log('Source debit and job admission passed three crashes and a race')
   const request = await old.send('read', 1n, 1n)
   assert.deepEqual(request, first)
   const dest = site('receiver')
@@ -121,6 +152,8 @@ try {
   assert.equal(pending().length, 3)
   sender.exec('UPDATE sender SET generation=2')
   assert.equal(await old.send('ack', 1n, 1n, ...receipt), 'refused')
+  assert.equal(await old.send('admit', ...first), 'refused')
+  assert.equal(await old.send('admit', 1n, 3n, 30n), 'refused')
   await old.stop()
   const next = site('sender', 2)
   const retry = await next.send('read', 1n, 1n)

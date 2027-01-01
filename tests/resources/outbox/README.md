@@ -47,6 +47,9 @@ chooses whether a transaction committed.
 
 | Interruption | Required observation |
 | --- | --- |
+| After the debit, before appending the job | Both changes stay invisible |
+| After appending, before commit | Restore the balance, head and jobs |
+| After admission commit, before a reply | One debit and one retryable job |
 | After effect insertion, before the receipt | Roll back the effect |
 | After both inserts, before commit | Roll back both rows |
 | After remote commit, before a reply | Recover the prior receipt |
@@ -56,7 +59,10 @@ chooses whether a transaction committed.
 | During destination cleanup | Roll back the cutoff and deletion |
 | After destination cleanup | Older cutoffs and late deliveries are inert |
 
-Two receivers also race for one key. A stale sender, a reused key with
+At both precommit stops a second sender sees no pending job, and exact
+and conflicting admissions report a busy writer. After commit the same
+conflict is refused. Two senders race to admit the next ID, and two
+receivers race to apply it. A stale sender, a reused key with
 a changed amount, an unknown stream and mismatched replies are refused.
 The effect log deliberately permits duplicates. The test compares every
 row with its expected stream, sequence and amount.

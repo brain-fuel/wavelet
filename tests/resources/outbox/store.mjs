@@ -105,6 +105,7 @@ export function debit(s, oldHead, oldBalance, head, balance) {
 
 export function appendJob(s, i, a) {
   assert.ok(db.isTransaction)
+  barrier('debit')
   return db.prepare('INSERT INTO jobs(stream,id,amount) VALUES (?,?,?)')
     .run(s, i, a).changes === 1
 }
