@@ -109,9 +109,36 @@ fn delegated() -> Bool
         && Names_get(Invocation_args(command(wasm, input, files)), 0) == "run"
 }
 
+fn view(file: Text) -> Bytes
+{
+    if file == "entry.ml.wvl"
+    {
+        utf8(
+            "-- Wavelet\nmodule ML\nimport Arithmetic (value)\nexport\n   \
+| main\nmain : Int\nmain = value ()\n"
+        )
+    }
+    else
+    {
+        input(file)
+    }
+}
+
+fn namedView() -> Bool
+{
+    let args = Names_push(one("run"), "entry.ml.wvl");
+    let result = command(args, view, files);
+    let argv = Invocation_args(result);
+    Invocation_problem(result) == "" && Names_len(argv) == 5
+        && Names_get(argv, 0) == "exec" && Names_get(argv, 1) == "ML.main"
+        && Names_get(argv, 2) == "entry.ml.wvl"
+        && Names_get(argv, 3) == "parser.rs.wvl"
+        && Names_get(argv, 4) == "rules.rs.wvl"
+}
+
 fn main() -> Int
 {
-    if load() && explicit() && delegated()
+    if load() && explicit() && delegated() && namedView()
     {
         42
     }

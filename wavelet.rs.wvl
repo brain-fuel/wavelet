@@ -34,7 +34,9 @@ fn checks() -> Targets
 fn runner(t: Targets) -> Targets
 {
     let scanner = source("stdlib/compiler/bytes.rs.wvl");
-    let parser = Sources_push(scanner, "compiler/parser/*.rs.wvl");
+    let tokens = Sources_push(scanner, "stdlib/compiler/tokens.rs.wvl");
+    let printers = Sources_push(tokens, "compiler/format/*.wvl");
+    let parser = Sources_push(printers, "compiler/parser/*.rs.wvl");
     let types = Sources_push(parser, "stdlib/compiler/types.rs.wvl");
     let scope = Sources_push(types, "compiler/resolve/scope.rs.wvl");
     let imports = Sources_push(scope, "compiler/resolve/imports.rs.wvl");
