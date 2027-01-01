@@ -237,7 +237,7 @@ fn effects(c: Pos, out: Node) -> Read
 
 fn contracts(c: Pos, out: Node) -> Read
 {
-    if form(c, "requires") || form(c, "ensures")
+    if form(c, "requires") || form(c, "ensures") || form(c, "proves")
     {
         contract(c, out)
     }

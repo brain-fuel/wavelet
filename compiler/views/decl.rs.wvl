@@ -302,7 +302,7 @@ fn contract(c: Pos, out: Node) -> Read
 
 fn contracts(c: Pos, out: Node) -> Read
 {
-    if peek(c, "requires") || peek(c, "ensures")
+    if peek(c, "requires") || peek(c, "ensures") || peek(c, "proves")
     {
         contract(c, out)
     }
@@ -397,7 +397,7 @@ fn ordinary(start: Read) -> Read
 
 fn lawClauses(c: Pos, out: Node) -> Read
 {
-    if peek(c, "requires") || peek(c, "ensures")
+    if peek(c, "requires") || peek(c, "ensures") || peek(c, "proves")
     {
         lawClause(c, out, expression(next(c)))
     }

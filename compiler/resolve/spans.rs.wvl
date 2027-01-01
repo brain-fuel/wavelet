@@ -260,7 +260,7 @@ fn clause(m: Mark, part: Node) -> Mark
         }
         else
         {
-            if tag == "requires" || tag == "ensures"
+            if tag == "requires" || (tag == "ensures" || tag == "proves")
             {
                 skip(visit(skip(skip(start)), child(part, 0)))
             }

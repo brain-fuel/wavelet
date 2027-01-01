@@ -255,7 +255,7 @@ fn mode(t: Tokens, i: Int) -> Text
         }
         else
         {
-            if a == "requires" || a == "ensures"
+            if a == "requires" || (a == "ensures" || a == "proves")
             {
                 "contract"
             }
@@ -410,7 +410,7 @@ fn positioning(t: Tokens, g: Group, p: Page, i: Int, a: Text, b: Text) -> Int
 {
     let root = Group_mode(g) == "top";
     let first = i == Group_open(g) + 1;
-    let arm = b == "requires" || b == "ensures";
+    let arm = b == "requires" || (b == "ensures" || b == "proves");
     if i == 0
     {
         0
@@ -529,9 +529,10 @@ fn write(t: Tokens, g: Group, p: Page, i: Int, b: Text) -> Page
 {
     let a = raw(t, i - 1);
     let n = positioning(t, g, p, i, a, b);
-    let extra = if (b == "{" && (a == "requires" || a == "ensures"))
-        || b == "requires" || b == "ensures" || Group_mode(g) == "top"
-        && (a == "," || a == "export")
+    let extra = if (
+        b == "{" && (a == "requires" || (a == "ensures" || a == "proves"))
+    ) || b == "requires" || (b == "ensures" || b == "proves")
+        || Group_mode(g) == "top" && (a == "," || a == "export")
     {
         4
     }

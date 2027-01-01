@@ -261,7 +261,7 @@ fn body(c: Context, n: Node) -> Context
     }
     else
     {
-        if tag == "ensures"
+        if (tag == "ensures" || tag == "proves")
         {
             with_Context_locals(
                 expr(result_name(c, n), child(n, 0)),
@@ -311,7 +311,8 @@ fn member(c: Context, n: Node, signature: Bool) -> Context
             }
             else
             {
-                if tag == "let" || tag == "body" || tag == "ensures"
+                if tag == "let" || tag == "body"
+                    || (tag == "ensures" || tag == "proves")
                     || tag == "requires"
                 {
                     body(c, n)

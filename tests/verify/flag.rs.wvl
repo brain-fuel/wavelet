@@ -1,0 +1,31 @@
+module CheckedFlag
+
+export
+    main,
+    pick
+
+fn pick(left: Bool, right: Bool) -> Bool
+    requires
+    {
+        left || right
+    }
+    proves
+    {
+        result == (left && !right)
+    }
+{
+    let denied = right || !left;
+    !denied
+}
+
+fn main() -> Int
+{
+    if pick(true, false)
+    {
+        42
+    }
+    else
+    {
+        0
+    }
+}

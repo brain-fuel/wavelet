@@ -532,7 +532,7 @@ fn signature(c: Pos) -> Read
 
 fn contracts(c: Pos, out: Node) -> Read
 {
-    if peek(c, "requires") || peek(c, "ensures")
+    if peek(c, "requires") || peek(c, "ensures") || peek(c, "proves")
     {
         contract(c, out)
     }

@@ -35,6 +35,9 @@ import TypeState (
     functionBinding,
     operand
 )
+import FiniteProof (
+    verify
+)
 import TypeExpr (
     infer
 )
@@ -102,6 +105,7 @@ fn clauses(c: Context, n: Node, result: Ty, phase: Text, i: Int) -> Context
     else
     {
         if Node_tag(operand(n, i)) == phase
+            || (phase == "ensures" && Node_tag(operand(n, i)) == "proves")
         {
             clauses(
                 goal(c, operand(n, i), result, phase),
@@ -228,7 +232,7 @@ fn check_function(world: World, n: Node, calls: Calls) -> Context
         }
         else
         {
-            recordResult(clauses(after, n, t, "ensures", 0), root, t)
+            verify(recordResult(clauses(after, n, t, "ensures", 0), root, t), n)
         }
     }
 }

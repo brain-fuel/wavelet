@@ -829,7 +829,7 @@ fn part(n: Node, d: Int, locals: Bool) -> Text
     }
     else
     {
-        if (t == "requires" || t == "ensures") && !locals
+        if (t == "requires" || (t == "ensures" || t == "proves")) && !locals
         {
             clause(n, d)
         }

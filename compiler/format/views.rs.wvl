@@ -87,8 +87,9 @@ fn initial(c: Int) -> Bool
 fn keyword(s: Text) -> Bool
 {
     s == "return" || s == "if" || s == "not" || s == "and" || s == "or"
-        || s == "else" || s == "requires" || s == "ensures" || s == "by"
-        || s == "match" || s == "case" || s == "then" || s == "in" || s == "do"
+        || s == "else" || s == "requires" || (s == "ensures" || s == "proves")
+        || s == "by" || s == "match" || s == "case" || s == "then" || s == "in"
+        || s == "do"
 }
 
 fn tightCall(line: Line, i: Int, prior: Text) -> Bool

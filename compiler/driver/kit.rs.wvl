@@ -550,7 +550,7 @@ fn backendFiles() -> Names
 
 fn bootstrap() -> Names
 {
-    let list0 = backendFiles();
+    let list0 = Names_push(backendFiles(), "compiler/verify/finite.rs.wvl");
     let list1 = Names_push(list0, "stdlib/compiler/bytes.rs.wvl");
     let list2 = Names_push(list1, "compiler/parser/expr.rs.wvl");
     let list3 = Names_push(list2, "compiler/parser/function.rs.wvl");

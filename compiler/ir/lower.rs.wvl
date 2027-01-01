@@ -549,7 +549,21 @@ fn bind_root(s: State, item: Node) -> State
     };
     with_State_roots(
         s,
-        Roots_push(State_roots(s), Root(Node_tag(item), name, size(s) - 1))
+        Roots_push(
+            State_roots(s),
+            Root(
+                if Node_tag(item) == "proves"
+                {
+                    "ensures"
+                }
+                else
+                {
+                    Node_tag(item)
+                },
+                name,
+                size(s) - 1
+            )
+        )
     )
 }
 
@@ -562,6 +576,7 @@ fn phase(env: Plan, n: Node, tag: Text, i: Int, s: State) -> State
     else
     {
         if Node_tag(operand_at(n, i)) == tag
+            || (tag == "ensures" && Node_tag(operand_at(n, i)) == "proves")
         {
             phase(
                 env,

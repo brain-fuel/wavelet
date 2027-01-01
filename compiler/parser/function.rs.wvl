@@ -67,7 +67,7 @@ fn signature(c: Cursor) -> Parse
 
 fn contracts(c: Cursor, out: Node) -> Parse
 {
-    if peek(c, "requires") || peek(c, "ensures")
+    if peek(c, "requires") || peek(c, "ensures") || peek(c, "proves")
     {
         contract(c, out)
     }
