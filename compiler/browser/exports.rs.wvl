@@ -443,7 +443,8 @@ fn legacy(s: Source) -> Text
     let events = public(s, "event", 0);
     let dispatch = if events
     {
-        "function route(kind,id,x,y,value){return event(kind,id,x,y,value)}\n"
+        "function route(kind,id,x,y,value){return $public_event(kind,id,x,y,val\
+|ue)}\n"
     }
     else
     {
@@ -461,9 +462,9 @@ fn legacy(s: Source) -> Text
 
 fn startup() -> Text
 {
-    "\nfunction $boot(){if(!main())throw Error('Wavelet application failed to\
-| start')}\nif(document.readyState==='loading')document.addEventListener('DOMCo\
-|ntentLoaded',$boot,{once:true});else $boot();\n"
+    "\nfunction $boot(){if(!$public_main())throw Error('Wavelet application\
+| failed to start')}\nif(document.readyState==='loading')document.addEventListe\
+|ner('DOMContentLoaded',$boot,{once:true});else $boot();\n"
 }
 
 fn document(encoded: Text) -> Text
