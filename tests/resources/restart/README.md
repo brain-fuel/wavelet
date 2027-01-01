@@ -130,6 +130,9 @@ The proof also checks that retirement cannot reopen a past ID or exclude
 a pending one. Five deliberately faulty programs must produce solver
 counterexamples. An unknown answer fails the run.
 
+The same command separately checks six [outbox decisions](../outbox/README.md)
+and rejects three additional mutations.
+
 The checker trusts the supported web runtime operations, the translator
 and Z3. These claims do not establish the isolation of a database driver
 or validate the outcome of a physical crash. The process tests exercise

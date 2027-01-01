@@ -45,6 +45,7 @@ bash tests/resources/tasks/check.sh "$WVL"
 bash tests/resources/failure/check.sh "$WVL"
 bash tests/resources/deadlines/check.sh "$WVL"
 bash tests/resources/restart/check.sh "$WVL"
+bash tests/resources/outbox/check.sh "$WVL"
 bash tests/resources/restart/proof.sh "$WVL"
 bash tests/resources/portable/check.sh "$WVL"
 bash tests/property/check.sh "$WVL"
@@ -162,6 +163,13 @@ the emitted receipt policy and the binary search for the last complete
 prefix, given exact counts under a consistent snapshot. The test assumes strictly positive
 integer IDs, trusted participants and one SQLite database. It does not
 establish distributed election or safe replay of external effects.
+
+The separate [outbox tests](../tests/resources/outbox/README.md) interrupt
+a sender and a destination with independent SQLite files at eight
+boundaries. They require immutable jobs, an authenticated route, durable
+per-stream cutoffs and an atomic effect and receipt at the destination.
+Six solver checks cover the generated scalar delivery policy. They do
+not establish correctness for arbitrary external services.
 
 ## Dependency order for the remaining work
 

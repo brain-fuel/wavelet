@@ -50,6 +50,8 @@ async function deliver(dest, request, expected) {
 
 try {
   sender.exec(`
+    CREATE TABLE floors(stream INTEGER PRIMARY KEY, base INTEGER NOT NULL) STRICT;
+    INSERT INTO floors VALUES (1,0),(2,0);
     CREATE TABLE sender(generation INTEGER NOT NULL) STRICT;
     INSERT INTO sender VALUES (1);
     CREATE TABLE jobs(stream INTEGER, id INTEGER, amount INTEGER NOT NULL
@@ -82,6 +84,7 @@ try {
   const receipt = await deliver(dest, request, 'replay')
   await deliver(dest, [1n, 1n, 11n], 'refused')
   await deliver(dest, [1n, 3n, 0n], 'refused')
+  await deliver(dest, [3n, 1n, 10n], 'refused')
   const interrupted = site('sender', 1, 'before')
   assert.equal(await interrupted.send('ack', 1n, 1n, ...receipt), 'before')
   busy(sender)
@@ -119,6 +122,52 @@ try {
   assert.deepEqual(effects(), [[1,1,10], [1,2,20], [2,1,10]])
   assert.deepEqual(rows(receiver,'SELECT * FROM receipts ORDER BY stream,id'), effects())
   console.log('Two-store delivery passed five crash windows and three unique effects')
+  // Complete job 4 before job 3. A missing receipt or local acknowledgement
+  // must keep the cutoff behind the gap, even with later rows present.
+  sender.exec('INSERT INTO jobs(stream,id,amount) VALUES (1,3,30),(1,4,40)')
+  const fourth = await deliver(dest, await final.send('read', 1n, 4n), 'applied')
+  assert.equal(await final.send('ack', 1n, 4n, ...fourth), 'acknowledged')
+  const third = await deliver(dest, await final.send('read', 1n, 3n), 'applied')
+  assert.equal(await final.send('release', 1n, 4n), 'gap')
+  const stale = site('sender', 2)
+  assert.equal(await stale.send('release', 1n, 2n), 'refused')
+  await stale.stop()
+  const forgotten = site('sender', 3, 'after')
+  assert.equal(await forgotten.send('release', 1n, 2n), 'after')
+  await forgotten.kill()
+  const firstCut = await final.send('cutoff', 1n)
+  assert.deepEqual(firstCut, [1n, 2n])
+  assert.deepEqual(rows(sender,'SELECT id FROM jobs WHERE stream=1 ORDER BY id'), [[3],[4]])
+  await deliver(dest, request, 'replay')
+  const pruning = site('receiver', 0, 'before')
+  assert.equal(await pruning.send('collect', ...firstCut), 'before')
+  await deliver(dest, request, 'busy')
+  await pruning.kill()
+  await deliver(dest, request, 'replay')
+  assert.equal(await dest.send('collect', ...firstCut), 'retired')
+  await deliver(dest, request, 'refused')
+  await deliver(dest, [2n, 1n, 10n], 'replay')
+  assert.deepEqual(rows(receiver, 'SELECT stream,id FROM receipts ORDER BY stream,id'),
+    [[1,3],[1,4],[2,1]])
+  assert.equal(await final.send('ack', 1n, 3n, ...third), 'acknowledged')
+  assert.equal(await final.send('release', 1n, 4n), 'retired')
+  const cut = await final.send('cutoff', 1n)
+  assert.deepEqual(cut, [1n,4n])
+  assert.equal(await dest.send('collect', 1n, 5n), 'gap')
+  const lost = site('receiver', 0, 'after')
+  assert.equal(await lost.send('collect', ...cut), 'after')
+  await lost.kill()
+  assert.equal(await dest.send('collect', ...firstCut), 'obsolete')
+  assert.equal(await dest.send('collect', ...cut), 'obsolete')
+  for (const payload of [request,second,third,fourth]) {
+    await deliver(dest, payload, 'refused')
+  }
+  assert.deepEqual(effects(), [[1,1,10],[1,2,20],[1,3,30],[1,4,40],[2,1,10]])
+  for (const db of [sender,receiver]) {
+    assert.deepEqual(rows(db,'SELECT * FROM floors ORDER BY stream'), [[1,4],[2,0]])
+  }
+  assert.deepEqual(rows(receiver,'SELECT * FROM receipts'), [[2,1,10]])
+  console.log('Two-store cleanup passed three more crashes, a gap and four late retries')
   for (const db of [sender,receiver]) {
     assert.deepEqual(rows(db,'PRAGMA integrity_check'), [['ok']])
   }

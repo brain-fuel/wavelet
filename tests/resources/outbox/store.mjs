@@ -55,7 +55,7 @@ export function confirm(s, i, a) {
     AND done=0 AND amount=?`).run(s, i, a).changes === 1
 }
 
-export const floorOf = s => scalar('SELECT base FROM floors WHERE stream=?', s)
+export const floorOf = s => scalar('SELECT COALESCE((SELECT base FROM floors WHERE stream=?), -1)', s)
 export const saved = (s, i) => scalar(
   'SELECT amount FROM receipts WHERE stream=? AND id=?', s, i)
 
@@ -70,4 +70,21 @@ export function record(s, i, a) {
 export function close() {
   assert.equal(db.isTransaction, false)
   db.close()
+}
+
+const table = site === 'sender' ? 'jobs' : 'receipts'
+const eligible = site === 'sender' ? ' AND done=1' : ''
+const range = ' WHERE stream=? AND id>? AND id<=?' + eligible
+export function completed(s, base, last) {
+  assert.ok(db.isTransaction)
+  return scalar('SELECT count(*) FROM ' + table + range, s, base, last)
+}
+export function retire(s, base, last) {
+  assert.ok(db.isTransaction)
+  const change = db.prepare(
+    'UPDATE floors SET base=? WHERE stream=? AND base=? AND base<?')
+  if (change.run(last, s, base, last).changes !== 1) return false
+  const drop = db.prepare('DELETE FROM ' + table + range)
+  drop.setReadBigInts(true)
+  return drop.run(s, base, last).changes === last - base
 }

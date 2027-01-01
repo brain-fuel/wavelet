@@ -9,10 +9,13 @@ import OutboxSql (
     confirm,
     floorOf,
     saved,
-    record
+    record,
+    completed,
+    retire
 )
 import ReceiptWindow (
-    currentGeneration
+    currentGeneration,
+    canPrune
 )
 import Outbox (
     mayApply,
@@ -22,7 +25,9 @@ import Outbox (
 
 export
     receive,
-    acknowledge
+    acknowledge,
+    releasePrefix,
+    collectPrefix
 
 // One permission per acquired SQLite writer. Every returning path
 // must consume it exactly once before reporting success or refusal.
@@ -110,6 +115,66 @@ fn acknowledge(g: Int, s: Int, id: Int, x: Int, y: Int, z: Int) -> Text needs {
     if tryBegin()
     {
         ackLocked(linear(true), g, s, id, x, y, z)
+    }
+    else
+    {
+        "busy"
+    }
+}
+
+// A sender advances only through confirmed jobs. The receiver checks
+// its own receipts before collecting an authenticated sender cutoff.
+// The resulting cutoffs survive loss of either reply.
+fn trim(lock: Writer, s: Int, last: Int) -> Text needs { State }
+{
+    let base = floorOf(s);
+    if s <= 0 || base < 0 || last <= base
+    {
+        cancel(lock, "obsolete")
+    }
+    else
+    {
+        if canPrune(base, base, last - base, last, completed(s, base, last))
+        {
+            publish(lock, retire(s, base, last), "retired")
+        }
+        else
+        {
+            cancel(lock, "gap")
+        }
+    }
+}
+
+fn releaseLocked(lock: Writer, g: Int, s: Int, last: Int) -> Text needs { State\
+| }
+{
+    if currentGeneration(g, epoch())
+    {
+        trim(lock, s, last)
+    }
+    else
+    {
+        cancel(lock, "refused")
+    }
+}
+
+fn releasePrefix(g: Int, s: Int, last: Int) -> Text needs { State }
+{
+    if tryBegin()
+    {
+        releaseLocked(linear(true), g, s, last)
+    }
+    else
+    {
+        "busy"
+    }
+}
+
+fn collectPrefix(s: Int, last: Int) -> Text needs { State }
+{
+    if tryBegin()
+    {
+        trim(linear(true), s, last)
     }
     else
     {

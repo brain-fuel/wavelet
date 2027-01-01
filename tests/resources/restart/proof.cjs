@@ -15,13 +15,13 @@ const eq = (a,b) => term('=',a,b)
 const defs = new Map()
 function nameOf(e) {
   assert(e.type === 'MemberExpression' && e.computed && e.object.name === 'M')
-  const [,key] = /^(?:ReceiptSearch|ReceiptWindow)\.(\w+)$/.exec(e.property.value)
+  const [,key] = /^(?:ReceiptSearch|ReceiptWindow|Outbox)\.(\w+)$/.exec(e.property.value)
   return key
 }
-const tree = parse(readFileSync(process.argv[2], 'utf8'),
-  {ecmaVersion:2022, sourceType:'module'})
+const trees = process.argv.slice(2).map(file => parse(readFileSync(file, 'utf8'),
+  {ecmaVersion:2022, sourceType:'module'}))
 const contracts = new Set(['search','completedThrough','windowEnd'])
-for (const {expression:e} of tree.body) {
+for (const {expression:e} of trees.flatMap(tree => tree.body)) {
   if (e?.type !== 'AssignmentExpression' || e.left.object?.name !== 'M') continue
   const k = nameOf(e.left)
   const fn = e.right
@@ -29,7 +29,7 @@ for (const {expression:e} of tree.body) {
     fn.type === 'ArrowFunctionExpression' && !fn.async)
   defs.set(k, fn)
 }
-assert.equal(defs.size, 6)
+assert.equal(defs.size, 10)
 let checks, calls, reads, root
 function requireOn(path, predicate) {
   checks.push(term('=>', path, predicate))
@@ -131,7 +131,8 @@ function invoke(key,args,path='true',depth=0) {
   }
 }
 
-const vars = ['base','id','size','prior','count','lo','hi','last','short']
+const vars = ['base','id','size','prior','count','lo','hi','last','short',
+  'stream','amount','remote','key','payload']
 const limit = '(ite (> (+ base size) ' + top + ') ' + top + ' (+ base size))'
 const header = ['(set-logic QF_LIA)','(set-option :timeout 5000)',
   ...vars.map(v => '(declare-const '+v+' Int)\n(assert '+range(v)+')')].join('\n')
@@ -175,3 +176,23 @@ prove('retired IDs stay excluded','inWindow',['last','size','id'],
   and(valid,'(<= id last)'),x => term('not',x))
 prove('pending IDs remain in range','inWindow',['last','size','id'],
   and(valid,inside,'(> id last)'),x => x)
+
+// The prior amount comes from the unique row for (stream, id). The
+// effect and new receipt share the destination's write transaction.
+const eligible = '(and (> stream 0) (<= 0 base) (< base id) (> amount 0))'
+const op = ['stream','id','amount','base','prior']
+prove('apply only to an absent key','mayApply',op,'true',
+  x => eq(x,and(eligible,'(= prior 0)')))
+prove('replay requires the same amount','mayReplay',op,'true',
+  x => eq(x,and(eligible,'(= prior amount)')))
+prove('match the stream key and amount','matchesReceipt',
+  ['stream','id','amount','remote','key','payload'],'true',
+  x => eq(x,'(and (> stream 0) (> id 0) (> amount 0) (= remote stream) (= key id) (= payload amount))'))
+prove('a committed effect cannot apply again','mayApply',op,
+  and(eligible,'(= prior amount)'),x => term('not',x))
+prove('a retired effect cannot apply after deletion','mayApply',op,
+  '(and (> stream 0) (<= 0 base) (<= 1 id base) (> amount 0) (= prior 0))',
+  x => term('not',x))
+prove('a conflicting retry cannot apply or replay','mayApply',op,
+  and(eligible,'(> prior 0)','(distinct prior amount)'),
+  x => and(term('not',x),term('not',invoke('mayReplay',op))))

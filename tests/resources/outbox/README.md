@@ -1,0 +1,67 @@
+# Retrying an effect in a separate database
+
+Run from the Wavelet checkout with Node 26 and a rebuilt compiler.
+
+```sh
+bash tests/resources/outbox/check.sh "$WVL"
+bash tests/resources/restart/proof.sh "$WVL"
+```
+
+The [policy](../../../stdlib/resources/outbox.rs.wvl) assumes an immutable
+operation with a positive stream, sequence number and amount. Only that
+stream owns the sequence. The receiver looks up the pair of stream and
+sequence under its own write lock. A missing record above the cutoff
+allows one effect. A repeat returns the committed receipt only when the
+amount matches. A sender generation can change without changing the key.
+
+The sender and destination have separate SQLite files and processes.
+[DeliverySession](session.rs.wvl) makes the decisions in Wavelet.
+The [adapter](store.mjs) exposes fixed statements for the test. A linear
+writer in the session must be consumed on every normal exit. Negative
+builds try dropping it and using it twice. This is a local discipline.
+Trusted host code can bypass the wrapper or manufacture a Boolean.
+
+## Failure tests
+
+The [harness](run.mjs) routes messages, checks both databases independently
+and kills only its own children at explicit barriers. No timing guess
+chooses whether a transaction committed.
+
+| Interruption | Required observation |
+| --- | --- |
+| After effect insertion, before the receipt | Roll back the effect |
+| After both inserts, before commit | Roll back both rows |
+| After remote commit, before a reply | Recover the prior receipt |
+| While acknowledging locally | The job stays pending |
+| Sender dies after delivery | A replacement retries the same key |
+| After local prefix deletion | Resend the durable cutoff |
+| During destination cleanup | Roll back the cutoff and deletion |
+| After destination cleanup | Older cutoffs and late deliveries are inert |
+
+Two receivers also race for one key. A stale sender, a reused key with
+a changed amount, an unknown stream and mismatched replies are refused.
+The effect log deliberately permits duplicates. The test compares every
+row with its expected stream, sequence and amount.
+
+## Collecting receipts
+
+First the current sender checks that every job through a proposed cutoff
+has an acknowledgement. It atomically stores the new cutoff and deletes
+those jobs. A trusted route forwards the sender's committed cutoff for
+that stream. The destination verifies that the interval has one receipt
+per sequence before advancing its own cutoff and deleting those receipts
+together. Rows beyond a gap stay live. A retry after collection is
+refused even though the old receipt is gone.
+
+The proof checks six scalar claims against the generated web functions
+and rejects three changed policies. It assumes an exact key lookup,
+positive payloads and atomic effect and receipt writes. The original
+receipt proof covers the shared prefix check. These proofs do not model
+SQLite, IPC or process scheduling.
+
+This fixture trusts the sender to allocate each key once and send only
+committed immutable jobs, and trusts the channel to authenticate receipts
+and cutoffs. It starts with durable jobs already present. It demonstrates
+process crashes on one host. A destination unable to commit a receipt
+with its effect needs a different protocol. Permanent failures or a
+missing acknowledgement can prevent cleanup indefinitely.

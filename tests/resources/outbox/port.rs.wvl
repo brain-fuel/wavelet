@@ -9,4 +9,6 @@ foreign OutboxSql "outbox-fixture/store.mjs"
     fn floorOf(Int) -> Int
     fn saved(Int, Int) -> Int
     fn record(Int, Int, Int) -> Bool
+    fn completed(Int, Int, Int) -> Int
+    fn retire(Int, Int, Int) -> Bool
 }
