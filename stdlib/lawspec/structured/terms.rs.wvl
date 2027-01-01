@@ -207,6 +207,13 @@ fn unsigned(t: Text) -> Bool
     t == "UInt8" || t == "UInt16" || t == "UInt32" || t == "@count"
 }
 
+// Widen bounded signed years before arithmetic with an exact Integer.
+// No signed-to-UInt64 coercion and no intermediate fixed-width arithmetic.
+fn wideOperand(t: Text) -> Bool
+{
+    t == "Int8" || t == "Int16" || t == "Int32" || unsigned(t)
+}
+
 fn requireType(x: Term, t: Text) -> Term
 {
     let ty = Term_ty(x);
@@ -274,6 +281,7 @@ fn requireValueType(x: Term, t: Text) -> Term
                         else
                         {
                             if spec_exactKind(t) && unsigned(ty)
+                                || t == "Integer" && wideOperand(ty)
                             {
                                 asExact(x, t)
                             }
@@ -662,14 +670,19 @@ fn infix(env: Context, x: Term, op: Text, y: Term) -> Term
         else
         {
             if spec_exactKind(Term_ty(x))
-                && (countType(Term_ty(y)) == "integer" || Term_ty(y) == "@word")
+                && (
+                countType(Term_ty(y)) == "integer" || Term_ty(y) == "@word"
+                    || Term_ty(x) == "Integer" && wideOperand(Term_ty(y))
+            )
             {
                 typedInfix(env, x, op, requireType(y, Term_ty(x)))
             }
             else
             {
-                if (countType(Term_ty(x)) == "integer" || Term_ty(x) == "@word")
-                    && spec_exactKind(Term_ty(y))
+                if (
+                    countType(Term_ty(x)) == "integer" || Term_ty(x) == "@word"
+                        || Term_ty(y) == "Integer" && wideOperand(Term_ty(x))
+                ) && spec_exactKind(Term_ty(y))
                 {
                     typedInfix(env, requireType(x, Term_ty(y)), op, y)
                 }

@@ -1,0 +1,46 @@
+module DistanceChecks
+
+import LawModel (
+    Data_TimeRange,
+    spec_yearsFrom
+)
+import LawNumbers (
+    Exact,
+    fromInt,
+    exact,
+    compareExact
+)
+
+export
+    main
+
+fn distance(y: Exact, a: Int, b: Int, expected: Exact) -> Bool
+{
+    compareExact(spec_yearsFrom(y, Data_TimeRange(a, b)), expected) == 0
+}
+
+fn main() -> Int
+{
+    if distance(fromInt(-1), 1, 8, fromInt(1))
+        && distance(fromInt(1), -8, -1, fromInt(1))
+        && distance(fromInt(3), -10, 8, fromInt(0))
+        && distance(
+        exact(false, "18446744073709551616"),
+        -8,
+        -1,
+        exact(false, "18446744073709551616")
+    )
+        && distance(
+        exact(true, "18446744073709551616"),
+        2,
+        8,
+        exact(false, "18446744073709551617")
+    )
+    {
+        42
+    }
+    else
+    {
+        0
+    }
+}

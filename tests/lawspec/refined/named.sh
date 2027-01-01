@@ -57,3 +57,18 @@ fails 's/first = -1/first = -4201/' \
 fails 's/y >= -4200 and y <= 200 and not (y = 0)/false/' \
     'no eligible inputs for A year respects the era boundary'
 reject 's/items :: List Span/items :: List Year/' 'unsupported use'
+
+source="$tmp/exact.lawspec"
+cp "$here/exact.lawspec" "$source"
+"$wvl" spec test "$source" --seed 42 --count 64
+"$wvl" spec fmt --check "$source"
+cmp "$source" "$here/exact.lawspec"
+fails 's/18446744073709551615/18446744073709551614/' \
+    'failed law Signed years widen before exact arithmetic / row 1:'
+reject 's/(x :: Integer) -> Integer/(x :: UInt64) -> UInt64/' \
+    'expected UInt64, found Int32'
+reject 's/signed year\."/signed year./' 'invalid or unterminated token'
+# Description-only multiline handling must not legalize split expression text.
+reject '/^  x$/c\
+  "split\
+  value"' 'invalid or unterminated token'

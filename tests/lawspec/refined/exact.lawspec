@@ -1,0 +1,28 @@
+unit sample.signedExact
+
+refinement Year is (y :: Int32 where y != 0)
+end refinement
+
+function identity (x :: Integer) -> Integer is
+  x
+end function
+
+law "|Signed years widen before exact arithmetic| is
+  description:
+    "Subtraction on both sides of the boundary
+    must preserve the exact signed year."
+  end description
+  definition:
+    for all (n :: Integer) (y :: Year) =>
+      n + y - y = n and y - n + n = identity y
+    end for all
+  end definition
+  expect n + y = result
+  in table (n, y, result):
+    row 18446744073709551616, -1, 18446744073709551615
+    row 2147483648, -2147483648, 0
+    row 1, 2147483647, 2147483648
+  end table
+end law
+
+end unit

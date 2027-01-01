@@ -314,6 +314,70 @@ fn quote(s: Scan, b: Bytes, i: Int) -> Scan
     )
 }
 
+// LawSpec description text may span physical lines. Keep its original
+// bytes and the source coordinates of the tokens after the closing quote.
+// Expression strings and every other language keep the single-line rule.
+fn quotedToken(s: Scan, b: Bytes, d: Text, i: Int, a: Int) -> Scan
+{
+    let ts = Scan_tokens(s);
+    let n = Tokens_size(ts);
+    if d == "law" && a == 34 && raw(ts, n - 1) == ":"
+        && raw(ts, n - 2) == "description"
+    {
+        proseLine(s, b, i + 1, Scan_line(s), i)
+    }
+    else
+    {
+        quote(s, b, i)
+    }
+}
+
+fn proseLine(s: Scan, b: Bytes, begin: Int, line: Int, first: Int) -> Scan
+{
+    let j = until(b, begin, byte_len(b), 34);
+    if j < 0 || j >= byte_len(b)
+    {
+        finishProse(
+            s,
+            b,
+            if j < 0
+            {
+                -j
+            }
+            else
+            {
+                j
+            },
+            line,
+            first,
+            j >= 0
+        )
+    }
+    else
+    {
+        proseLine(s, b, j + gap(b, j), line + 1, j + gap(b, j))
+    }
+}
+
+fn finishProse(s: Scan, b: Bytes, end: Int, line: Int, first: Int, bad: Bool) ->
+    Scan
+{
+    let out = push(s, b, end, false, bad);
+    if line == Scan_line(s)
+    {
+        out
+    }
+    else
+    {
+        Scan(
+            end,
+            line,
+            1 + text_len(decode_utf8(byte_slice(b, first, end))),
+            Scan_tokens(out)
+        )
+    }
+}
+
 fn item(s: Scan, b: Bytes, d: Text, i: Int, a: Int, n: Int) -> Scan
 {
     let ts = Scan_tokens(s);
@@ -356,7 +420,7 @@ fn item(s: Scan, b: Bytes, d: Text, i: Int, a: Int, n: Int) -> Scan
                         {
                             if a == 34 || a == 39
                             {
-                                quote(s, b, i)
+                                quotedToken(s, b, d, i, a)
                             }
                             else
                             {
