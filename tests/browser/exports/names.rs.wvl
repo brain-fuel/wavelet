@@ -1,0 +1,57 @@
+module M
+
+export
+    len,
+    word,
+    Object,
+    Math,
+    Number,
+    BigInt,
+    Array,
+    Map,
+    identity
+
+fn len(n: Int) -> Int
+{
+    n + 1
+}
+
+fn word(n: Int) -> Int
+{
+    n + 2
+}
+
+fn Object(n: Int) -> Int
+{
+    n + 3
+}
+
+fn Math(n: Int) -> Int
+{
+    n + 4
+}
+
+fn Number(n: Int) -> Int
+{
+    n + 5
+}
+
+fn BigInt(n: Int) -> Int
+{
+    n + 6
+}
+
+fn Array(n: Int) -> Int
+{
+    n + 7
+}
+
+fn Map(n: Int) -> Int
+{
+    n + 8
+}
+
+fn identity(n: Int) -> Int
+{
+    n
+}

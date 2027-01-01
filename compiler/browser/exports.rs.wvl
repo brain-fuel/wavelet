@@ -153,6 +153,15 @@ fn result(n: Node, i: Int) -> Text
     }
 }
 
+// Export names are part of the input API. Keep them out of the local
+// JS scope where they could redeclare M or mask globals such as BigInt.
+fn exported(name: Text, value: Text) -> Text
+{
+    let local = cat("$public_", name);
+    let declaration = join("const ", local, join("=", value, ";\n"));
+    cat(declaration, join("export {", local, join(" as ", name, "};\n")))
+}
+
 fn signature(m: Mode, k: Text, a: Text, t: Text) -> Text
 {
     let ref = reference(qualify(Mode_owner(m), k));
@@ -164,11 +173,11 @@ fn signature(m: Mode, k: Text, a: Text, t: Text) -> Text
     {
         if Mode_bundle(m)
         {
-            join(k, ":", cat(ref, ",\n"))
+            join("[\"", k, join("\"]:", ref, ",\n"))
         }
         else
         {
-            join("export const ", k, join("=", ref, ";\n"))
+            exported(k, ref)
         }
     }
 }
@@ -384,7 +393,7 @@ fn unit(files: Files, entry: Text, i: Int, out: Text) -> Text
     };
     let line = if bundle
     {
-        join("export const ", owner, join("=Object.freeze({\n", part, "});\n"))
+        exported(owner, join("Object.freeze({\n", part, "})"))
     }
     else
     {
