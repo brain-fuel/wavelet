@@ -7,6 +7,7 @@ side by side in an empty directory.
 ```sh
 out=$(mktemp -d)
 wvl run stdlib/node/workers.rs.wvl > "$out/workers.mjs"
+wvl web WorkerGrants stdlib/resources/worker_grants.rs.wvl -o "$out/grants.mjs"
 wvl web DeliveryGate stdlib/resources/delivery_gate.rs.wvl -o "$out/gate.mjs"
 wvl web ResourcePool stdlib/resources/pool_protocol.rs.wvl \
     stdlib/resources/pool.rs.wvl -o "$out/pool.mjs"

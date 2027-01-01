@@ -10,6 +10,15 @@ d=tests/resources/workers
 "$wvl" format --check stdlib/node/workers.rs.wvl stdlib/resources/delivery_gate.rs.wvl
 "$wvl" run stdlib/node/workers.rs.wvl >"$tmp/workers.mjs"
 "$wvl" web DeliveryGate stdlib/resources/delivery_gate.rs.wvl -o "$tmp/gate.mjs"
+policy=stdlib/resources/worker_grants.rs.wvl
+"$wvl" format --check "$policy" "$d/bindings.rs.wvl"
+"$wvl" spec fmt --check "$d/grants.lawspec"
+"$wvl" spec check "$d/grants.lawspec"
+"$wvl" spec test "$d/grants.lawspec" --bindings "$d/bindings.rs.wvl" \
+    --bindings "$policy" --count 512 --seed 42
+"$wvl" web WorkerGrants "$policy" -o "$tmp/grants.mjs"
+"$wvl" exec NodeWorkers.workerSource stdlib/node/workers.rs.wvl >"$tmp/source.mjs"
+node "$d/sources.mjs" "$tmp/workers.mjs"
 node "$d/lifetime.mjs" "$tmp/workers.mjs"
 "$wvl" web ResourcePool stdlib/resources/pool_protocol.rs.wvl \
     stdlib/resources/pool.rs.wvl -o "$tmp/pool.mjs"

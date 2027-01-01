@@ -1,0 +1,20 @@
+module WorkerGrants
+
+export
+    mayRead
+
+// The supervisor supplies every argument, including the monotonic clock.
+// A deadline of zero disables expiry. Stale routes never inherit a grant.
+fn mayRead(
+    named: Bool,
+    active: Bool,
+    sameOpening: Bool,
+    issued: Int,
+    current: Int,
+    deadline: Int,
+    tick: Int
+) -> Bool
+{
+    named && active && sameOpening && issued == current
+        && (deadline == 0 || tick < deadline)
+}

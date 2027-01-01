@@ -1,0 +1,21 @@
+module Bindings
+
+import WorkerGrants (
+    mayRead
+)
+
+export
+    bind_mayRead
+
+fn bind_mayRead(
+    named: Bool,
+    active: Bool,
+    sameOpening: Bool,
+    issued: Int,
+    current: Int,
+    deadline: Int,
+    tick: Int
+) -> Bool
+{
+    mayRead(named, active, sameOpening, issued, current, deadline, tick)
+}
