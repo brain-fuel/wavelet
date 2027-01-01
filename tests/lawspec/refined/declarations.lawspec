@@ -1,0 +1,27 @@
+unit sample.named
+
+refinement Year is (y :: Int32 where y >= -4200 and y <= 200 and not (y = 0))
+end refinement
+
+type Span is a record {
+  first of type Int32
+  last of type Int32
+}
+end type
+
+refinement Years is (s of type Span where s.first <= s.last)
+end refinement
+
+law "|the base domain still contains zero| is
+  definition:
+    for all (x of type Int32) =>
+      x = x
+    end for all
+  end definition
+  example "|zero|:
+    x = 0
+    expect (x = 0)
+  end example
+end law
+
+end unit

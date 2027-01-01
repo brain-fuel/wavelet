@@ -546,7 +546,7 @@ fn dataShape(t: TypeDef) -> Text
     {
         "enum "
     };
-    if TypeDef_shape(t) == "handle"
+    if TypeDef_shape(t) == "handle" || TypeDef_shape(t) == "refinement"
     {
         ""
     }

@@ -673,7 +673,7 @@ fn bracket(d: Draft, t: Tokens, i: Int) -> Draft
 
 fn mainBlock(key: Text) -> Bool
 {
-    key == "function" || key == "type" || key == "law"
+    key == "function" || key == "type" || key == "law" || key == "refinement"
 }
 
 fn needsOperand(x: Text) -> Bool
@@ -697,7 +697,8 @@ fn complete(d: Draft) -> Bool
     }
     else
     {
-        if k == "unit" || k == "type" || k == "let" || k == "for" || k == "case"
+        if k == "unit" || k == "type" || k == "refinement" || k == "let"
+            || k == "for" || k == "case"
         {
             s > 0
         }
@@ -908,7 +909,7 @@ fn heading(d: Draft, t: Tokens, i: Int) -> Draft
         }
         else
         {
-            if key == "type"
+            if key == "type" || key == "refinement"
             {
                 state(written(d, x, n), 1)
             }
@@ -1037,7 +1038,7 @@ fn inside(d: Draft, t: Tokens, i: Int) -> Draft
     let x = raw(t, i);
     let k = kind(d);
     let header = (k == "function" && phase(d) < 2)
-        || ((k == "law" || k == "type") && phase(d) == 0);
+        || ((k == "law" || k == "type" || k == "refinement") && phase(d) == 0);
     if k == ""
     {
         firstUnit(d, t, i)

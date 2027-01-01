@@ -792,17 +792,14 @@ fn simpleType(u: Scope, c: Cursor) -> ReadType
         {
             if spec_builtin(n) || TypeDef_name(visible(u, n)) != ""
             {
-                ReadType(
-                    take(c, 1),
-                    if spec_builtin(n)
-                    {
-                        n
-                    }
-                    else
-                    {
-                        TypeDef_name(visible(u, n))
-                    }
-                )
+                if spec_builtin(n)
+                {
+                    ReadType(take(c, 1), n)
+                }
+                else
+                {
+                    plainTypeReference(c, 1, visible(u, n))
+                }
             }
             else
             {
@@ -817,6 +814,19 @@ fn simpleType(u: Scope, c: Cursor) -> ReadType
                 }
             }
         }
+    }
+}
+
+// A named predicate must never vanish inside an unsupported type expression.
+fn plainTypeReference(c: Cursor, width: Int, d: TypeDef) -> ReadType
+{
+    if TypeDef_shape(d) == "refinement"
+    {
+        ReadType(fail(c, "unsupported use of a named refinement"), "")
+    }
+    else
+    {
+        ReadType(take(c, width), TypeDef_name(d))
     }
 }
 
@@ -906,8 +916,51 @@ fn readData(u: Scope, c: Cursor) -> Declaration
         }
         else
         {
-            body(u, want(rest, "is"), n)
+            if next(c) == "refinement"
+            {
+                namedRefinement(u, n, want(want(rest, "is"), "("))
+            }
+            else
+            {
+                body(u, want(rest, "is"), n)
+            }
         }
+    }
+}
+
+// Reuse the total Boolean predicate checker. The single field here records
+// the binder and its carrier. It does not introduce a runtime constructor.
+fn namedRefinement(u: Scope, n: Text, c: Cursor) -> Declaration
+{
+    let binder = next(c);
+    let carrier = readType(u, fieldType(checkedName(c)));
+    let ty = ReadType_ty(carrier);
+    let begin = want(ReadType_rest(carrier), "where");
+    let end = predicateEnd(begin, 0);
+    let rest = want(want(want(end, ")"), "end"), "refinement");
+    let fields = Fields_push(Fields_empty(), Field(binder, ty));
+    let predicate = Restriction(
+        0,
+        binder,
+        Cursor_index(begin),
+        Cursor_index(end)
+    );
+    let constraints = Restrictions_push(Restrictions_empty(), predicate);
+    let d = with_TypeDef_restrictions(
+        definition(u, n, "refinement", fields),
+        constraints
+    );
+    if !ok(rest)
+        || (!spec_builtin(ty) && TypeDef_shape(kind(u, ty)) != "record")
+    {
+        Declaration(
+            fail(rest, "expected a scalar or declared record carrier"),
+            u
+        )
+    }
+    else
+    {
+        declare(u, rest, d)
     }
 }
 
@@ -1385,6 +1438,6 @@ fn qualifiedType(u: Scope, c: Cursor) -> ReadType
     }
     else
     {
-        ReadType(take(c, 3), TypeDef_name(target))
+        plainTypeReference(c, 3, target)
     }
 }

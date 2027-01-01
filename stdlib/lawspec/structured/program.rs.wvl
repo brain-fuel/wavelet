@@ -332,7 +332,7 @@ fn declaration(c: Cursor, s: State) -> Progress
             }
             else
             {
-                if n == "type" || n == "handle"
+                if n == "type" || n == "handle" || n == "refinement"
                 {
                     declared(s, readData(State_scope(s), c))
                 }
@@ -761,7 +761,17 @@ fn checkPredicate(c: Cursor, u: Scope, d: TypeDef, i: Int, r: Restriction) ->
     let resume = with_Cursor_index(rest, Cursor_index(c));
     if !ok(rest) || Cursor_index(rest) != Restriction_stop(r)
     {
-        fail(rest, "expected a Boolean field predicate")
+        fail(
+            rest,
+            if TypeDef_shape(d) == "refinement"
+            {
+                "expected a Boolean refinement predicate"
+            }
+            else
+            {
+                "expected a Boolean field predicate"
+            }
+        )
     }
     else
     {
