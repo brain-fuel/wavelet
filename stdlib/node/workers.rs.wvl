@@ -95,9 +95,183 @@ fn platform24() -> Text
     s22
 }
 
+fn pool0() -> Text
+{
+    let s0 = line("", "");
+    let s1 = line(
+        s0,
+        "// The host owns thread I/O. Wavelet owns queue order, grants and\
+| retirement."
+    );
+    let s2 = line(
+        s1,
+        "export async function openWorkerPool(entry, {capacity=1, limit=0} =\
+| {}) {"
+    );
+    let s3 = line(
+        s2,
+        "  if (!(entry instanceof URL) || entry.protocol !== 'file:')"
+    );
+    let s4 = line(
+        s3,
+        "    throw TypeError('worker entry must be a local file URL')"
+    );
+    let s5 = line(s4, "  const url = new URL(entry.href)");
+    let s6 = line(s5, "  const p = await import('./pool.mjs')");
+    let s7 = line(s6, "  const opening = Symbol()");
+    let s8 = line(s7, "  const jobs = new Map(), pending = new Map()");
+    let s9 = line(s8, "  const closed = Promise.withResolvers()");
+    let s10 = line(
+        s9,
+        "  let owner = p.openQueue(1n, BigInt(capacity), BigInt(limit))"
+    );
+    let s11 = line(s10, "  let latest = 0n");
+    let s12 = line(
+        s11,
+        "  let view = Object.freeze({held:0, waiting:0, stopped:false})"
+    );
+    let s13 = line(s12, "");
+    let s14 = line(s13, "  function stopPending() {");
+    let s15 = line(s14, "    for (const request of pending.values())");
+    let s16 = line(s15, "      request.reject(Error('worker pool closed'))");
+    let s17 = line(s16, "    pending.clear()");
+    let s18 = line(s17, "    if (!jobs.size) {");
+    let s19 = line(s18, "      p.finishQueue(owner)");
+    let s20 = line(s19, "      owner = undefined");
+    let s21 = line(s20, "      closed.resolve()");
+    let s22 = line(s21, "    }");
+    let s23 = line(s22, "  }");
+    s23
+}
+
+fn pool24() -> Text
+{
+    let s0 = line("", "");
+    let s1 = line(s0, "  function grant(event) {");
+    let s2 = line(s1, "    const ticket = p.Dispatch_ticket(event)");
+    let s3 = line(s2, "    const id = p.Dispatch_id(event)");
+    let s4 = line(s3, "    const request = pending.get(id)");
+    let s5 = line(s4, "    const slot = p.slotOf(ticket)");
+    let s6 = line(
+        s5,
+        "    if (!request || jobs.has(slot)) throw Error('unexpected worker\
+| grant')"
+    );
+    let s7 = line(s6, "    pending.delete(id)");
+    let s8 = line(
+        s7,
+        "    const route = {opening,slot,generation:p.generation(ticket)}"
+    );
+    let s9 = line(s8, "    p.claimTask(owner,(next,task) => {");
+    let s10 = line(s9, "      owner = next");
+    let s11 = line(
+        s10,
+        "      const job = {...route, phase:gate.initial(), task, request}"
+    );
+    let s12 = line(s11, "      jobs.set(slot,job)");
+    let s13 = line(s12, "      queueMicrotask(() => start(job,route))");
+    let s14 = line(s13, "      return 0n");
+    let s15 = line(s14, "    })");
+    let s16 = line(s15, "  }");
+    let s17 = line(s16, "");
+    let s18 = line(s17, "  function transition(op,...args) {");
+    let s19 = line(s18, "    const before = owner");
+    let s20 = line(s19, "    owner = undefined");
+    let s21 = line(s20, "    let status");
+    let s22 = line(
+        s21,
+        "    p.inspectQueue(op(before,...args),(next,event) => {"
+    );
+    let s23 = line(s22, "      owner = next");
+    s23
+}
+
+fn pool48() -> Text
+{
+    let s0 = line("", "      status = p.Dispatch_status(event)");
+    let s1 = line(s0, "      view = Object.freeze({");
+    let s2 = line(s1, "        held:Number(p.Dispatch_held(event)),");
+    let s3 = line(s2, "        waiting:Number(p.Dispatch_waiting(event)),");
+    let s4 = line(s3, "        stopped:p.Dispatch_stopped(event)");
+    let s5 = line(s4, "      })");
+    let s6 = line(s5, "      if (status === 'granted') grant(event)");
+    let s7 = line(s6, "      return 0n");
+    let s8 = line(s7, "    })");
+    let s9 = line(s8, "    if (view.stopped) stopPending()");
+    let s10 = line(s9, "    return status");
+    let s11 = line(s10, "  }");
+    let s12 = line(s11, "");
+    let s13 = line(s12, "  function complete(job,clean,result) {");
+    let s14 = line(
+        s13,
+        "    if (jobs.get(job.slot) !== job) throw Error('stale worker\
+| completion')"
+    );
+    let s15 = line(s14, "    jobs.delete(job.slot)");
+    let s16 = line(s15, "    transition(p.complete,job.task,clean)");
+    let s17 = line(s16, "    if (clean) job.request.resolve(result)");
+    let s18 = line(s17, "    else job.request.reject(result)");
+    let s19 = line(s18, "  }");
+    let s20 = line(s19, "");
+    let s21 = line(s20, "  function start(job,route) {");
+    let s22 = line(s21, "    launch(url,job.request.payload,jobs,route).then(");
+    let s23 = line(s22, "      value => complete(job,true,value),");
+    s23
+}
+
+fn pool72() -> Text
+{
+    let s0 = line("", "      error => complete(job,false,error)");
+    let s1 = line(s0, "    )");
+    let s2 = line(s1, "  }");
+    let s3 = line(s2, "");
+    let s4 = line(s3, "  async function submit(input) {");
+    let s5 = line(s4, "    if (view.stopped) throw Error('worker pool\
+| closed')");
+    let s6 = line(s5, "    const payload = structuredClone(input)");
+    let s7 = line(s6, "    if (view.stopped) throw Error('worker pool\
+| closed')");
+    let s8 = line(s7, "    if (latest === 9223372036854775807n)");
+    let s9 = line(s8, "      throw Error('request number exhausted')");
+    let s10 = line(s9, "    const id = ++latest");
+    let s11 = line(
+        s10,
+        "    const request = {...Promise.withResolvers(),payload}"
+    );
+    let s12 = line(s11, "    pending.set(id,request)");
+    let s13 = line(s12, "    const status = transition(p.submit,id)");
+    let s14 = line(s13, "    if (status === 'full') {");
+    let s15 = line(s14, "      pending.delete(id)");
+    let s16 = line(s15, "      request.reject(Error('worker queue full'))");
+    let s17 = line(s16, "    }");
+    let s18 = line(s17, "    return request.promise");
+    let s19 = line(s18, "  }");
+    let s20 = line(s19, "");
+    let s21 = line(s20, "  function close() {");
+    let s22 = line(s21, "    if (!view.stopped) transition(p.stopQueue)");
+    let s23 = line(s22, "    return closed.promise");
+    s23
+}
+
+fn pool96() -> Text
+{
+    let s0 = line("", "  }");
+    let s1 = line(
+        s0,
+        "  return Object.freeze({submit,close,snapshot:() => view})"
+    );
+    let s2 = line(s1, "}");
+    s2
+}
+
 fn main() -> Text
 {
     let part0 = text_concat("", platform0());
     let part1 = text_concat(part0, platform24());
-    part1
+    let part2 = text_concat(part1, pool0());
+    let part3 = text_concat(part2, pool24());
+    let part4 = text_concat(part3, pool48());
+    let part5 = text_concat(part4, pool72());
+    let part6 = text_concat(part5, pool96());
+    part6
 }
