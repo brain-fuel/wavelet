@@ -125,6 +125,36 @@ collection_mutant "$repeat_task" 'counterexample: completion refused wrongPool'
 sed "${repeat_task/!v_clean/false}" queue.mjs > unreachable.mjs
 node collections.cjs unreachable.mjs > log
 grep -Fq 'verified deadline pending' log
+# Execute the real nested caller. Only this temporary instrumented copy
+# exports the internal function table needed by the test observer.
+cp "$here/delivery.rs.wvl" .
+"$wvl" web QueueDelivery "$src" "$root/stdlib/resources/pool.rs.wvl" \
+    delivery.rs.wvl -o caller.mjs
+cp caller.mjs traced.mjs
+printf '\nexport { M as observed }\n' >>traced.mjs
+node "$here/delivery.mjs" traced.mjs caller.mjs
+delivery_mutant() {
+    sed "$1" traced.mjs > altered.mjs
+    if node "$here/delivery.mjs" altered.mjs >log 2>&1; then
+        echo "Accepted callback mutation $1" >&2
+        exit 1
+    fi
+    grep -Fq "$2" log || { cat log >&2; exit 1; }
+}
+delivery_mutant '/ResourcePool.inspectQueue.*=>{/,/^};/s/^return \$result;/v_next();return $result;/' \
+    'listener delivered more than once'
+delivery_mutant '/ResourcePool.delegate.*=>{/,/^};/s/^const \$result=.*/const $result=0n;/' \
+    'worker not delivered'
+delivery_mutant '/ResourcePool.delegate.*=>{/,/^};/s/^return \$result;/return 0n;/' \
+    'worker lost callback result'
+delivery_mutant '/ResourcePool.cancel.*=>{/,/^};/s/^const v_kept=.*/const v_kept=v_xs;/' \
+    'owner event 9 expected cancelled'
+delivery_mutant 's/v_stamp===v_generation/v_stamp>0n/' \
+    'owner event 14 expected stale'
+delivery_mutant '/ResourcePool.cancel.*=>{/,/^};/s/^const v_status=/v_owner(0);const v_status=/' \
+    'owner resumed twice or out of order'
+delivery_mutant '/ResourcePool.completeAt.*=>{/,/^};/s/^const \$result=/v_task(0);const $result=/' \
+    'task resumed twice or out of order'
 # Exercise failure modes independently of the pool's expected answer.
 sed '/^    requires$/,/^    }$/d' "$src" > unconstrained.rs.wvl
 "$wvl" web PoolProtocol unconstrained.rs.wvl -o unconstrained.mjs

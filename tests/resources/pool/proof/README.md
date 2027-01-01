@@ -171,6 +171,32 @@ and a distinct missing constructor for absent claims. The claims concern
 record contents at the callback boundary. They do not establish JavaScript
 object identity, linear consumption, callback execution or host delivery.
 
+## Nested callback execution
+
+[QueueDelivery](delivery.rs.wvl) is a compiled Wavelet caller. Its three
+listeners and two workers run synchronously in a nested chain. One task
+stays live through a full queue, a retried number, a cancellation and
+a refused settlement. It hands the slot to the next waiter. The timed
+worker receives a stale timer and a stale settlement before shutdown and
+completion. A timer preserves the current request ID. Settlement clears it.
+
+The [observer](delivery.mjs) compares twenty successive owner states with
+an independent expected event sequence. It tries six cancellation targets,
+five clock readings and both cleanup outcomes. Each of the sixty cases
+runs against the original web artifact and a temporary copy exposing the
+private function table. JavaScript proxies in the copy preserve function
+arity. They check callback delivery and result propagation, one resume per
+owner and task, sequential ownership, task evidence and final drain. The
+suite requires 1,200 owner resumes, 120 task resumes, 180 listener calls
+and 120 worker calls in the observed runs. Seven altered artifacts must
+trigger specific diagnostics for repeated or omitted callbacks, lost
+results, skipped cancellation, stale acceptance and repeated resumes.
+
+These are finite execution tests. They rely on the generated function
+table, Node's proxy behavior and trusted Wavelet callers. The observer
+does not add checks to production code. An arbitrary JavaScript host can
+still copy or discard a closure.
+
 ## Negative controls and trust
 
 The script weakens the real stamp comparison in a temporary source file.

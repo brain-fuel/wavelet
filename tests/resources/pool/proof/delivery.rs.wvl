@@ -1,0 +1,102 @@
+module QueueDelivery
+
+import ResourcePool (
+    Owner,
+    Task,
+    Lease,
+    Dispatch,
+    openQueue,
+    submit,
+    cancel,
+    settle,
+    claimTask,
+    claimUntil,
+    checkDeadline,
+    complete,
+    completeAt,
+    inspectQueue,
+    stopQueue,
+    finishQueue
+)
+
+export
+    exercise
+
+// All callbacks are compiled Wavelet. The worker keeps its task across
+// intervening queue operations while threading a single current owner.
+fn exercise(withdraw: Int, clock: Int, clean: Bool) -> Int needs { State }
+{
+    let s = submit(openQueue(17, 1, 2), 1);
+    inspectQueue(s, first(withdraw, clock, clean))
+}
+
+fn first(withdraw: Int, clock: Int, clean: Bool, s: Owner, e: Dispatch) -> Int
+    needs { State }
+{
+    let ticket = Dispatch_ticket(e);
+    claimTask(s, busy(withdraw, clock, clean, ticket))
+}
+
+fn busy(
+    withdraw: Int,
+    clock: Int,
+    clean: Bool,
+    ticket: Lease,
+    s: Owner,
+    task: Task
+) -> Int needs { State }
+{
+    let q = submit(submit(s, 2), 3);
+    let full = submit(q, 4);
+    let retry = submit(full, 4);
+    let kept = cancel(retry, withdraw);
+    let refused = settle(kept, ticket, true);
+    let next = complete(refused, task, true);
+    inspectQueue(next, successor(clock, clean, ticket))
+}
+
+fn successor(clock: Int, clean: Bool, old: Lease, s: Owner, e: Dispatch) -> Int
+    needs { State }
+{
+    let ticket = Dispatch_ticket(e);
+    claimUntil(s, 7, timed(clock, clean, old, ticket))
+}
+
+fn timed(
+    clock: Int,
+    clean: Bool,
+    old: Lease,
+    ticket: Lease,
+    s: Owner,
+    task: Task
+) -> Int needs { State }
+{
+    let stale = checkDeadline(s, old, 8);
+    let replay = settle(stale, old, true);
+    let sampled = checkDeadline(replay, ticket, 3);
+    let closed = stopQueue(sampled);
+    let refused = submit(closed, 5);
+    let done = completeAt(refused, task, clean, clock);
+    inspectQueue(done, finish)
+}
+
+fn finish(s: Owner, e: Dispatch) -> Int needs { State }
+{
+    let final = finishQueue(s);
+    if Dispatch_status(e) != Dispatch_status(final) || Dispatch_held(final) != 0
+        || !Dispatch_stopped(final)
+    {
+        0
+    }
+    else
+    {
+        if Dispatch_status(final) == "returned"
+        {
+            41
+        }
+        else
+        {
+            42
+        }
+    }
+}
