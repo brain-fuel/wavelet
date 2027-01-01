@@ -1,0 +1,14 @@
+unit sample.paired
+
+refinement Small is (x :: Int32 where x >= -3 and x <= 3 and x != 0)
+end refinement
+
+law "|Narrow pairs preserve order| is
+  definition:
+    for all (a :: Small) (b :: Small where b > a) =>
+      a < b
+    end for all
+  end definition
+end law
+
+end unit

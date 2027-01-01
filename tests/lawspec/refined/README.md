@@ -31,3 +31,38 @@ signatures. The script independently executes the original pure `yearsFrom`
 definition against five cases, including the transition from 1 BC to AD 1
 and distances beyond the unsigned 64-bit limit. Running the complete suites
 requires their adapters.
+
+## Sampling guarded domains
+
+The standalone Wavelet sampler retains its eight boundary draws and the
+requested number of seeded attempts. For a list of refined elements, an
+invalid candidate gets up to eight additional boundary draws in a seeded
+order. A valid candidate is kept. No element is removed. Child retries are
+disabled during a retry, limiting the cost for nested records and lists.
+The enclosing law's domain and guard must still accept the entire input.
+
+Guarded laws with several inputs or a structured input also try the 56
+ordered pairs of distinct boundary indices. Adjacent arguments and fields
+alternate those indices. These extra trials use two-element lists so a
+record can be checked with nonempty siblings. They exercise strict ordering
+where identical boundary values always fail the guard. They do not enumerate
+all combinations of fields, sizes or possible values. A law with no eligible
+sample still fails. Evidence is sampled and gives no proof of completeness.
+
+The main check includes JavaScript and browser coverage. Run
+`tests/lawspec/refined/engines.sh /path/to/wvl` for all nine code targets
+and the browser, or append individual target names. The scalar suite checks
+one positive law, a contradiction at the directed pair (-1, 2), and an
+impossible guard. The browser also checks nested structures and a false
+ordering claim. Scalar backends cannot run the full record fixture.
+
+For the Atlas integration, run `tests/lawspec/refined/atlas-sampling.sh`
+with three arguments, the Wavelet executable, the Atlas checkout and a
+self-contained Wavelet Bindings module for the seven `named_ranges`
+adapters. The script tests the pinned laws at seeds 42, 7331, 1, 2 and 3
+in JavaScript and Chrome. It separately requires rejection of a false law,
+an impossible guard and a wrong explicit example.
+
+Hegel uses its own draws. Its current runner rejects record domains, and
+broad integer draws can trigger its filtering health check on narrow
+refinements. The standalone sampler does not override that result.

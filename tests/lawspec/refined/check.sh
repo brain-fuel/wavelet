@@ -35,3 +35,4 @@ s/ordered first p/outside p/' 'unsupported expression outside'
 echo 'Dependent record field checks passed'
 ./named.sh "$wvl"
 ./sampling.sh "$wvl"
+./engines.sh "$wvl" js browser
