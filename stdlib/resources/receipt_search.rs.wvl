@@ -1,0 +1,47 @@
+module ReceiptSearch
+
+import ReceiptWindow (
+    windowEnd
+)
+
+export
+    Matched,
+    completedThrough
+
+// Count matching rows in (base, last] from a single consistent view.
+// The caller must preserve that view through any resulting deletion.
+type Matched = fn(Int, Int) -> Int needs State
+
+fn completedThrough(base: Int, capacity: Int, count: Matched) -> Int needs {
+    State }
+    requires
+    {
+        base >= 0 && capacity >= 0
+    }
+{
+    search(base, base, windowEnd(base, capacity), count)
+}
+
+fn search(base: Int, low: Int, high: Int, count: Matched) -> Int needs { State }
+    requires
+    {
+        base >= 0 && low >= base && high >= low
+    }
+{
+    let probe = high - (high - low) / 2;
+    if high == low
+    {
+        low
+    }
+    else
+    {
+        if count(base, probe) == probe - base
+        {
+            search(base, probe, high, count)
+        }
+        else
+        {
+            search(base, low, probe - 1, count)
+        }
+    }
+}

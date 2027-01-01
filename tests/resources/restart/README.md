@@ -78,6 +78,22 @@ and the matching receipts are intact. Once cleanup commits, even a new
 intent with a retired identifier is refused. The audit log allows duplicates
 and remains unbounded so that it can detect any repeated application.
 
+## Finding the next safe cutoff
+
+[ReceiptSearch](../../../stdlib/resources/receipt_search.rs.wvl) searches
+for the last complete prefix under the same write lock. Its callback counts
+matching pairs above the original cutoff through a supplied upper bound.
+Every candidate after the first missing ID must have a short count. This
+monotonicity allows binary search even with completed writes after a gap.
+The final candidate is checked again before the transaction changes data.
+
+A second crash loses the acknowledgement after committing a partial
+prefix. A new supervisor recovers the remaining jobs, including an
+out-of-order receipt. It must finish with nine distinct effects. The
+next supervisor observes an empty snapshot. The independent linear scan
+checks every completion mask through width ten at both ends of the ID
+range, plus five full-width cases. The maximum search uses 63 probes.
+
 ## Trust and limits
 
 The harness decides who may try to replace which generation. A busy

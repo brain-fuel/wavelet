@@ -3,7 +3,8 @@ module WindowTrace
 import ReceiptWindow (
     currentGeneration,
     inWindow,
-    canPrune
+    canPrune,
+    windowEnd
 )
 
 export
@@ -13,12 +14,14 @@ fn main() -> Int
 {
     let top = 9223372036854775807;
     let low = 0 - top - 1;
-    if currentGeneration(3, 3) && !currentGeneration(0, 0)
-        && !currentGeneration(2, 3) && inWindow(top - 1, 3, top)
-        && !inWindow(top, 3, low) && !inWindow(low, 3, top)
-        && !inWindow(2, 3, 6) && inWindow(2, 3, 3) && !canPrune(1, 2, 3, 4, 2)
-        && !canPrune(2, 2, 3, 4, 1) && canPrune(2, 2, 3, 4, 2)
-        && !canPrune(4, 4, 3, 4, 0) && !canPrune(low, low, 3, top, 1)
+    if windowEnd(top - 1, 3) == top && windowEnd(1, 2) == 3
+        && windowEnd(top, top) == top && currentGeneration(3, 3)
+        && !currentGeneration(0, 0) && !currentGeneration(2, 3)
+        && inWindow(top - 1, 3, top) && !inWindow(top, 3, low)
+        && !inWindow(low, 3, top) && !inWindow(2, 3, 6) && inWindow(2, 3, 3)
+        && !canPrune(1, 2, 3, 4, 2) && !canPrune(2, 2, 3, 4, 1)
+        && canPrune(2, 2, 3, 4, 2) && !canPrune(4, 4, 3, 4, 0)
+        && !canPrune(low, low, 3, top, 1)
     {
         42
     }

@@ -13,6 +13,9 @@ import RestartSql (
     commitWrite,
     discardWrite
 )
+import ReceiptSearch (
+    completedThrough
+)
 import ReceiptWindow (
     currentGeneration,
     inWindow,
@@ -40,7 +43,8 @@ export
     finish,
     reconcile,
     prune,
-    windowSize
+    windowSize,
+    pruneReady
 
 // Every supervisor starts with the same label and a fresh live owner.
 // Process-local leases never authorize a write across restarts.
@@ -245,6 +249,48 @@ fn prune(epoch: Int, expected: Int, last: Int, pause: Bool) -> Text needs {
     if tryBegin()
     {
         pruneLocked(epoch, expected, last, pause, retiredThrough())
+    }
+    else
+    {
+        "busy"
+    }
+}
+
+fn countMatches(base: Int, last: Int) -> Int needs { State }
+{
+    matched(base, last)
+}
+
+fn autoLocked(epoch: Int, expected: Int, base: Int) -> Text needs { State }
+{
+    if !currentGeneration(epoch, currentEpoch())
+    {
+        checked(discardWrite(), "fenced")
+    }
+    else
+    {
+        if expected != base
+        {
+            checked(discardWrite(), "refused")
+        }
+        else
+        {
+            pruneLocked(
+                epoch,
+                expected,
+                completedThrough(base, windowSize(), countMatches),
+                false,
+                base
+            )
+        }
+    }
+}
+
+fn pruneReady(epoch: Int, expected: Int) -> Text needs { State }
+{
+    if tryBegin()
+    {
+        autoLocked(epoch, expected, retiredThrough())
     }
     else
     {

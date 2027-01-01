@@ -76,6 +76,7 @@ async function client(epoch) {
     actor.exchange({op: 'write', id: BigInt(id), amount: BigInt(amount)})
   actor.prune = (base, id, pause = false) =>
     actor.exchange({op: 'prune', base: BigInt(base), id: BigInt(id), pause})
+  actor.ready = base => actor.exchange({op:'ready', base:BigInt(base)})
   actor.close = async () => {
     assert.equal(await actor.exchange('close'), 'closed')
     assert.deepEqual(await actor.joined, [0, null])
@@ -136,7 +137,46 @@ async function retention() {
   db.exec('UPDATE intents SET amount=40 WHERE id=4')
   assert.equal(await other.prune(2, 5), 'committed')
   windowState(5, recorded, [6])
-  await other.close()
+  db.exec('INSERT INTO intents VALUES (7,70),(8,80),(9,90)')
+  assert.equal(await other.write(8), 'committed')
+  assert.equal(await other.ready(5), 'refused')
+  assert.equal(await other.write(6), 'committed')
+  recorded.push(6,8)
+  // Lose the acknowledgement after commit. Observe the database from
+  // a different connection, without a success message from the writer.
+  other.child.send({op:'ready', base:5n, dropReply:true})
+  const deadline = performance.now() + 5000
+  while (db.prepare('SELECT floor FROM account').get().floor === 5) {
+    assert.ok(performance.now() < deadline, 'missing committed cutoff')
+    await new Promise(resolve => setTimeout(resolve, 5))
+  }
+  await interrupt(other)
+  windowState(6, recorded, [7,9])
+  const retry = await client(4)
+  assert.equal(await retry.ready(5), 'refused')
+  assert.equal(await retry.write(6), 'expired')
+  assert.equal(await retry.write(8), 'recorded')
+  const replacement = await candidate(4)
+  assert.equal(await replacement.exchange('reserve'), 'reserved')
+  assert.deepEqual(await replacement.exchange('publish'),
+    {epoch:5n, id:9n, amount:90n})
+  assert.equal(await retry.ready(6), 'fenced')
+  await retry.close()
+  await recover(replacement, ['committed','recorded','committed'])
+  recorded.push(7,9)
+  windowState(6, recorded)
+  const final = await client(5)
+  assert.equal(await final.ready(6), 'committed')
+  assert.equal(await final.ready(9), 'refused')
+  for (const id of recorded) assert.equal(await final.write(id), 'expired')
+  await final.close()
+  windowState(9, recorded)
+  const empty = await candidate(5)
+  assert.equal(await empty.exchange('reserve'), 'reserved')
+  assert.deepEqual(await empty.exchange('publish'), {epoch:6n, count:0})
+  await recover(empty, [])
+  windowState(9, recorded)
+  console.log('Lost prune acknowledgement and sparse recovery passed')
 }
 
 async function exercise() {
@@ -203,6 +243,7 @@ try {
   copyFileSync(src + 'actor.mjs', join(work, 'actor.mjs'))
   execFileSync(process.argv[2], [
     'web', 'Restart', 'stdlib/resources/pool_protocol.rs.wvl',
+    'stdlib/resources/receipt_search.rs.wvl',
     'stdlib/resources/pool.rs.wvl', 'stdlib/resources/receipts.rs.wvl', src + 'store.rs.wvl',
     src + 'restart.rs.wvl', '-o', join(work, 'restart.mjs')
   ], {stdio: 'inherit'})

@@ -28,3 +28,6 @@ reject 's/id > base/id >= base/' 'The retired prefix'
 reject 's/completed == through - base/completed <= through - base/' 'Pruning checks'
 reject 's/expected == base/expected >= base/' 'Pruning checks'
 node tests/resources/restart/run.mjs "$wvl"
+"$wvl" web ReceiptSearch "$window" stdlib/resources/receipt_search.rs.wvl \
+    -o "$tmp/search.mjs"
+node "$d/search.mjs" "$tmp/search.mjs"

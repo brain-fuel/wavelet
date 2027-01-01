@@ -3,7 +3,8 @@ module ReceiptWindow
 export
     currentGeneration,
     inWindow,
-    canPrune
+    canPrune,
+    windowEnd
 
 // A durable stream uses strictly positive IDs. The store must check
 // these decisions and publish the corresponding changes under one lock.
@@ -31,4 +32,21 @@ fn canPrune(
 {
     expected == base && inWindow(base, capacity, through)
         && completed == through - base
+}
+
+fn windowEnd(base: Int, capacity: Int) -> Int
+    requires
+    {
+        base >= 0 && capacity >= 0
+    }
+{
+    let top = 9223372036854775807;
+    if capacity > top - base
+    {
+        top
+    }
+    else
+    {
+        base + capacity
+    }
 }

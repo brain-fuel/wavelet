@@ -14,7 +14,10 @@ if (process.argv[2] === 'client') {
   process.on('message', command => {
     if (command === 'close') return replyAndStop('closed')
     const {op, id, amount, base, pause = false} = command
-    if (op === 'prune') process.send(app.prune(epoch, base, id, pause))
+    if (op === 'ready') {
+      const result = app.pruneReady(epoch, base)
+      if (!command.dropReply) process.send(result)
+    } else if (op === 'prune') process.send(app.prune(epoch, base, id, pause))
     else {
       assert.equal(op, 'write')
       process.send(app.reconcile(epoch, id, amount, pause))
