@@ -1,0 +1,9 @@
+module Double
+
+export
+    run
+
+fn run(value: Int) -> Int
+{
+    value * 2
+}

@@ -1,7 +1,8 @@
 module NodeWorkers
 
 export
-    main
+    main,
+    workerEntry
 
 // Emit the Node worker_threads adapter beside the compiled Wavelet modules.
 // Authority stays inside the parent thread. Messages carry results only.
@@ -10,92 +11,206 @@ fn line(prior: Text, value: Text) -> Text
     text_concat(prior, text_concat(value, "\n"))
 }
 
-fn platform0() -> Text
+fn importsSource() -> Text
 {
     let s0 = line("", "import {Worker} from 'node:worker_threads'");
-    let s1 = line(s0, "import * as gate from './gate.mjs'");
-    let s2 = line(s1, "");
-    let s3 = line(
-        s2,
+    let s1 = line(s0, "import {addAbortListener} from 'node:events'");
+    let s2 = line(s1, "import * as gate from './gate.mjs'");
+    let s3 = line(s2, "");
+    let s4 = line(s3, "const now = () => process.hrtime.bigint()");
+    let s5 = line(
+        s4,
+        "const aborted = () => new DOMException('worker cancelled','AbortError'\
+|)"
+    );
+    let s6 = line(
+        s5,
+        "const timedOut = () => new DOMException('worker timed\
+| out','TimeoutError')"
+    );
+    let s7 = line(s6, "");
+    let s8 = line(s7, "function localEntry(entry) {");
+    let s9 = line(
+        s8,
+        "  if (!(entry instanceof URL) || entry.protocol !== 'file:')"
+    );
+    let s10 = line(
+        s9,
+        "    throw TypeError('worker entry must be a local file URL')"
+    );
+    let s11 = line(s10, "  return new URL(entry.href)");
+    let s12 = line(s11, "}");
+    let s13 = line(s12, "");
+    s13
+}
+
+fn optionsSource() -> Text
+{
+    let s0 = line("", "function options(signal, timeoutMs) {");
+    let s1 = line(
+        s0,
+        "  if (signal !== undefined && !(signal instanceof AbortSignal))"
+    );
+    let s2 = line(s1, "    throw TypeError('expected AbortSignal')");
+    let s3 = line(s2, "  if (signal?.aborted) throw aborted()");
+    let s4 = line(
+        s3,
+        "  if (!Number.isInteger(timeoutMs) || timeoutMs < 0 || timeoutMs >\
+| 2147483647)"
+    );
+    let s5 = line(s4, "    throw RangeError('invalid worker timeout')");
+    let s6 = line(s5, "}");
+    let s7 = line(s6, "");
+    let s8 = line(s7, "function cutoff(timeoutMs) {");
+    let s9 = line(
+        s8,
+        "  return timeoutMs ? now() + BigInt(timeoutMs)*1000000n : 0n"
+    );
+    let s10 = line(s9, "}");
+    let s11 = line(s10, "");
+    s11
+}
+
+fn deliverySource() -> Text
+{
+    let s0 = line(
+        "",
         "// Messages are acknowledgements only. Node's exit event is the join."
     );
-    let s4 = line(s3, "function launch(entry, payload, jobs, route) {");
-    let s5 = line(s4, "  return new Promise((resolve, reject) => {");
-    let s6 = line(s5, "    let result, problem, received = false");
-    let s7 = line(s6, "    function notice(code) {");
-    let s8 = line(s7, "      const job = jobs.get(route.slot)");
-    let s9 = line(s8, "      if (!job) return");
-    let s10 = line(s9, "      const before = job.phase");
-    let s11 = line(
-        s10,
+    let s1 = line(s0, "function launch(entry, payload, jobs, route) {");
+    let s2 = line(s1, "  return new Promise((resolve, reject) => {");
+    let s3 = line(s2, "    let result, problem, received = false");
+    let s4 = line(s3, "    function notice(code) {");
+    let s5 = line(s4, "      const job = jobs.get(route.slot)");
+    let s6 = line(s5, "      if (!job) return");
+    let s7 = line(s6, "      const before = job.phase");
+    let s8 = line(
+        s7,
         "      const next = gate.advance(before, route.opening === job.opening,"
     );
-    let s12 = line(s11, "        job.generation, route.generation, code)");
-    let s13 = line(s12, "      job.phase = next");
-    let s14 = line(s13, "      if (!gate.deliver(before, next)) return");
-    let s15 = line(s14, "      if (gate.clean(next)) resolve(result)");
-    let s16 = line(
-        s15,
+    let s9 = line(s8, "        job.generation, route.generation, code)");
+    let s10 = line(s9, "      job.phase = next");
+    let s11 = line(s10, "      if (!gate.deliver(before, next)) return");
+    let s12 = line(s11, "      if (gate.clean(next)) resolve(result)");
+    let s13 = line(
+        s12,
         "      else reject(problem ?? Error('worker exited without a result'))"
     );
-    let s17 = line(s16, "    }");
-    let s18 = line(s17, "    function fail(error) {");
-    let s19 = line(s18, "      problem ??= error");
-    let s20 = line(s19, "      notice(gate.failure())");
-    let s21 = line(s20, "    }");
-    let s22 = line(
-        s21,
+    let s14 = line(s13, "    }");
+    let s15 = line(s14, "    function fail(error) {");
+    let s16 = line(s15, "      problem ??= error");
+    let s17 = line(s16, "      notice(gate.failure())");
+    let s18 = line(s17, "    }");
+    s18
+}
+
+fn terminationSource() -> Text
+{
+    let s0 = line("", "    const state = jobs.get(route.slot)");
+    let s1 = line(
+        s0,
         "    const worker = new Worker(entry, {workerData:payload,\
 | execArgv:[]})"
     );
-    let s23 = line(s22, "    worker.on('error', fail)");
+    let s2 = line(s1, "    let timer, terminating = false");
+    let s3 = line(s2, "    state.cancel = reason => {");
+    let s4 = line(s3, "      if (terminating) return");
+    let s5 = line(s4, "      terminating = true");
+    let s6 = line(s5, "      fail(reason)");
+    let s7 = line(s6, "      worker.terminate().catch(fail)");
+    let s8 = line(s7, "    }");
+    let s9 = line(s8, "    function checkTime() {");
+    let s10 = line(s9, "      const left = state.deadline - now()");
+    let s11 = line(s10, "      if (left <= 0n) state.cancel(timedOut())");
+    let s12 = line(
+        s11,
+        "      else timer = setTimeout(checkTime,Number((left+999999n)/1000000n\
+|))"
+    );
+    let s13 = line(s12, "    }");
+    s13
+}
+
+fn eventsSource() -> Text
+{
+    let s0 = line("", "    worker.on('error', fail)");
+    let s1 = line(s0, "    worker.on('messageerror', fail)");
+    let s2 = line(s1, "    worker.on('message', message => {");
+    let s3 = line(
+        s2,
+        "      if (received || !message || !Object.hasOwn(message, 'result') ||"
+    );
+    let s4 = line(s3, "          Object.keys(message).length !== 1) {");
+    let s5 = line(
+        s4,
+        "        fail(Error('invalid or duplicate worker result'))"
+    );
+    let s6 = line(s5, "        return");
+    let s7 = line(s6, "      }");
+    let s8 = line(s7, "      received = true");
+    let s9 = line(s8, "      result = message.result");
+    let s10 = line(s9, "      notice(gate.acknowledge())");
+    let s11 = line(s10, "    })");
+    let s12 = line(s11, "    worker.once('exit', code => {");
+    let s13 = line(s12, "      state.joinedAt = now()");
+    let s14 = line(s13, "      state.cancel = undefined");
+    let s15 = line(s14, "      clearTimeout(timer)");
+    let s16 = line(
+        s15,
+        "      if (state.deadline && state.joinedAt >= state.deadline)\
+| fail(timedOut())"
+    );
+    let s17 = line(
+        s16,
+        "      if (code !== 0) fail(Error('worker exit ' + code))"
+    );
+    let s18 = line(s17, "      notice(gate.joined())");
+    let s19 = line(s18, "    })");
+    let s20 = line(s19, "    if (state.deadline) checkTime()");
+    let s21 = line(s20, "  })");
+    let s22 = line(s21, "}");
+    let s23 = line(s22, "");
     s23
 }
 
-fn platform24() -> Text
+fn singleSource() -> Text
 {
-    let s0 = line("", "    worker.on('messageerror', fail)");
-    let s1 = line(s0, "    worker.on('message', message => {");
+    let s0 = line(
+        "",
+        "export async function runWorker(entry,payload,{signal,timeoutMs=0}={})\
+| {"
+    );
+    let s1 = line(s0, "  options(signal,timeoutMs)");
     let s2 = line(
         s1,
-        "      if (received || !message || !Object.hasOwn(message, 'result') ||"
-    );
-    let s3 = line(s2, "          Object.keys(message).length !== 1) {");
-    let s4 = line(
-        s3,
-        "        fail(Error('invalid or duplicate worker result'))"
-    );
-    let s5 = line(s4, "        return");
-    let s6 = line(s5, "      }");
-    let s7 = line(s6, "      received = true");
-    let s8 = line(s7, "      result = message.result");
-    let s9 = line(s8, "      notice(gate.acknowledge())");
-    let s10 = line(s9, "    })");
-    let s11 = line(s10, "    worker.once('exit', code => {");
-    let s12 = line(
-        s11,
-        "      if (code !== 0) fail(Error('worker exit ' + code))"
-    );
-    let s13 = line(s12, "      notice(gate.joined())");
-    let s14 = line(s13, "    })");
-    let s15 = line(s14, "  })");
-    let s16 = line(s15, "}");
-    let s17 = line(s16, "");
-    let s18 = line(s17, "export function runWorker(entry, payload) {");
-    let s19 = line(
-        s18,
         "  const route = {opening:Symbol(), slot:0n, generation:1n}"
     );
-    let s20 = line(
-        s19,
-        "  const jobs = new Map([[0n, {...route, phase:gate.initial()}]])"
+    let s3 = line(
+        s2,
+        "  const job = {...route, phase:gate.initial(), deadline:cutoff(timeout\
+|Ms)}"
     );
-    let s21 = line(s20, "  return launch(entry, payload, jobs, route)");
-    let s22 = line(s21, "}");
-    s22
+    let s4 = line(s3, "  const jobs = new Map([[0n,job]])");
+    let s5 = line(
+        s4,
+        "  const listener = signal && addAbortListener(signal,() =>\
+| job.cancel?.(aborted()))"
+    );
+    let s6 = line(s5, "  try {");
+    let s7 = line(
+        s6,
+        "    const running = launch(localEntry(entry),payload,jobs,route)"
+    );
+    let s8 = line(s7, "    if (signal?.aborted) job.cancel?.(aborted())");
+    let s9 = line(s8, "    return await running");
+    let s10 = line(s9, "  } finally {");
+    let s11 = line(s10, "    listener?.[Symbol.dispose]()");
+    let s12 = line(s11, "  }");
+    let s13 = line(s12, "}");
+    s13
 }
 
-fn pool0() -> Text
+fn openingSource() -> Text
 {
     let s0 = line("", "");
     let s1 = line(
@@ -108,170 +223,236 @@ fn pool0() -> Text
         "export async function openWorkerPool(entry, {capacity=1, limit=0} =\
 | {}) {"
     );
-    let s3 = line(
-        s2,
-        "  if (!(entry instanceof URL) || entry.protocol !== 'file:')"
-    );
-    let s4 = line(
-        s3,
-        "    throw TypeError('worker entry must be a local file URL')"
-    );
-    let s5 = line(s4, "  const url = new URL(entry.href)");
-    let s6 = line(s5, "  const p = await import('./pool.mjs')");
-    let s7 = line(s6, "  const opening = Symbol()");
-    let s8 = line(s7, "  const jobs = new Map(), pending = new Map()");
-    let s9 = line(s8, "  const closed = Promise.withResolvers()");
-    let s10 = line(
-        s9,
+    let s3 = line(s2, "  const url = localEntry(entry)");
+    let s4 = line(s3, "  const p = await import('./pool.mjs')");
+    let s5 = line(s4, "  const opening = Symbol()");
+    let s6 = line(s5, "  const jobs = new Map(), pending = new Map()");
+    let s7 = line(s6, "  const closed = Promise.withResolvers()");
+    let s8 = line(
+        s7,
         "  let owner = p.openQueue(1n, BigInt(capacity), BigInt(limit))"
     );
-    let s11 = line(s10, "  let latest = 0n");
-    let s12 = line(
-        s11,
+    let s9 = line(s8, "  let latest = 0n");
+    let s10 = line(
+        s9,
         "  let view = Object.freeze({held:0, waiting:0, stopped:false})"
     );
-    let s13 = line(s12, "");
-    let s14 = line(s13, "  function stopPending() {");
-    let s15 = line(s14, "    for (const request of pending.values())");
-    let s16 = line(s15, "      request.reject(Error('worker pool closed'))");
-    let s17 = line(s16, "    pending.clear()");
-    let s18 = line(s17, "    if (!jobs.size) {");
-    let s19 = line(s18, "      p.finishQueue(owner)");
-    let s20 = line(s19, "      owner = undefined");
-    let s21 = line(s20, "      closed.resolve()");
-    let s22 = line(s21, "    }");
-    let s23 = line(s22, "  }");
-    s23
+    let s11 = line(s10, "");
+    let s12 = line(s11, "  function stopPending() {");
+    let s13 = line(s12, "    for (const request of pending.values())");
+    let s14 = line(s13, "      request.reject(Error('worker pool closed'))");
+    let s15 = line(s14, "    pending.clear()");
+    let s16 = line(s15, "    if (!jobs.size) {");
+    let s17 = line(s16, "      p.finishQueue(owner)");
+    let s18 = line(s17, "      owner = undefined");
+    let s19 = line(s18, "      closed.resolve()");
+    let s20 = line(s19, "    }");
+    let s21 = line(s20, "  }");
+    let s22 = line(s21, "");
+    s22
 }
 
-fn pool24() -> Text
+fn assignmentSource() -> Text
 {
-    let s0 = line("", "");
-    let s1 = line(s0, "  function grant(event) {");
-    let s2 = line(s1, "    const ticket = p.Dispatch_ticket(event)");
-    let s3 = line(s2, "    const id = p.Dispatch_id(event)");
-    let s4 = line(s3, "    const request = pending.get(id)");
-    let s5 = line(s4, "    const slot = p.slotOf(ticket)");
-    let s6 = line(
-        s5,
+    let s0 = line("", "  function grant(event) {");
+    let s1 = line(s0, "    const ticket = p.Dispatch_ticket(event)");
+    let s2 = line(s1, "    const id = p.Dispatch_id(event)");
+    let s3 = line(s2, "    const request = pending.get(id)");
+    let s4 = line(s3, "    const slot = p.slotOf(ticket)");
+    let s5 = line(
+        s4,
         "    if (!request || jobs.has(slot)) throw Error('unexpected worker\
 | grant')"
     );
-    let s7 = line(s6, "    pending.delete(id)");
-    let s8 = line(
-        s7,
+    let s6 = line(s5, "    pending.delete(id)");
+    let s7 = line(
+        s6,
         "    const route = {opening,slot,generation:p.generation(ticket)}"
     );
-    let s9 = line(s8, "    p.claimTask(owner,(next,task) => {");
+    let s8 = line(s7, "    const deadline = cutoff(request.timeoutMs)");
+    let s9 = line(s8, "    function claimed(next,task) {");
     let s10 = line(s9, "      owner = next");
     let s11 = line(
         s10,
-        "      const job = {...route, phase:gate.initial(), task, request}"
+        "      const job = {...route, phase:gate.initial(), task, request,\
+| deadline}"
     );
-    let s12 = line(s11, "      jobs.set(slot,job)");
-    let s13 = line(s12, "      queueMicrotask(() => start(job,route))");
-    let s14 = line(s13, "      return 0n");
-    let s15 = line(s14, "    })");
-    let s16 = line(s15, "  }");
-    let s17 = line(s16, "");
-    let s18 = line(s17, "  function transition(op,...args) {");
-    let s19 = line(s18, "    const before = owner");
-    let s20 = line(s19, "    owner = undefined");
-    let s21 = line(s20, "    let status");
-    let s22 = line(
-        s21,
-        "    p.inspectQueue(op(before,...args),(next,event) => {"
+    let s12 = line(s11, "      request.job = job");
+    let s13 = line(s12, "      jobs.set(slot,job)");
+    let s14 = line(s13, "      queueMicrotask(() => start(job,route))");
+    let s15 = line(s14, "      return 0n");
+    let s16 = line(s15, "    }");
+    let s17 = line(
+        s16,
+        "    if (deadline) p.claimUntil(owner,deadline,claimed)"
     );
-    let s23 = line(s22, "      owner = next");
-    s23
+    let s18 = line(s17, "    else p.claimTask(owner,claimed)");
+    let s19 = line(s18, "  }");
+    let s20 = line(s19, "");
+    s20
 }
 
-fn pool48() -> Text
+fn dispatchSource() -> Text
 {
-    let s0 = line("", "      status = p.Dispatch_status(event)");
-    let s1 = line(s0, "      view = Object.freeze({");
-    let s2 = line(s1, "        held:Number(p.Dispatch_held(event)),");
-    let s3 = line(s2, "        waiting:Number(p.Dispatch_waiting(event)),");
-    let s4 = line(s3, "        stopped:p.Dispatch_stopped(event)");
-    let s5 = line(s4, "      })");
-    let s6 = line(s5, "      if (status === 'granted') grant(event)");
-    let s7 = line(s6, "      return 0n");
-    let s8 = line(s7, "    })");
-    let s9 = line(s8, "    if (view.stopped) stopPending()");
-    let s10 = line(s9, "    return status");
-    let s11 = line(s10, "  }");
-    let s12 = line(s11, "");
-    let s13 = line(s12, "  function complete(job,clean,result) {");
-    let s14 = line(
-        s13,
+    let s0 = line("", "  function transition(op,...args) {");
+    let s1 = line(s0, "    const before = owner");
+    let s2 = line(s1, "    owner = undefined");
+    let s3 = line(s2, "    let status");
+    let s4 = line(s3, "    p.inspectQueue(op(before,...args),(next,event) =>\
+| {");
+    let s5 = line(s4, "      owner = next");
+    let s6 = line(s5, "      status = p.Dispatch_status(event)");
+    let s7 = line(s6, "      view = Object.freeze({");
+    let s8 = line(s7, "        held:Number(p.Dispatch_held(event)),");
+    let s9 = line(s8, "        waiting:Number(p.Dispatch_waiting(event)),");
+    let s10 = line(s9, "        stopped:p.Dispatch_stopped(event)");
+    let s11 = line(s10, "      })");
+    let s12 = line(s11, "      if (status === 'granted') grant(event)");
+    let s13 = line(s12, "      return 0n");
+    let s14 = line(s13, "    })");
+    let s15 = line(s14, "    if (view.stopped) stopPending()");
+    let s16 = line(s15, "    return status");
+    let s17 = line(s16, "  }");
+    let s18 = line(s17, "");
+    s18
+}
+
+fn completionSource() -> Text
+{
+    let s0 = line("", "  function complete(job,clean,result) {");
+    let s1 = line(
+        s0,
         "    if (jobs.get(job.slot) !== job) throw Error('stale worker\
 | completion')"
     );
-    let s15 = line(s14, "    jobs.delete(job.slot)");
-    let s16 = line(s15, "    transition(p.complete,job.task,clean)");
-    let s17 = line(s16, "    if (clean) job.request.resolve(result)");
-    let s18 = line(s17, "    else job.request.reject(result)");
-    let s19 = line(s18, "  }");
-    let s20 = line(s19, "");
-    let s21 = line(s20, "  function start(job,route) {");
-    let s22 = line(s21, "    launch(url,job.request.payload,jobs,route).then(");
-    let s23 = line(s22, "      value => complete(job,true,value),");
-    s23
+    let s2 = line(s1, "    jobs.delete(job.slot)");
+    let s3 = line(
+        s2,
+        "    transition(p.completeAt,job.task,clean,job.joinedAt ?? now())"
+    );
+    let s4 = line(s3, "    if (job.skipped) job.request.reject(job.skipped)");
+    let s5 = line(s4, "    else if (clean) job.request.resolve(result)");
+    let s6 = line(s5, "    else job.request.reject(result)");
+    let s7 = line(s6, "  }");
+    let s8 = line(s7, "");
+    let s9 = line(s8, "  function start(job,route) {");
+    let s10 = line(s9, "    if (job.skipped) return complete(job,true)");
+    let s11 = line(s10, "    if (job.deadline && now() >= job.deadline)");
+    let s12 = line(s11, "      return complete(job,false,timedOut())");
+    let s13 = line(s12, "    job.started = true");
+    let s14 = line(
+        s13,
+        "    const running = launch(url,job.request.payload,jobs,route)"
+    );
+    let s15 = line(
+        s14,
+        "    if (job.request.signal?.aborted) job.cancel?.(aborted())"
+    );
+    let s16 = line(s15, "    running.then(");
+    let s17 = line(s16, "      value => complete(job,true,value),");
+    let s18 = line(s17, "      error => complete(job,false,error)");
+    let s19 = line(s18, "    )");
+    let s20 = line(s19, "  }");
+    let s21 = line(s20, "");
+    s21
 }
 
-fn pool72() -> Text
+fn cancellationSource() -> Text
 {
-    let s0 = line("", "      error => complete(job,false,error)");
-    let s1 = line(s0, "    )");
-    let s2 = line(s1, "  }");
-    let s3 = line(s2, "");
-    let s4 = line(s3, "  async function submit(input) {");
+    let s0 = line("", "  function cancel(id,request) {");
+    let s1 = line(s0, "    if (pending.delete(id)) {");
+    let s2 = line(s1, "      if (transition(p.cancel,id) !== 'cancelled')");
+    let s3 = line(s2, "        throw Error('missing queued request')");
+    let s4 = line(s3, "      request.reject(aborted())");
+    let s5 = line(s4, "      return");
+    let s6 = line(s5, "    }");
+    let s7 = line(s6, "    const job = request.job");
+    let s8 = line(s7, "    if (!job || jobs.get(job.slot) !== job) return");
+    let s9 = line(s8, "    if (!job.started) job.skipped = aborted()");
+    let s10 = line(s9, "    else job.cancel?.(aborted())");
+    let s11 = line(s10, "  }");
+    let s12 = line(s11, "");
+    s12
+}
+
+fn submissionSource() -> Text
+{
+    let s0 = line(
+        "",
+        "  async function submit(input,{signal,timeoutMs=0}={}) {"
+    );
+    let s1 = line(s0, "    options(signal,timeoutMs)");
+    let s2 = line(s1, "    if (view.stopped) throw Error('worker pool\
+| closed')");
+    let s3 = line(s2, "    const payload = structuredClone(input)");
+    let s4 = line(s3, "    if (signal?.aborted) throw aborted()");
     let s5 = line(s4, "    if (view.stopped) throw Error('worker pool\
 | closed')");
-    let s6 = line(s5, "    const payload = structuredClone(input)");
-    let s7 = line(s6, "    if (view.stopped) throw Error('worker pool\
-| closed')");
-    let s8 = line(s7, "    if (latest === 9223372036854775807n)");
-    let s9 = line(s8, "      throw Error('request number exhausted')");
-    let s10 = line(s9, "    const id = ++latest");
-    let s11 = line(
-        s10,
-        "    const request = {...Promise.withResolvers(),payload}"
+    let s6 = line(s5, "    if (latest === 9223372036854775807n)");
+    let s7 = line(s6, "      throw Error('request number exhausted')");
+    let s8 = line(s7, "    const id = ++latest");
+    let s9 = line(
+        s8,
+        "    const request = {...Promise.withResolvers(),payload,timeoutMs,sign\
+|al}"
     );
-    let s12 = line(s11, "    pending.set(id,request)");
-    let s13 = line(s12, "    const status = transition(p.submit,id)");
-    let s14 = line(s13, "    if (status === 'full') {");
-    let s15 = line(s14, "      pending.delete(id)");
-    let s16 = line(s15, "      request.reject(Error('worker queue full'))");
-    let s17 = line(s16, "    }");
-    let s18 = line(s17, "    return request.promise");
-    let s19 = line(s18, "  }");
-    let s20 = line(s19, "");
-    let s21 = line(s20, "  function close() {");
-    let s22 = line(s21, "    if (!view.stopped) transition(p.stopQueue)");
-    let s23 = line(s22, "    return closed.promise");
+    let s10 = line(s9, "    pending.set(id,request)");
+    let s11 = line(s10, "    const status = transition(p.submit,id)");
+    let s12 = line(s11, "    if (status === 'full') {");
+    let s13 = line(s12, "      pending.delete(id)");
+    let s14 = line(s13, "      request.reject(Error('worker queue full'))");
+    let s15 = line(s14, "    }");
+    let s16 = line(
+        s15,
+        "    const listener = signal && addAbortListener(signal,() =>\
+| cancel(id,request))"
+    );
+    let s17 = line(s16, "    try {");
+    let s18 = line(s17, "      return await request.promise");
+    let s19 = line(s18, "    } finally {");
+    let s20 = line(s19, "      listener?.[Symbol.dispose]()");
+    let s21 = line(s20, "    }");
+    let s22 = line(s21, "  }");
+    let s23 = line(s22, "");
     s23
 }
 
-fn pool96() -> Text
+fn shutdownSource() -> Text
 {
-    let s0 = line("", "  }");
-    let s1 = line(
-        s0,
+    let s0 = line("", "  function close() {");
+    let s1 = line(s0, "    if (!view.stopped) transition(p.stopQueue)");
+    let s2 = line(s1, "    return closed.promise");
+    let s3 = line(s2, "  }");
+    let s4 = line(
+        s3,
         "  return Object.freeze({submit,close,snapshot:() => view})"
     );
-    let s2 = line(s1, "}");
-    s2
+    let s5 = line(s4, "}");
+    s5
 }
 
 fn main() -> Text
 {
-    let part0 = text_concat("", platform0());
-    let part1 = text_concat(part0, platform24());
-    let part2 = text_concat(part1, pool0());
-    let part3 = text_concat(part2, pool24());
-    let part4 = text_concat(part3, pool48());
-    let part5 = text_concat(part4, pool72());
-    let part6 = text_concat(part5, pool96());
-    part6
+    let part0 = importsSource();
+    let part1 = text_concat(part0, optionsSource());
+    let part2 = text_concat(part1, deliverySource());
+    let part3 = text_concat(part2, terminationSource());
+    let part4 = text_concat(part3, eventsSource());
+    let part5 = text_concat(part4, singleSource());
+    let part6 = text_concat(part5, openingSource());
+    let part7 = text_concat(part6, assignmentSource());
+    let part8 = text_concat(part7, dispatchSource());
+    let part9 = text_concat(part8, completionSource());
+    let part10 = text_concat(part9, cancellationSource());
+    let part11 = text_concat(part10, submissionSource());
+    let part12 = text_concat(part11, shutdownSource());
+    part12
+}
+
+// Emit a thread entry for a compiled Wavelet module exporting run(input).
+fn workerEntry() -> Text
+{
+    let head = "import {parentPort, workerData} from 'node:worker_threads'\n";
+    let imports = line(head, "import {run} from './task.mjs'");
+    line(imports, "parentPort.postMessage({result:await run(workerData)})")
 }

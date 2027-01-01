@@ -13,3 +13,10 @@ if (mode === 'wait') {
   Atomics.wait(signal,1,0,5000)
   Atomics.store(signal,0,2)
 }
+if (mode === 'stall') {
+  // The acknowledgement is sent, but this thread remains alive.
+  // The fallback timer bounds the test even on a broken adapter.
+  Atomics.store(signal,0,1)
+  Atomics.notify(signal,0)
+  setTimeout(() => Atomics.store(signal,0,2),5000)
+}

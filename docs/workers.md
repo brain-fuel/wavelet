@@ -12,22 +12,31 @@ wvl web ResourcePool stdlib/resources/pool_protocol.rs.wvl \
     stdlib/resources/pool.rs.wvl -o "$out/pool.mjs"
 ```
 
+## Run a Wavelet task
+
+The task module exports one `run(input)` function. Compile the
+[example](../tests/resources/workers/task.rs.wvl) and emit its entry
+point beside the host. This worker doubles a signed integer.
+
+```sh
+wvl web Double tests/resources/workers/task.rs.wvl -o "$out/task.mjs"
+wvl exec NodeWorkers.workerEntry stdlib/node/workers.rs.wvl > "$out/task-entry.mjs"
+```
+
 The [host](../stdlib/node/workers.rs.wvl) exports `runWorker(entry, payload)`.
-Give it a trusted local worker file URL and a structured-cloneable input.
-It returns a promise. The following worker doubles one number.
+Give it a trusted local worker file URL and structured-cloneable input.
+It returns a promise. In the web representation, a Wavelet `Int` is
+a JavaScript `BigInt`. Run the following as `main.mjs` in that directory.
 
 ```js
-// double.mjs
-import {parentPort, workerData} from 'node:worker_threads'
-parentPort.postMessage({result: workerData * 2})
-```
-
-```js
-// main.mjs beside double.mjs and the generated modules
 import {runWorker} from './workers.mjs'
-const answer = await runWorker(new URL('./double.mjs', import.meta.url), 21)
-console.log(answer)
+const entry = new URL('./task-entry.mjs', import.meta.url)
+console.log(await runWorker(entry, 21n))
 ```
+
+The generated entry imports `run` from `./task.mjs`, supplies
+`workerData` and sends the result through `parentPort`. A custom
+Node worker may also implement this protocol.
 
 Send one message with just the `result` field, after successful cleanup.
 The listener closes over its own route. A message cannot select a slot,
@@ -42,10 +51,10 @@ a worker that still has open handles.
 
 ```js
 import {openWorkerPool} from './workers.mjs'
-const entry = new URL('./double.mjs', import.meta.url)
+const entry = new URL('./task-entry.mjs', import.meta.url)
 const queue = await openWorkerPool(entry, {capacity:2, limit:8})
 try {
-    console.log(await Promise.all([queue.submit(3), queue.submit(5)]))
+    console.log(await Promise.all([queue.submit(3n), queue.submit(5n)]))
 } finally {
     await queue.close()
 }
@@ -65,6 +74,40 @@ rejects pending work. Calling `close()` also rejects waiting work and
 waits for the active workers to exit. Repeated calls return the same
 promise.
 
+## Cancellation and deadlines
+
+Both `runWorker(entry, payload, options)` and `queue.submit(payload, options)`
+accept an optional AbortSignal and timeout in milliseconds.
+
+```js
+const controller = new AbortController()
+const task = queue.submit(21n, {signal:controller.signal, timeoutMs:5000})
+```
+
+Call `controller.abort()` to cancel. Handle the rejected promise.
+Cancellation yields `AbortError` and timeout yields `TimeoutError` unless
+an earlier worker failure has already supplied the rejection. A timeout
+is a positive integer up to 2,147,483,647. Zero or omission disables it.
+A queued job's clock starts at grant. It covers startup, execution and
+the interval between a result and the parent's observation of exit.
+The host uses monotonic ticks for `claimUntil` and `completeAt`.
+
+| State at cancellation | Action |
+| --- | --- |
+| Before submission | Reject without allocating a request number. |
+| In the queue | Remove the waiter through Wavelet's cancellation operation. |
+| Granted before launch | Skip thread creation and complete the unused task. An expired deadline can still retire it. |
+| Running or awaiting exit | Request termination, keep the slot occupied until exit, then retire it. |
+| Exit already observed | Preserve the outcome. |
+
+A timeout requests termination. It cannot guarantee a prompt exit from
+blocking native code. The host cannot release a slot without termination
+evidence once a worker starts. To bound shutdown, configure deadlines or
+retain controllers for active submissions. A failed or cancelled job may
+already have caused external effects. Reconcile them before any retry.
+
+## Limits and checks
+
 Worker code runs with Node privileges. Only use trusted entries. This is
 a thread lifetime protocol on one host. It does not isolate untrusted
 code, join descendants, establish durable side effects or survive a crash
@@ -77,6 +120,10 @@ bash tests/resources/workers/check.sh "$WVL"
 bash tests/resources/pool/proof/check.sh "$WVL"
 ```
 
-The first suite runs real threads. The second checks the same compiled
+The first suite runs real threads, including a worker that replies and
+then stalls, concurrent openings with identical labels and cancellation
+before and after grant. Mutations must detect premature completion,
+return of a failed slot and unnecessary retirement after cancellation
+before startup. The second suite checks the same compiled
 delivery policy with Z3 and exercises a separate test supervisor with
 simulated notices. See the [assumptions](../tests/resources/pool/proof/README.md).

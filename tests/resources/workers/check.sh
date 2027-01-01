@@ -14,3 +14,35 @@ node "$d/lifetime.mjs" "$tmp/workers.mjs"
 "$wvl" web ResourcePool stdlib/resources/pool_protocol.rs.wvl \
     stdlib/resources/pool.rs.wvl -o "$tmp/pool.mjs"
 node "$d/queue.mjs" "$tmp/workers.mjs"
+node "$d/cancel.mjs" "$tmp/workers.mjs"
+reject() {
+    node "$d/mutation.mjs" "$tmp/workers.mjs" "$1"
+    sed "$2" "$tmp/workers.mjs" >"$tmp/mutant.mjs"
+    if node "$d/mutation.mjs" "$tmp/mutant.mjs" "$1" >"$tmp/log" 2>&1; then
+        echo "Worker mutant survived $1" >&2
+        exit 1
+    fi
+    grep -Fq "$3" "$tmp/log" || { cat "$tmp/log" >&2; exit 1; }
+}
+reject early 's/notice(gate.acknowledge())/notice(gate.acknowledge());notice(gate.joined())/' \
+    'message mistaken for termination'
+reject failure 's/job.task,clean,job.joinedAt/job.task,true,job.joinedAt/' \
+    'failed worker returned to service'
+reject skip 's/if (!job.started) job.skipped/if (false) job.skipped/' \
+    'prelaunch cancellation retired a slot'
+echo 'Worker negative controls passed'
+"$wvl" web Double "$d/task.rs.wvl" -o "$tmp/task.mjs"
+"$wvl" exec NodeWorkers.workerEntry stdlib/node/workers.rs.wvl > "$tmp/task-entry.mjs"
+node --input-type=module - "$tmp" <<'JS'
+import assert from 'node:assert/strict'
+import {pathToFileURL} from 'node:url'
+const dir = pathToFileURL(process.argv[2]+'/')
+const entry = new URL('task-entry.mjs',dir)
+const {openWorkerPool} = await import(new URL('workers.mjs',dir))
+const q = await openWorkerPool(entry,{limit:1})
+assert.deepEqual(await Promise.all([q.submit(21n),q.submit(-1n)]),[42n,-2n])
+await assert.rejects(q.submit(9223372036854775807n),/Int overflow/)
+assert(q.snapshot().stopped)
+await q.close()
+console.log('Compiled Wavelet worker tasks, checked overflow and retirement passed')
+JS
